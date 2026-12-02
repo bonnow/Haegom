@@ -1,0 +1,7 @@
+{
+  "llmProvider": "ollama",
+  "llmModel": "llama3.1",
+  "apiKey": "",
+  "snInstance": "",
+  "snUsername": ""
+}

@@ -1,0 +1,414 @@
+/* =========================================
+   처음 시작하기 (/welcome) — 한 화면에 질문 하나
+========================================= */
+.ob-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  background: var(--ds-ground);
+  font-family: var(--ds-font);
+  word-break: keep-all;
+  color: var(--ds-ink);
+}
+
+.ob-card {
+  position: relative;
+  width: 100%;
+  max-width: 520px;
+  min-height: 560px;
+  display: flex;
+  flex-direction: column;
+  padding: 28px 40px 32px;
+  border-radius: 32px;
+  background: var(--ds-surface);
+  box-shadow: 0 24px 60px rgba(43, 78, 255, 0.08);
+}
+
+.ob-dots {
+  list-style: none;
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin: 0 0 32px;
+  padding: 0;
+}
+
+.ob-dots li {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--ds-ground-2);
+  transition: width 0.25s, background-color 0.25s;
+}
+
+.ob-dots li.done {
+  background: var(--ds-accent-soft);
+}
+
+.ob-dots li.current {
+  width: 28px;
+  background: var(--ds-accent);
+}
+
+.ob-step {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  animation: ob-in 0.25s ease-out;
+}
+
+@keyframes ob-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+.ob-step > .brand-mark {
+  margin: 8px 0 20px;
+}
+
+.ob-title {
+  margin: 0 0 12px;
+  font-size: 32px;
+  line-height: 1.25;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  color: var(--ds-ink);
+}
+
+.ob-lead {
+  margin: 0 0 20px;
+  font-size: 18px;
+  line-height: 1.6;
+  color: var(--ds-ink-2);
+}
+
+.ob-lead strong {
+  color: var(--ds-ink);
+}
+
+.ob-spec {
+  margin: -12px 0 20px;
+  font-size: 15px;
+  color: var(--ds-ink-3);
+}
+
+.ob-list {
+  margin: 0 0 20px;
+  padding: 0;
+  list-style: none;
+  font-size: 17px;
+  line-height: 1.5;
+  color: var(--ds-ink);
+}
+
+.ob-list li {
+  position: relative;
+  padding: 10px 0 10px 22px;
+  border-top: 1px solid var(--ds-ground);
+}
+
+.ob-list li::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 19px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ds-accent);
+}
+
+.ob-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 18px 20px;
+  border-radius: 20px;
+  background: var(--ds-accent-soft);
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--ds-ink-2);
+}
+
+.ob-pick.muted {
+  background: var(--ds-ground);
+}
+
+.ob-pick strong {
+  font-size: 18px;
+  color: var(--ds-ink);
+}
+
+.ob-actions {
+  margin-top: auto;
+  padding-top: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ob-primary,
+.ob-secondary {
+  margin: 0;
+  width: 100%;
+  min-height: 56px;
+  padding: 14px 20px;
+  border-radius: 18px;
+  border: none;
+  font-size: 17px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ob-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  text-decoration: none;
+}
+
+.ob-primary {
+  background: var(--ds-accent);
+  color: #ffffff;
+}
+
+.ob-primary:hover:not(:disabled),
+a.ob-primary:hover {
+  background: var(--ds-accent-ink);
+}
+
+.ob-primary:disabled {
+  background: var(--ds-ground-2);
+  color: var(--ds-ink-3);
+  cursor: default;
+}
+
+.ob-secondary {
+  background: var(--ds-ground);
+  color: var(--ds-ink);
+}
+
+.ob-secondary:hover {
+  background: var(--ds-ground-2);
+}
+
+.ob-skip,
+.ob-back {
+  margin: 8px auto 0;
+  min-height: 44px;
+  padding: 8px 16px;
+  border: none;
+  background: none;
+  color: var(--ds-ink-3);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ob-skip:hover,
+.ob-back:hover {
+  color: var(--ds-ink);
+  background: none;
+}
+
+.ob-back {
+  position: absolute;
+  top: 12px;
+  left: 20px;
+  margin: 0;
+}
+
+.ob-primary:focus-visible,
+.ob-secondary:focus-visible,
+.ob-skip:focus-visible,
+.ob-back:focus-visible,
+.ob-chip:focus-visible,
+.ob-tool:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: 2px;
+}
+
+/* ---------- 가져온 AI ---------- */
+.ob-providers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.ob-chip {
+  margin: 0;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  border: 1.5px solid var(--ds-line);
+  background: var(--ds-surface);
+  color: var(--ds-ink);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ob-chip.selected,
+.ob-tool.selected {
+  border-color: var(--ds-accent);
+  background: var(--ds-accent-soft);
+}
+
+.ob-label {
+  margin-bottom: 8px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ds-ink);
+}
+
+.ob-input {
+  width: 100%;
+  min-height: 56px;
+  padding: 12px 18px;
+  border-radius: 18px;
+  border: 1.5px solid var(--ds-line);
+  font-size: 17px;
+  color: var(--ds-ink);
+}
+
+.ob-input:focus {
+  outline: none;
+  border-color: var(--ds-accent);
+  box-shadow: 0 0 0 4px var(--ds-accent-soft);
+}
+
+.ob-optional {
+  margin-left: 6px;
+  font-weight: 400;
+  color: var(--ds-ink-3);
+}
+
+.ob-label {
+  display: block;
+  margin-top: 14px;
+}
+
+.ob-status {
+  margin: 12px 0 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--ds-ink-3);
+}
+
+.ob-help {
+  margin: 10px 0 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--ds-ink-3);
+}
+
+.ob-help a {
+  color: var(--ds-accent-ink);
+  font-weight: 600;
+}
+
+/* ---------- 업무 도구 ---------- */
+.ob-tools {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ob-tool {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 72px;
+  justify-content: center;
+  padding: 14px 18px;
+  border-radius: 18px;
+  border: 1.5px solid transparent;
+  background: var(--ds-ground);
+  color: var(--ds-ink-3);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ob-tool-icon {
+  grid-row: span 2;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--ds-surface);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+}
+
+.ob-tool strong,
+.ob-tool span {
+  min-width: 0;
+}
+
+.ob-tool strong {
+  font-size: 17px;
+  color: var(--ds-ink);
+}
+
+/* ---------- 마지막 화면 ---------- */
+.ob-summary {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.ob-summary li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 0;
+  border-top: 1px solid var(--ds-ground-2);
+  font-size: 16px;
+  color: var(--ds-ink-3);
+}
+
+.ob-summary strong {
+  color: var(--ds-ink);
+  text-align: right;
+}
+
+.ob-progress {
+  margin-top: 4px;
+}
+
+@media (max-width: 560px) {
+  .ob-page {
+    padding: 0;
+    align-items: stretch;
+  }
+
+  .ob-card {
+    max-width: none;
+    min-height: 100vh;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 20px 24px 28px;
+  }
+
+  .ob-title {
+    font-size: 28px;
+  }
+
+  .ob-tools {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ob-step {
+    animation: none;
+  }
+}

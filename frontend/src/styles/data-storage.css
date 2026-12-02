@@ -1,0 +1,282 @@
+/* =========================================
+   관리자 > Data & Storage
+========================================= */
+.data-cols {
+  margin-bottom: 20px;
+}
+
+.data-col {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.data-col .adm-card,
+.data-cols + .adm-card {
+  margin-bottom: 0;
+}
+
+.data-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* ---------- 데이터베이스 ---------- */
+.data-facts {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.data-facts > div {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr);
+  gap: 12px;
+  padding: 9px 0;
+  font-size: 13px;
+  border-top: 1px solid #f1f5f9;
+}
+
+.data-facts > div:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+
+.data-facts dt {
+  color: #64748b;
+}
+
+.data-facts dd {
+  margin: 0;
+  color: #0f172a;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.data-facts .adm-badge {
+  margin-right: 6px;
+}
+
+.data-warn-text {
+  color: #b45309;
+}
+
+/* ---------- 저장 공간 ---------- */
+.data-total {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.data-total-value {
+  font-size: 28px;
+  font-weight: 700;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+.data-meter {
+  height: 8px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  overflow: hidden;
+  margin-bottom: 18px;
+}
+
+.data-meter span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: #16a34a;
+  transition: width 0.3s;
+}
+
+.data-meter.near span {
+  background: #d97706;
+}
+
+.data-meter.over span {
+  background: #dc2626;
+}
+
+.data-stack {
+  display: flex;
+  height: 12px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #f1f5f9;
+  gap: 2px;
+  margin-bottom: 12px;
+}
+
+.data-stack span {
+  display: block;
+  height: 100%;
+  min-width: 3px;
+}
+
+.data-categories {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.data-categories li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 0;
+  border-top: 1px solid #f1f5f9;
+}
+
+.data-categories li:first-child {
+  border-top: none;
+}
+
+.data-swatch {
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  margin-top: 4px;
+  border-radius: 3px;
+}
+
+.data-cat-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.data-cat-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.data-cat-detail {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.data-cat-size {
+  flex-shrink: 0;
+  font-size: 13px;
+  color: #334155;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 보관 정책 ---------- */
+.data-subhead {
+  margin: 4px 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.data-subhead + .adm-grid,
+.data-timeline + .adm-grid {
+  margin-bottom: 8px;
+}
+
+.data-number {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.data-number .adm-input {
+  max-width: 140px;
+  font-variant-numeric: tabular-nums;
+}
+
+.data-unit {
+  font-size: 13px;
+  color: #64748b;
+}
+
+.data-timeline {
+  margin-bottom: 18px;
+}
+
+.data-timeline-bar {
+  display: flex;
+  height: 30px;
+  border-radius: 8px;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.data-timeline-bar span {
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: width 0.25s;
+}
+
+.data-timeline-bar .full {
+  background: #dbeafe;
+  color: #1e3a8a;
+}
+
+.data-timeline-bar .summary {
+  flex: 1;
+  background: #f1f5f9;
+  color: #475569;
+  background-image: repeating-linear-gradient(135deg, transparent 0 6px, rgba(148, 163, 184, 0.15) 6px 12px);
+}
+
+.data-timeline-marks {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  font-size: 12px;
+  color: #64748b;
+}
+
+/* ---------- 정리 결과 ---------- */
+.data-report {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.data-report-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.data-report .adm-help,
+.data-report .adm-alert {
+  margin: 0;
+}
+
+.data-report-lines,
+.data-notes {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #0f172a;
+}
+
+.data-notes {
+  color: #92400e;
+}
+
+@media (max-width: 900px) {
+  .adm-grid.data-chat-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

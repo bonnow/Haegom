@@ -1,0 +1,187 @@
+// ==========================================
+// LLM 게이트웨이 — 앱 코드는 모델/서버를 몰라도 되도록 "용도"로만 호출
+//   generate({ purpose: 'chat', prompt, format: 'json' })
+//   chat({ purpose: 'chat', messages, tools })   ← 에이전트 (도구 호출)
+//   embedText(text)
+// 기본 모델이 연결 오류·5xx·모델 없음(404)으로 실패하면 예비 모델로 한 번 더 시도
+// ==========================================
+const registry = require("./registry");
+const usage = require("./usage");
+const { getProvider } = require("./providers");
+
+// 레지스트리가 아직 없을 때(구버전 config.json 만 있는 경우) 쓰는 임시 경로
+function legacyCandidate(legacy) {
+  return {
+    model: { id: "legacy-config", model: legacy.llmModel || "llama3.1", displayName: legacy.llmModel || "llama3.1", options: {} },
+    connection: { id: "legacy", type: "ollama", baseUrl: "http://127.0.0.1:11434", apiKey: "", timeoutSeconds: 120 },
+  };
+}
+
+function resolveCandidates(purpose) {
+  if (!registry.registryExists()) {
+    return [legacyCandidate(registry.readLegacyConfig())];
+  }
+  const data = registry.readRegistry();
+  const route = data.routes[purpose] || {};
+  const ids = [route.modelId, route.fallbackModelId].filter(Boolean);
+  if (ids.length === 0) {
+    const label = registry.PURPOSES[purpose] ? registry.PURPOSES[purpose].label : purpose;
+    const err = new Error(`"${label}" 에 쓸 모델을 고르지 않았어요. 세부 설정 → AI 모델에서 골라 주세요.`);
+    err.status = 503;
+    throw err;
+  }
+  return ids
+    .map((id) => {
+      const model = data.models.find((m) => m.id === id);
+      const connection = model && data.connections.find((c) => c.id === model.connectionId);
+      return model && connection ? { model, connection } : null;
+    })
+    .filter(Boolean);
+}
+
+async function runOnModel(purpose, candidate, call, { fallback = false } = {}) {
+  const provider = getProvider(candidate.connection.type);
+  const runtime = registry.toRuntimeConnection(candidate.connection);
+  const started = Date.now();
+  try {
+    const result = await call(provider, runtime, candidate.model);
+    // 비용은 요청 시점의 단가로 계산해서 누적 (나중에 단가를 바꿔도 과거 비용은 그대로)
+    const costUsd = registry.costOf(candidate.model.pricing, result.usage.promptTokens, result.usage.completionTokens);
+    usage.record({
+      modelId: candidate.model.id,
+      purpose,
+      ok: true,
+      promptTokens: result.usage.promptTokens,
+      completionTokens: result.usage.completionTokens,
+      costUsd,
+      latencyMs: Date.now() - started,
+      fallback,
+    });
+    return {
+      ...result,
+      usage: { ...result.usage, costUsd },
+      modelId: candidate.model.id,
+      model: candidate.model.model,
+      latencyMs: Date.now() - started,
+    };
+  } catch (err) {
+    usage.record({ modelId: candidate.model.id, purpose, ok: false, latencyMs: Date.now() - started, fallback });
+    throw err;
+  }
+}
+
+/** 이 용도에 예비 모델이 따로 있는가 (빈 응답처럼 오류가 아닌 실패에서 갈아타 볼 수 있는지) */
+function hasFallback(purpose = "chat") {
+  try {
+    return resolveCandidates(purpose).length > 1;
+  } catch {
+    return false;
+  }
+}
+
+async function runWithRoute(purpose, call, { startAt = 0 } = {}) {
+  const candidates = resolveCandidates(purpose).slice(startAt);
+  if (candidates.length === 0) {
+    const err = new Error(`"${purpose}" 에 고른 모델이 더 이상 없어요. 세부 설정 → AI 모델을 확인해 주세요.`);
+    err.status = 503;
+    throw err;
+  }
+  let lastError = null;
+  for (let index = 0; index < candidates.length; index++) {
+    try {
+      const fallback = startAt + index > 0;
+      const result = await runOnModel(purpose, candidates[index], call, { fallback });
+      return { ...result, fallbackUsed: fallback };
+    } catch (err) {
+      lastError = err;
+      const hasNext = index < candidates.length - 1;
+      const worthRetrying = err.retryable || err.status === 404;
+      if (!hasNext || !worthRetrying) break;
+      console.warn(`[Haegom][llm] ${purpose}: ${candidates[index].model.id} 실패 → 예비 모델로 재시도 (${err.message})`);
+    }
+  }
+  throw lastError;
+}
+
+function generate({ purpose = "chat", prompt, system, format, options }) {
+  return runWithRoute(purpose, (provider, connection, model) => provider.generate(connection, model, { prompt, system, format, options }));
+}
+
+// 여러 턴 대화 + 도구 호출. 결과: { text, toolCalls:[{id,name,arguments}], providerData?, usage, modelId, model }
+/**
+ * @param skipPrimary 기본 모델을 건너뛰고 예비 모델로 바로 간다.
+ *   오류는 아니지만 쓸 수 없는 응답(빈 응답)을 받았을 때 다른 모델로 갈아타기 위한 것.
+ */
+function chat({ purpose = "chat", messages, tools, options, skipPrimary = false }) {
+  return runWithRoute(purpose, (provider, connection, model) => {
+    if (typeof provider.chat !== "function") {
+      const err = new Error(`${provider.label} 은(는) 대화에 쓸 수 없어요`);
+      err.status = 400;
+      throw err;
+    }
+    return provider.chat(connection, model, { messages, tools: tools || [], options });
+  }, { startAt: skipPrimary ? 1 : 0 });
+}
+
+/**
+ * "답변" 모델이 도구 호출을 할 수 있는지.
+ *   { supported: true|false|null, modelId, displayName } — null 은 "알 수 없음"(그대로 시도한다)
+ *   제공자가 알려 줄 수 없으면 항상 true 로 본다.
+ */
+async function toolCallSupport(purpose = "chat") {
+  try {
+    const [first] = resolveCandidates(purpose);
+    if (!first) return { supported: null, modelId: null, displayName: null };
+    const provider = getProvider(first.connection.type);
+    const base = { modelId: first.model.id, displayName: first.model.displayName || first.model.model };
+    if (typeof provider.supportsTools !== "function") return { ...base, supported: null };
+    const runtime = registry.toRuntimeConnection(first.connection);
+    return { ...base, supported: await provider.supportsTools(runtime, first.model.model) };
+  } catch (err) {
+    return { supported: null, modelId: null, displayName: null };
+  }
+}
+
+// 지금 "답변" 용도에 지정된 모델 정보 (에이전트 화면 안내용)
+function describeRoute(purpose = "chat") {
+  try {
+    const candidates = resolveCandidates(purpose);
+    return candidates.map(({ model, connection }) => ({
+      modelId: model.id,
+      displayName: model.displayName,
+      model: model.model,
+      provider: connection.type,
+      connectionName: connection.name,
+      external: registry.registryExists() ? registry.isExternal(connection) : false,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+async function embedText(text, purpose = "embedding") {
+  const result = await runWithRoute(purpose, (provider, connection, model) => provider.embed(connection, model, { input: text }));
+  return result.embeddings[0] || null;
+}
+
+// 관리자 "Try it": 라우팅과 무관하게 특정 모델 직접 호출 (사용량은 purpose 'test' 로 기록)
+async function testModel(modelId, prompt) {
+  const data = registry.readRegistry();
+  const model = data.models.find((m) => m.id === modelId);
+  if (!model) throw new registry.RegistryError("모델을 찾을 수 없어요", 404);
+  const connection = data.connections.find((c) => c.id === model.connectionId);
+  if (!connection) throw new registry.RegistryError("연결을 찾을 수 없어요", 404);
+  const candidate = { model, connection };
+
+  if (model.capabilities.includes("chat")) {
+    const result = await runOnModel("test", candidate, (provider, conn, m) =>
+      provider.generate(conn, m, { prompt: prompt || "Say hello in one short sentence." })
+    );
+    return { kind: "chat", text: result.text, usage: result.usage, latencyMs: result.latencyMs };
+  }
+  const result = await runOnModel("test", candidate, (provider, conn, m) => provider.embed(conn, m, { input: prompt || "Haegom embedding test" }));
+  const vector = result.embeddings[0] || [];
+  return { kind: "embedding", dimensions: vector.length, preview: vector.slice(0, 6), usage: result.usage, latencyMs: result.latencyMs };
+}
+
+module.exports = { generate, chat, embedText, testModel, describeRoute, toolCallSupport, hasFallback };

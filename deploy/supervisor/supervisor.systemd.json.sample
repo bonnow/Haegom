@@ -1,0 +1,43 @@
+{
+  "_comment": "systemd 설치용 — /etc/haegom/supervisor.json 으로 복사하고 유닛 이름을 환경에 맞게 고치세요 (mode 600, root 소유)",
+  "mode": "systemd",
+  "socket": "/run/haegom/supervisor.sock",
+  "socketGroup": "haegom",
+  "tokenFile": "/etc/haegom/supervisor.token",
+  "_console": "앱 서버가 죽어 있을 때 쓰는 구조 콘솔. 127.0.0.1 에서만 듣는다 — 밖에서 보려면 SSH 터널. 빼면 꺼진다.",
+  "console": {
+    "bind": "127.0.0.1",
+    "port": 3999
+  },
+  "units": [
+    {
+      "id": "database",
+      "label": "PostgreSQL",
+      "unit": "postgresql.service",
+      "allow": [
+        "restart"
+      ]
+    },
+    {
+      "id": "models",
+      "label": "Model server (Ollama)",
+      "unit": "ollama.service"
+    },
+    {
+      "id": "proxy",
+      "label": "Reverse proxy (nginx)",
+      "unit": "nginx.service",
+      "allow": [
+        "restart"
+      ]
+    },
+    {
+      "id": "app",
+      "label": "Haegom app server",
+      "unit": "haegom.service",
+      "allow": [
+        "restart"
+      ]
+    }
+  ]
+}

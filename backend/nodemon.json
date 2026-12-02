@@ -1,0 +1,3 @@
+{
+  "ignore": ["auth.json", "auth.json.tmp", "data/*"]
+}

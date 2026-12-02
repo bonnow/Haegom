@@ -1,0 +1,262 @@
+/* =========================================
+   2단계 인증(MFA) 공용 — 로그인 화면(auth-*)과 관리자 카드(adm-*) 안에서 모두 같은 모양
+========================================= */
+.mfa-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 12px 0 4px;
+}
+
+.mfa-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #374151;
+}
+
+.mfa-code-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border: 1px solid #d8d5d0;
+  border-radius: 10px;
+  background: #fff;
+  color: #111827;
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+  font-size: 22px;
+  letter-spacing: 0.32em;
+  text-align: center;
+}
+
+.mfa-code-input::placeholder {
+  color: #c4c0ba;
+  letter-spacing: 0.32em;
+}
+
+.mfa-code-input:focus {
+  outline: none;
+  border-color: #111827;
+  box-shadow: 0 0 0 3px rgba(17, 24, 39, 0.08);
+}
+
+/* --- 등록 단계 --- */
+.mfa-enroll {
+  margin: 4px 0 8px;
+}
+
+.mfa-steps {
+  list-style: none;
+  counter-reset: mfa-step;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.mfa-steps > li {
+  counter-increment: mfa-step;
+  position: relative;
+  padding-left: 34px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mfa-steps > li::before {
+  content: counter(mfa-step);
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #111827;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mfa-steps > li > strong {
+  font-size: 15px;
+  color: #111827;
+}
+
+.mfa-steps > li > span {
+  font-size: 13px;
+  color: #6b7280;
+  line-height: 1.5;
+}
+
+.mfa-qr {
+  display: inline-flex;
+  padding: 10px;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  width: max-content;
+}
+
+.mfa-qr svg {
+  display: block;
+  width: 180px;
+  height: 180px;
+}
+
+.mfa-link-btn {
+  align-self: flex-start;
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #4b5563;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.mfa-link-btn:hover {
+  color: #111827;
+}
+
+.mfa-secret {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  background: #f6f5f3;
+  border-radius: 10px;
+}
+
+.mfa-secret code {
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+  font-size: 14px;
+  letter-spacing: 0.08em;
+  color: #111827;
+  overflow-wrap: anywhere;
+}
+
+.mfa-secret-meta {
+  font-size: 12px;
+  color: #6b7280;
+}
+
+/* --- 복구 코드 --- */
+.mfa-recovery {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.mfa-recovery-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  color: #111827;
+}
+
+.mfa-recovery-desc {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #4b5563;
+}
+
+.mfa-recovery-list {
+  list-style: none;
+  margin: 0;
+  padding: 16px;
+  background: #f6f5f3;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+}
+
+.mfa-recovery-list code {
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+  font-size: 14px;
+  letter-spacing: 0.06em;
+  color: #111827;
+}
+
+.mfa-recovery-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.mfa-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: #374151;
+  cursor: pointer;
+}
+
+.mfa-primary-btn,
+.mfa-secondary-btn {
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 11px 16px;
+  border: 1px solid transparent;
+}
+
+.mfa-primary-btn {
+  width: 100%;
+  background: #111827;
+  color: #fff;
+}
+
+.mfa-primary-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.mfa-primary-btn:hover:not(:disabled) {
+  background: #000;
+}
+
+.mfa-secondary-btn {
+  background: #fff;
+  border-color: #d8d5d0;
+  color: #374151;
+}
+
+.mfa-secondary-btn:hover {
+  border-color: #9ca3af;
+}
+
+/* 로그인 화면 보조 안내 */
+.auth-hint {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: #6b7280;
+  line-height: 1.5;
+}
+
+/* 관리자 카드 안의 하위 묶음 (예: "누구에게 필수인가") */
+.adm-subsection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px dashed #e5e7eb;
+}
+
+@media (max-width: 560px) {
+  .mfa-recovery-list {
+    grid-template-columns: 1fr;
+  }
+  .mfa-qr svg {
+    width: 150px;
+    height: 150px;
+  }
+}

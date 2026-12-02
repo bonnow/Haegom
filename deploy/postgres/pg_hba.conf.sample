@@ -1,0 +1,12 @@
+# =====================================================================
+# pg_hba.conf — 암호화되지 않은 접속과 알 수 없는 출처는 거부
+#   hostssl  : TLS 로만 접속 허용
+#   clientcert=verify-full : 클라이언트 인증서 CN 이 DB 사용자 이름과 같아야 함 (비밀번호 + 인증서 2중)
+# =====================================================================
+# TYPE    DATABASE     USER          ADDRESS            METHOD
+local     all          postgres                         peer
+hostssl   haegom        haegom_app     10.10.1.0/24       scram-sha-256 clientcert=verify-full
+hostssl   haegom        haegom_owner   10.10.1.0/24       scram-sha-256 clientcert=verify-full
+hostssl   replication  replicator    10.10.0.12/32      scram-sha-256 clientcert=verify-full
+host      all          all           0.0.0.0/0          reject
+hostnossl all          all           0.0.0.0/0          reject

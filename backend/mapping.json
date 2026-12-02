@@ -1,0 +1,74 @@
+{
+  "incident": [
+    {
+      "key": "category",
+      "label": "Category",
+      "type": "choice"
+    },
+    {
+      "key": "business_service",
+      "label": "Service",
+      "type": "reference",
+      "target_table": "cmdb_ci_service"
+    },
+    {
+      "key": "service_offering",
+      "label": "Service offering",
+      "type": "reference",
+      "target_table": "service_offering"
+    },
+    {
+      "key": "close_code",
+      "label": "Resolution code",
+      "type": "choice"
+    },
+    {
+      "key": "close_notes",
+      "label": "Resolution notes"
+    }
+  ],
+  "change_request": [
+    {
+      "key": "risk",
+      "label": "Risk",
+      "type": "choice"
+    },
+    {
+      "key": "backout_plan",
+      "label": "Backout"
+    },
+    {
+      "key": "priority",
+      "label": "priority",
+      "type": "choice"
+    },
+    {
+      "key": "impact",
+      "label": "impact",
+      "type": "choice"
+    },
+    {
+      "key": "business_service",
+      "label": "service",
+      "type": "reference",
+      "target_table": "cmdb_ci_service"
+    },
+    {
+      "key": "service_offering",
+      "label": "Service offering",
+      "type": "reference",
+      "target_table": "service_offering"
+    }
+  ],
+  "sc_task": [
+    {
+      "key": "priority",
+      "label": "Priority",
+      "type": "choice"
+    },
+    {
+      "key": "description",
+      "label": "Description"
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+# =====================================================================
+# haegom-supervisor — 앱 서버가 다른 서비스를 껐다 켤 수 있게 해 주는 동반 데몬
+#   이 유닛만 권한을 가진다. 앱 서버(haegom.service)는 여전히 권한이 없다.
+#
+#   설치:
+#     install -D -m 755 deploy/supervisor/haegom-supervisor.js /opt/haegom/supervisor/haegom-supervisor.js
+#     install -D -m 600 deploy/supervisor/supervisor.systemd.json.sample /etc/haegom/supervisor.json
+#     openssl rand -hex 32 > /etc/haegom/supervisor.token && chmod 600 /etc/haegom/supervisor.token
+#     # 앱 서버도 같은 토큰을 읽어야 한다 (haegom 그룹에 읽기 허용):
+#     chgrp haegom /etc/haegom/supervisor.token && chmod 640 /etc/haegom/supervisor.token
+#     # haegom.env 에:  HAEGOM_SUPERVISOR_TOKEN_FILE=/etc/haegom/supervisor.token
+#     systemctl enable --now haegom-supervisor
+# =====================================================================
+[Unit]
+Description=Haegom supervisor (starts and stops the services Haegom depends on)
+Before=haegom.service
+
+[Service]
+Type=simple
+# systemctl 을 부르려면 권한이 필요하다. 대신 이 프로세스가 하는 일은 설정 파일의 목록뿐이다.
+User=root
+RuntimeDirectory=haegom
+RuntimeDirectoryMode=0750
+ExecStart=/usr/bin/node /opt/haegom/supervisor/haegom-supervisor.js /etc/haegom/supervisor.json
+Restart=on-failure
+RestartSec=2
+
+# 샌드박스 — 파일시스템은 읽기만, 쓰기는 소켓 디렉터리만
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/run/haegom
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

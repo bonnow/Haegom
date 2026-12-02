@@ -1,0 +1,27 @@
+# 로컬 설정 / 시크릿 (커밋 금지)
+backend/auth.json
+backend/auth.json.tmp
+backend/data/
+backend/secrets/
+backend/.env
+backend/.env.*
+!backend/.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+*.secret
+*.bak
+*copy*.txt
+backend/.scratch/
+
+node_modules/
+frontend/dist/
+.DS_Store
+
+# 설치 파일 빌드 결과
+desktop/out/
+desktop/node_modules/
+
+# 내부 계획 문서 (공개 저장소에 올리지 않는다)
+docs/internal/

@@ -1,0 +1,516 @@
+// ==========================================
+// 쉬운 설정 API: /api/admin/easy/*  (admin)
+//   IT 담당자가 없는 사무실용 화면이 쓰는 얇은 층.
+//   새 저장소를 만들지 않는다 — AI Models(llm.registry)·Integrations·Authentication 의 같은 설정을
+//   "사양을 보고 알아서 정한 값" 으로 채워 줄 뿐이다. 그래서 회사가 커져 IT 담당자가 생기면
+//   세부 설정에서 같은 값을 그대로 이어서 세부 조정할 수 있다.
+//
+//   GET  /            한눈 요약 (사양, AI, 업무 도구, 직원, 안심, 다음에 할 일)
+//   GET  /mode        easy | expert
+//   PUT  /mode
+//   GET  /ai          AI 고르기 화면: 지금 쓰는 AI + 이 컴퓨터 추천 모델 + 가져올 수 있는 AI
+//   POST /ai/local    이 컴퓨터에서 돌리기 (모델 내려받기 → 등록 → 기본 지정)
+//   GET  /ai/jobs/:id 내려받기 진행
+//   POST /ai/external 가져온 AI 연결 (키 확인 → 모델 고르기 → 등록 → 기본 지정)
+// ==========================================
+const os = require("os");
+const fs = require("fs");
+const crypto = require("crypto");
+const express = require("express");
+const { requireRole } = require("../auth/middleware");
+const documents = require("../db/documents");
+const audit = require("../security/audit");
+const policy = require("../security/policy");
+const registry = require("../llm/registry");
+const gateway = require("../llm/gateway");
+const { getProvider } = require("../llm/providers");
+const authStore = require("../auth/store");
+const integrationStore = require("../integrations/store");
+const { listConnectors } = require("../integrations/connectors");
+const profile = require("./profile");
+const googleSignIn = require("./google");
+const engineControl = require("./engine");
+
+const MODE_DOC = "app.experience";
+const BUILTIN_OLLAMA_ID = "builtin-ollama";
+
+function record(req, event, detail, outcome = "ok") {
+  return audit.record({ event, req, outcome, detail: detail || {} }).catch(() => {});
+}
+
+// ------------------------------------------
+// 모드
+// ------------------------------------------
+function getMode() {
+  const saved = documents.get(MODE_DOC, null);
+  // 한 번도 고른 적이 없으면 쉬운 설정으로 연다
+  return (saved && profile.normalizeMode(saved.mode)) || "easy";
+}
+
+// ------------------------------------------
+// 사양
+// ------------------------------------------
+async function readHardware() {
+  let diskFreeBytes = null;
+  try {
+    const stat = await fs.promises.statfs(process.cwd());
+    diskFreeBytes = Number(stat.bavail) * Number(stat.bsize);
+  } catch {
+    diskFreeBytes = null; // 예전 Node 또는 권한 없음 — 화면에서 생략
+  }
+  return profile.describeHardware({
+    totalMemBytes: os.totalmem(),
+    cpus: os.cpus(),
+    platform: process.platform,
+    arch: process.arch,
+    diskFreeBytes,
+    // 그래픽카드는 OS 마다 알아내는 방법이 달라서, 설치 프로그램이 알아낸 값을 받는다
+    gpuVramGb: Number(process.env.HAEGOM_GPU_VRAM_GB) || 0,
+  });
+}
+
+// ------------------------------------------
+// 요약 조각
+// ------------------------------------------
+// 이 컴퓨터의 AI 엔진(Ollama)에 지금 받아져 있는 모델 이름들. 엔진이 꺼져 있으면 null
+async function installedLocalModels(connection) {
+  const provider = getProvider(connection.type);
+  const runtime = registry.toRuntimeConnection(connection);
+  try {
+    await provider.ping(runtime);
+    return (await provider.listModels(runtime)).map((m) => m.name);
+  } catch {
+    return null;
+  }
+}
+
+function hasModel(installed, name) {
+  return Array.isArray(installed) && (installed.includes(name) || installed.includes(`${name}:latest`));
+}
+
+// 지금 답변에 쓰는 AI.
+//   "기본 모델이 지정되어 있다" 만으로는 준비된 게 아니다 — 새로 설치하면 내장 Ollama 의 llama3.1 이
+//   지정된 채로 시작하지만, 엔진이 꺼져 있거나 모델을 받은 적이 없으면 첫 질문에서 실패한다.
+//   그래서 이 컴퓨터의 AI 는 실제로 받아져 있는지까지 본다. 바깥 AI 는 연결할 때 키를 확인했으므로 다시 부르지 않는다.
+async function aiSummary() {
+  const empty = { ready: false, state: "none", where: null, name: null, model: null, connectionName: null, provider: null };
+  if (!registry.registryExists()) return empty;
+  const data = registry.readRegistry();
+  const model = data.models.find((m) => m.id === (data.routes.chat && data.routes.chat.modelId));
+  const connection = model && data.connections.find((c) => c.id === model.connectionId);
+  if (!model || !connection) return empty;
+
+  const external = registry.isExternal(connection);
+  const base = {
+    where: external ? "external" : "local",
+    name: model.displayName || model.model,
+    model: model.model,
+    modelId: model.id,
+    connectionName: connection.name,
+    provider: connection.type,
+  };
+  if (external || !getProvider(connection.type).features.pull) return { ready: true, state: "ready", ...base };
+
+  const installed = await installedLocalModels(connection);
+  if (installed === null) return { ready: false, state: "engine_offline", ...base };
+  if (!hasModel(installed, model.model)) return { ready: false, state: "model_missing", ...base };
+  return { ready: true, state: "ready", ...base };
+}
+
+function toolsSummary() {
+  const connectors = listConnectors();
+  const byType = Object.fromEntries(connectors.map((c) => [c.type, c]));
+  const items = integrationStore.listIntegrations().map((i) => {
+    const c = byType[i.type] || {};
+    return {
+      id: i.id,
+      name: i.name,
+      type: i.type,
+      typeLabel: c.label || i.type,
+      icon: c.icon || "🔌",
+      enabled: i.enabled !== false,
+      leavesNetwork: Boolean(c.leavesNetwork),
+    };
+  });
+  return {
+    total: items.length,
+    enabled: items.filter((i) => i.enabled).length,
+    items,
+    available: connectors.map((c) => ({
+      type: c.type,
+      label: c.label,
+      icon: c.icon || "🔌",
+      category: c.category || "",
+      description: c.description || "",
+      leavesNetwork: Boolean(c.leavesNetwork),
+      oauthSignIn: Boolean(c.oauthSignIn),
+    })),
+  };
+}
+
+function peopleSummary() {
+  const config = authStore.readAuthConfig();
+  const providers = (config.providers || []).filter((p) => p.enabled);
+  return {
+    adminCount: (config.localAdmins || []).length,
+    admins: (config.localAdmins || []).map((a) => ({ username: a.username, displayName: a.displayName || a.username })),
+    loginMethods: providers.map((p) => ({ id: p.id, name: p.name, type: p.type })),
+    localLoginEnabled: config.localLoginEnabled !== false,
+  };
+}
+
+function safetySummary(ai, tools) {
+  const p = policy.getPolicy();
+  const agent = integrationStore.getAgentSettings();
+  return {
+    assistantEnabled: agent.enabled !== false,
+    // AI 가 바깥에 있으면 질문 내용이 사무실 밖으로 나간다
+    aiLeavesOffice: ai.where === "external",
+    toolsLeavingOffice: tools.items.filter((i) => i.enabled && i.leavesNetwork).map((i) => i.name),
+    outboundLimited: p.egress.mode === "allowlist",
+    httpsOnly: p.transport.requireHttps === true,
+  };
+}
+
+async function overview() {
+  const hardware = await readHardware();
+  const ai = await aiSummary();
+  const tools = toolsSummary();
+  const people = peopleSummary();
+  return {
+    mode: getMode(),
+    hardware,
+    ai,
+    tools,
+    people,
+    safety: safetySummary(ai, tools),
+    checklist: profile.buildChecklist({
+      aiReady: ai.ready,
+      toolsEnabled: tools.enabled,
+      loginMethods: people.loginMethods.length,
+      adminCount: people.adminCount,
+    }),
+  };
+}
+
+// ------------------------------------------
+// 이 컴퓨터에서 돌리기 — 내려받기 작업 (메모리, 최근 10개)
+// ------------------------------------------
+const jobs = new Map();
+
+function findLocalConnection() {
+  const data = registry.readRegistry();
+  return (
+    data.connections.find((c) => c.id === BUILTIN_OLLAMA_ID) ||
+    data.connections.find((c) => c.type === "ollama" && !registry.isExternal(c)) ||
+    null
+  );
+}
+
+async function ensureLocalConnection() {
+  const existing = findLocalConnection();
+  if (existing) return existing;
+  return registry.createConnection({ type: "ollama", name: "내장 Ollama", baseUrl: getProvider("ollama").defaultBaseUrl, external: false });
+}
+
+// 등록(없으면) → 답변용 기본 모델로 지정. 예비 모델은 비운다:
+//   전에 바깥 AI 를 쓰고 있었다면, 예비로 남겨 둘 경우 로컬이 실패할 때 조용히 바깥으로 나가게 된다
+async function registerChatModel(connection, modelName, displayName) {
+  const data = registry.readRegistry();
+  let model = data.models.find((m) => m.connectionId === connection.id && m.model === modelName);
+  if (!model) {
+    model = await registry.createModel({ connectionId: connection.id, model: modelName, displayName: displayName || modelName, capabilities: ["chat"] });
+  } else if (!model.capabilities.includes("chat")) {
+    model = await registry.updateModel(model.id, { ...model, capabilities: [...model.capabilities, "chat"] });
+  }
+  return model;
+}
+
+async function useAsChatModel(connection, modelName, displayName) {
+  const model = await registerChatModel(connection, modelName, displayName);
+  await registry.updateRoutes({ chat: { modelId: model.id, fallbackModelId: null } });
+  return model;
+}
+
+// 검색용 모델: 쓸 수 있는 것이 이미 지정되어 있으면 바꾸지 않는다 (바꾸면 색인을 다시 만들어야 한다).
+//   지정이 없거나, 이 컴퓨터의 모델로 지정되어 있는데 받은 적이 없으면(새 설치의 기본값) 다국어 모델로 채운다
+async function ensureEmbeddingModel(connection, provider, runtime, job) {
+  const data = registry.readRegistry();
+  const current = data.models.find((m) => m.id === (data.routes.embedding && data.routes.embedding.modelId));
+  if (current) {
+    if (current.connectionId !== connection.id) return; // 다른 서버·바깥 모델 — 관리자가 고른 것
+    const installed = (await provider.listModels(runtime)).map((m) => m.name);
+    if (hasModel(installed, current.model)) return;
+  }
+  const name = profile.LOCAL_EMBEDDING_MODEL;
+  job.phase = "search-model";
+  job.total = 0;
+  job.completed = 0;
+  await provider.pull(runtime, name, {
+    onProgress: ({ total, completed }) => {
+      if (total) {
+        job.total = total;
+        job.completed = completed;
+      }
+    },
+  });
+  let model = registry.readRegistry().models.find((m) => m.connectionId === connection.id && m.model === name);
+  if (!model) model = await registry.createModel({ connectionId: connection.id, model: name, displayName: name, capabilities: ["embedding"] });
+  await registry.updateRoutes({ embedding: { modelId: model.id, fallbackModelId: null } });
+}
+
+function startLocalJob(req, connection, choice) {
+  const running = [...jobs.values()].find((j) => j.status === "running");
+  if (running) return running;
+
+  const job = {
+    id: crypto.randomBytes(8).toString("hex"),
+    model: choice.model,
+    title: choice.title,
+    status: "running",
+    phase: "download", // (engine-download → engine-start →) download → search-model → finishing
+    total: 0,
+    completed: 0,
+    error: null,
+    warning: null,
+    // 받는 동안 관리자가 다른 AI 를 골랐으면(가져온 AI 연결) 다 받은 뒤에도 그 선택을 뒤집지 않는다
+    setDefault: true,
+    startedAt: new Date().toISOString(),
+    finishedAt: null,
+  };
+  jobs.set(job.id, job);
+  while (jobs.size > 10) jobs.delete(jobs.keys().next().value);
+
+  const provider = getProvider(connection.type);
+  const runtime = registry.toRuntimeConnection(connection);
+  (async () => {
+    // 엔진이 꺼져 있거나 없으면 런처가 (받아서) 켤 때까지 기다린다 — 사용자는 버튼을 한 번만 누른다
+    await engineControl.waitUntilUp({
+      isUp: () => provider.ping(runtime).then(() => true, () => false),
+      onProgress: ({ phase, received, total }) => {
+        job.phase = phase;
+        job.total = total;
+        job.completed = received;
+      },
+    });
+    job.phase = "download";
+    job.total = 0;
+    job.completed = 0;
+    const installed = await provider.listModels(runtime).catch(() => []);
+    const have = hasModel(installed.map((m) => m.name), choice.model);
+    if (!have) {
+      await provider.pull(runtime, choice.model, {
+        onProgress: ({ total, completed }) => {
+          if (total) {
+            job.total = total;
+            job.completed = completed;
+          }
+        },
+      });
+    }
+    job.phase = "finishing";
+    if (job.setDefault) await useAsChatModel(connection, choice.model, `${choice.title} (${choice.model})`);
+    else await registerChatModel(connection, choice.model, `${choice.title} (${choice.model})`);
+    // 검색용 모델은 있으면 좋은 것 — 실패해도 대화는 되므로 경고만 남긴다
+    try {
+      await ensureEmbeddingModel(connection, provider, runtime, job);
+    } catch (err) {
+      job.warning = "검색용 모델은 받지 못했어요. 대화는 정상적으로 돼요.";
+      console.warn("[Haegom][easy] 검색용 모델 준비 실패:", err.message);
+    }
+    // 업무 도구를 부르려면 도구 호출이 되어야 한다
+    if (typeof provider.supportsTools === "function") {
+      const ok = await provider.supportsTools(runtime, choice.model).catch(() => null);
+      if (ok === false) job.warning = "이 모델은 업무 도구를 직접 부르지 못해요. 다른 모델을 고르는 걸 권해요.";
+    }
+    job.status = "success";
+    record(req, "easy.ai.local", { model: choice.model });
+  })()
+    .catch((err) => {
+      job.status = "error";
+      job.error = profile.friendlyAiError(err.message);
+      record(req, "easy.ai.local", { model: choice.model, error: err.message }, "error");
+    })
+    .finally(() => {
+      job.finishedAt = new Date().toISOString();
+    });
+  return job;
+}
+
+// ------------------------------------------
+// 가져온 AI 연결
+// ------------------------------------------
+async function connectExternal(req, body) {
+  const meta = profile.EXTERNAL_PROVIDERS[String(body.provider || "")];
+  if (!meta) throw Object.assign(new Error("어떤 AI 인지 골라 주세요."), { status: 400 });
+  const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
+  if (!apiKey) throw Object.assign(new Error("키를 붙여 넣어 주세요."), { status: 400 });
+  const quality = body.quality === "smart" ? "smart" : "fast";
+
+  const providerId = String(body.provider);
+  const provider = getProvider(meta.type);
+  // 주소: 정해진 AI 는 정해진 주소, "다른 AI" 는 관리자가 넣은 주소 (형식·보안 정책은 레지스트리가 검사한다)
+  let baseUrl = meta.baseUrl || provider.defaultBaseUrl;
+  if (meta.custom) {
+    baseUrl = typeof body.baseUrl === "string" ? body.baseUrl.trim().replace(/\/+$/, "") : "";
+    if (!baseUrl) throw Object.assign(new Error("AI 주소를 넣어 주세요. (예: https://api.example.com/v1)"), { status: 400 });
+  }
+  // 같은 AI 를 이미 연결해 둔 적이 있으면 그 연결의 키만 바꾼다 (연결이 계속 늘어나지 않게)
+  const data = registry.readRegistry();
+  const existing = data.connections.find((c) => c.type === meta.type && c.baseUrl === baseUrl);
+
+  // 저장하기 전에 키가 맞는지부터 확인
+  let draft;
+  try {
+    draft = registry.normalizeConnection({ type: meta.type, name: meta.connectionName, apiKey, baseUrl }, existing);
+  } catch (err) {
+    throw Object.assign(new Error(profile.friendlyAiError(err.message)), { status: 400 });
+  }
+  let models;
+  try {
+    models = await provider.listModels(registry.toRuntimeConnection({ ...draft, id: "test" }));
+  } catch (err) {
+    throw Object.assign(new Error(profile.friendlyAiError(err.message)), { status: 400 });
+  }
+  // "다른 AI" 는 모델 이름을 직접 넣을 수 있다 (비우면 목록에서 고른다)
+  const typed = meta.custom && typeof body.model === "string" ? body.model.trim() : "";
+  const modelName = typed || profile.pickExternalModel(providerId, models, quality);
+  if (!modelName) {
+    throw Object.assign(new Error("키는 맞는데 쓸 수 있는 대화 모델을 찾지 못했어요. 세부 설정 > AI Models 에서 직접 골라 주세요."), { status: 400 });
+  }
+
+  const connection = existing
+    ? await registry.updateConnection(existing.id, { name: existing.name, apiKey })
+    : await registry.createConnection({ type: meta.type, name: meta.connectionName, apiKey, baseUrl });
+  const model = await useAsChatModel(connection, modelName, `${meta.custom ? "직접 넣은 AI" : meta.title} · ${modelName}`);
+  // 이 컴퓨터용 모델을 받는 중이면, 다 받은 뒤에 방금 고른 AI 를 밀어내지 않게 한다
+  for (const job of jobs.values()) if (job.status === "running") job.setDefault = false;
+  record(req, "easy.ai.external", { provider: providerId, model: modelName, connection: connection.id });
+  return { provider: providerId, connectionName: connection.name, model: modelName, modelId: model.id, name: model.displayName };
+}
+
+// ------------------------------------------
+// 라우터
+// ------------------------------------------
+function fail(res, err) {
+  const status = err.status && err.status >= 400 && err.status < 600 ? err.status : 500;
+  if (status >= 500) console.warn("[Haegom][easy]", err.message);
+  res.status(status).json({ error: status >= 500 ? "잠시 문제가 생겼어요. 다시 시도해 주세요." : err.message });
+}
+
+function createRouter() {
+  const router = express.Router();
+
+  router.get("/", async (req, res) => {
+    try {
+      res.json(await overview());
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+
+  // Google 로 로그인해서 Gmail · 캘린더 연결 (/google/status, /google/start, /google/callback)
+  router.use("/google", googleSignIn.createRouter());
+
+  router.get("/mode", (req, res) => {
+    res.json({ mode: getMode() });
+  });
+
+  router.put("/mode", async (req, res) => {
+    const mode = profile.normalizeMode(req.body && req.body.mode);
+    if (!mode) return res.status(400).json({ error: "mode 는 'easy' 또는 'expert' 여야 해요" });
+    try {
+      await documents.set(MODE_DOC, { mode, updatedAt: new Date().toISOString() }, { updatedBy: req.user && req.user.username });
+      record(req, "easy.mode.changed", { mode });
+      res.json({ mode });
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+
+  router.get("/ai", async (req, res) => {
+    try {
+      const hardware = await readHardware();
+      const ai = await aiSummary();
+      // 이 컴퓨터의 AI 엔진(Ollama)이 켜져 있는지 — 꺼져 있으면 화면에서 먼저 알려 준다
+      const local = findLocalConnection();
+      const names = local ? await installedLocalModels(local) : null;
+      // managed: 런처가 엔진을 받아서 켜 줄 수 있다 — 그러면 꺼져 있어도 "받을게요" 를 누를 수 있다
+      const control = engineControl.readStatus();
+      const engine = { installed: Boolean(local), online: names !== null, models: names || [], managed: control.managed, state: control.state };
+      const running = [...jobs.values()].find((j) => j.status === "running") || null;
+      res.json({
+        hardware,
+        current: ai,
+        engine,
+        job: running,
+        external: Object.entries(profile.EXTERNAL_PROVIDERS).map(([id, p]) => ({ id, title: p.title, keyHint: p.keyHint, keyUrl: p.keyUrl, custom: Boolean(p.custom) })),
+      });
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+
+  router.post("/ai/local", async (req, res) => {
+    try {
+      const hardware = await readHardware();
+      const choices = [hardware.recommended, ...hardware.alternatives].filter(Boolean);
+      const wanted = String((req.body && req.body.model) || (hardware.recommended && hardware.recommended.model) || "");
+      // 쉬운 설정에서는 사양에 맞는 후보만 — 그 밖의 모델은 세부 설정에서 직접 받는다
+      const choice = choices.find((c) => c.model === wanted);
+      if (!choice) {
+        return res.status(400).json({ error: "이 컴퓨터에 맞는 모델이 아니에요. 다른 모델은 세부 설정 > AI Models 에서 받을 수 있어요." });
+      }
+      if (hardware.diskFreeGb !== null && hardware.diskFreeGb < choice.sizeGb + 2) {
+        return res.status(400).json({ error: `저장 공간이 부족해요. ${choice.sizeGb + 2}GB 이상 비워 주세요. (지금 ${hardware.diskFreeGb}GB 남음)` });
+      }
+      const connection = await ensureLocalConnection();
+      const engineUp = await getProvider(connection.type)
+        .ping(registry.toRuntimeConnection(connection))
+        .then(() => true, () => false);
+      const control = engineControl.readStatus();
+      if (!engineUp && control.managed && !control.installed) {
+        // 엔진도 같이 받아야 한다 — 공간을 더 본다
+        const need = choice.sizeGb + 2 + (process.platform === "darwin" ? 1 : 5);
+        if (hardware.diskFreeGb !== null && hardware.diskFreeGb < need) {
+          return res.status(400).json({ error: `저장 공간이 부족해요. ${need}GB 이상 비워 주세요. (지금 ${hardware.diskFreeGb}GB 남음)` });
+        }
+      }
+      if (!engineUp && !control.managed) {
+        return res.status(502).json({
+          code: "engine_offline",
+          error: "이 컴퓨터의 AI 엔진(Ollama)이 꺼져 있거나 설치되어 있지 않아요. 켠 다음 다시 눌러 주세요.",
+        });
+      }
+      res.status(202).json(startLocalJob(req, connection, choice));
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+
+  router.get("/ai/jobs/:id", (req, res) => {
+    const job = jobs.get(req.params.id);
+    if (!job) return res.status(404).json({ error: "작업을 찾지 못했어요." });
+    res.json(job);
+  });
+
+  router.post("/ai/external", async (req, res) => {
+    try {
+      res.json(await connectExternal(req, req.body || {}));
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+
+  return router;
+}
+
+function setupEasy(app) {
+  app.use("/api/admin/easy", requireRole("admin"), createRouter());
+}
+
+module.exports = {
+  setupEasy,
+  // 점검용으로 내보낸다 (npm run easy:check)
+  _internals: { createRouter, MODE_DOC },
+};

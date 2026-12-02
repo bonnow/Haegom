@@ -1,0 +1,64 @@
+; ==========================================
+; 해곰 윈도우 설치 파일 (Inno Setup 6)
+;   먼저:  node desktop\build\assemble.js --ollama <ollama 폴더>     → desktop\out\Haegom
+;   빌드:  iscc /DAppVersion=0.1.0 desktop\build\windows\haegom.iss   → desktop\out\Haegom-Setup-0.1.0.exe
+;
+;   관리자 권한 없이 사용자 폴더에 설치한다 (권한 확인 창이 뜨지 않게).
+;   데이터(DB · 키 · 로그)는 %LOCALAPPDATA%\Haegom 에 따로 둔다 — 다시 설치하거나 업데이트해도 남는다.
+; ==========================================
+#ifndef AppVersion
+  #define AppVersion "0.1.0"
+#endif
+
+[Setup]
+AppId={{6F3B5C1E-8C0B-4F0E-9A57-DA5A00000001}
+AppName=해곰
+AppVersion={#AppVersion}
+AppPublisher=Haegom
+DefaultDirName={localappdata}\Programs\Haegom
+DefaultGroupName=해곰
+DisableProgramGroupPage=yes
+DisableDirPage=yes
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+OutputDir=..\..\out
+OutputBaseFilename=Haegom-Setup-{#AppVersion}
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+UninstallDisplayName=해곰
+CloseApplications=no
+
+[Tasks]
+Name: "autostart"; Description: "컴퓨터를 켜면 해곰도 같이 켜기"
+Name: "desktopicon"; Description: "바탕 화면에 바로가기 만들기"
+
+[Files]
+Source: "..\..\out\Haegom\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "haegom.vbs"; DestDir: "{app}"; Flags: ignoreversion
+Source: "haegom-stop.vbs"; DestDir: "{app}"; Flags: ignoreversion
+
+[Icons]
+Name: "{group}\해곰"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\haegom.vbs"""; WorkingDir: "{app}"
+Name: "{group}\해곰 끄기"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\haegom-stop.vbs"""; WorkingDir: "{app}"
+Name: "{userdesktop}\해곰"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\haegom.vbs"""; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{userstartup}\해곰"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\haegom.vbs"""; WorkingDir: "{app}"; Tasks: autostart
+
+[Run]
+; 설치가 끝나면 바로 켠다 → 런처가 브라우저에 "처음 시작하기" 를 연다
+Filename: "{sys}\wscript.exe"; Parameters: """{app}\haegom.vbs"""; WorkingDir: "{app}"; Description: "해곰 시작하기"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+Filename: "{app}\runtime\node.exe"; Parameters: """{app}\desktop\launcher.js"" --stop"; Flags: runhidden; RunOnceId: "StopHaegom"
+
+[Code]
+// 업데이트 설치: 켜져 있는 해곰을 먼저 끈다 (실행 중인 파일은 덮어쓸 수 없다)
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+begin
+  Result := '';
+  if FileExists(ExpandConstant('{app}\runtime\node.exe')) then
+    Exec(ExpandConstant('{app}\runtime\node.exe'), '"' + ExpandConstant('{app}\desktop\launcher.js') + '" --stop', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;

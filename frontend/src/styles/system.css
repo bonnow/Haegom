@@ -1,0 +1,202 @@
+/* ==========================================
+   관리자 > System
+   상태는 색 하나에만 기대지 않는다 — 점 옆에 항상 글이 있다 (색각 이상·흑백 인쇄 대비)
+   ========================================== */
+/* .adm-page-header 에는 공통 레이아웃 규칙이 없다 — 다른 화면은 자식이 하나뿐이라 티가 안 났다 */
+.sys-page .adm-page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.sys-header-side {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sys-group + .sys-group {
+  margin-top: 16px;
+}
+
+.sys-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sys-row {
+  border-top: 1px solid #e5e7eb;
+  padding: 12px 0;
+}
+
+.sys-row:first-child {
+  border-top: none;
+}
+
+.sys-row-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.sys-row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sys-row-name {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: #111827;
+  text-align: left;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sys-row-name:hover {
+  text-decoration: underline;
+}
+
+.sys-caret {
+  color: #9ca3af;
+  font-size: 0.75rem;
+}
+
+.sys-row-summary {
+  color: #4b5563;
+  font-size: 0.875rem;
+}
+
+.sys-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.sys-dot {
+  font-size: 0.7rem;
+  line-height: 1.6;
+  flex-shrink: 0;
+}
+
+.sys-ok { color: #16a34a; }
+.sys-warn { color: #d97706; }
+.sys-down { color: #dc2626; }
+.sys-off { color: #9ca3af; }
+.sys-unknown { color: #9ca3af; }
+
+.sys-row-down .sys-row-summary { color: #b91c1c; }
+.sys-row-warn .sys-row-summary { color: #b45309; }
+
+.sys-detail {
+  margin: 8px 0 0 24px;
+  padding: 10px 12px;
+  background: #f9fafb;
+  border-radius: 6px;
+  display: grid;
+  grid-template-columns: minmax(120px, max-content) 1fr;
+  gap: 4px 16px;
+  font-size: 0.8125rem;
+}
+
+.sys-detail > div {
+  display: contents;
+}
+
+.sys-detail dt {
+  color: #6b7280;
+}
+
+.sys-detail dd {
+  margin: 0;
+  color: #111827;
+  word-break: break-word;
+}
+
+/* ---------- 유지보수 동작 ---------- */
+.sys-actions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sys-action {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 12px 0;
+  border-top: 1px solid #e5e7eb;
+}
+
+.sys-action:first-child {
+  border-top: none;
+}
+
+.sys-action-self {
+  border-top: 1px solid #fecaca;
+  margin-top: 4px;
+}
+
+.sys-action-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sys-action-text span {
+  color: #4b5563;
+  font-size: 0.875rem;
+}
+
+.sys-action-why {
+  color: #b45309 !important;
+  font-size: 0.8125rem !important;
+}
+
+.sys-action button {
+  flex-shrink: 0;
+  min-width: 140px;
+}
+
+@media (max-width: 720px) {
+  .sys-row-main,
+  .sys-action {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .sys-detail {
+    margin-left: 0;
+    grid-template-columns: 1fr;
+  }
+
+  .sys-detail dt {
+    margin-top: 6px;
+  }
+}
+
+/* 구조 콘솔 안내 — 경고가 아니라 "미리 알아 두라" 는 쪽 */
+.adm-alert.info {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e3a8a;
+}
+
+.sys-rescue code {
+  background: #dbeafe;
+  border-radius: 4px;
+  padding: 1px 6px;
+}

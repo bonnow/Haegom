@@ -1,0 +1,75 @@
+# 설치 파일 만들기 — 윈도우(.exe)와 맥(.dmg)
+#   각 OS 의 실행 파일(Node · PostgreSQL · Ollama)은 그 OS 에서만 모을 수 있어서 OS 별로 따로 빌드한다.
+#   실행: GitHub → Actions → "installers" → Run workflow   (또는 v* 태그를 올리면 자동)
+name: installers
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "버전 (예 0.1.0)"
+        default: "0.1.0"
+  push:
+    tags: ["v*"]
+
+env:
+  NODE_VERSION: "22"
+  # Ollama 릴리스의 파일 이름 (2026-12 확인). 바뀌면 여기와 desktop/engine.js 의 assetFor 를 같이 고친다
+  #   https://github.com/ollama/ollama/releases
+  OLLAMA_MAC_ASSET: ollama-darwin.tgz
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      # 윈도우용 AI 엔진 묶음은 약 1.7GB(그래픽카드 라이브러리 포함)라 설치 파일에 넣지 않는다.
+      #   사용자가 화면에서 "네, 받을게요" 를 누르면 런처가 받아서 켠다 (desktop/engine.js)
+      - name: 점검
+        run: |
+          cd desktop && npm ci --no-audit --no-fund && npm run check
+          cd ../backend && npm ci --no-audit --no-fund && npm run easy:check && npm run google:check
+      - name: 설치본 폴더 모으기
+        run: node desktop/build/assemble.js
+      - name: 설치 파일 만들기 (Inno Setup)
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress; $env:PATH += ";C:\Program Files (x86)\Inno Setup 6" }
+          $v = "${{ inputs.version }}"; if (-not $v) { $v = "${{ github.ref_name }}".TrimStart("v") }
+          iscc "/DAppVersion=$v" desktop\build\windows\haegom.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: haegom-windows
+          path: desktop/out/Haegom-Setup-*.exe
+
+  mac:
+    runs-on: macos-latest   # Apple Silicon
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: AI 엔진(Ollama) 받기
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo ollama/ollama --pattern "$OLLAMA_MAC_ASSET" --dir dl
+          mkdir ollama-bin && tar -xzf "dl/$OLLAMA_MAC_ASSET" -C ollama-bin
+      - name: 점검
+        run: |
+          (cd desktop && npm ci --no-audit --no-fund && npm run check)
+          (cd backend && npm ci --no-audit --no-fund && npm run easy:check && npm run google:check)
+      - name: 설치본 폴더 모으기
+        run: node desktop/build/assemble.js --ollama ollama-bin
+      - name: 설치 파일 만들기 (.dmg)
+        env:
+          HAEGOM_SIGN_ID: ${{ secrets.HAEGOM_SIGN_ID }}
+        run: |
+          v="${{ inputs.version }}"; [ -n "$v" ] || v="${GITHUB_REF_NAME#v}"
+          desktop/build/mac/build.sh "$v"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: haegom-mac
+          path: desktop/out/Haegom-*.dmg

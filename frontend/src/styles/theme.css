@@ -1,0 +1,668 @@
+/* =========================================
+   해곰 테마 — 개인 비서 같은 첫인상 (가장 마지막에 불러와 예전 색을 덮는다)
+   바탕은 옅은 안개색, 잉크는 짙은 남색, 포인트는 코발트 하나.
+   노란 점은 브랜드 표시와 "확인이 필요해요" 에만 쓴다.
+========================================= */
+:root {
+  --ds-ground: #f3f5f8;
+  --ds-ground-2: #e8ecf3;
+  --ds-surface: #ffffff;
+  --ds-ink: #171a21;
+  --ds-ink-2: #4a5263;
+  --ds-ink-3: #6b7385;
+  --ds-line: #dde2ea;
+  --ds-accent: #2b4eff;
+  --ds-accent-ink: #1f3bd6;
+  --ds-accent-soft: #e6ebff;
+  --ds-mark: #ffe45c;
+  --ds-radius: 18px;
+  --ds-font: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Segoe UI", sans-serif;
+  font-family: var(--ds-font);
+  color: var(--ds-ink);
+  background: var(--ds-ground);
+}
+
+.haegom-layout,
+.auth-page,
+.app-container,
+.easy-page,
+.minimal-chat-layout {
+  font-family: var(--ds-font);
+  word-break: keep-all;
+}
+
+h1, h2, h3 {
+  letter-spacing: -0.02em;
+}
+
+/* ---------- 브랜드 ---------- */
+.brand-lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 800;
+  font-size: 20px;
+  letter-spacing: -0.03em;
+  color: var(--ds-ink);
+}
+
+.brand-mark {
+  flex-shrink: 0;
+  display: block;
+}
+
+/* ---------- 직원 화면: 옆 메뉴 ---------- */
+.haegom-layout {
+  background-color: var(--ds-ground);
+}
+
+.haegom-sidebar {
+  background-color: var(--ds-ground-2);
+  border-right: none;
+}
+
+.haegom-hamburger {
+  color: var(--ds-ink-2);
+  border-radius: 10px;
+  min-height: 36px;
+}
+
+.haegom-hamburger:hover {
+  background: rgba(23, 26, 33, 0.06);
+}
+
+.haegom-menu-item {
+  border-radius: 12px;
+  color: var(--ds-ink-2);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.haegom-menu-item:hover {
+  background-color: rgba(255, 255, 255, 0.6);
+}
+
+.haegom-menu-item.active {
+  background-color: var(--ds-surface);
+  color: var(--ds-accent-ink);
+  font-weight: 700;
+}
+
+.haegom-menu-item .icon {
+  font-size: 0;
+}
+
+.haegom-menu-divider {
+  background-color: var(--ds-line);
+}
+
+.user-avatar {
+  background-color: var(--ds-ink);
+}
+
+.haegom-user-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.minimal-header {
+  top: 24px;
+  left: 32px;
+}
+
+/* ---------- 직원 화면: 첫 인사와 대화 ---------- */
+.home-widget-area {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 24px;
+}
+
+.portal-home-search-section {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+  margin-bottom: 40px;
+}
+
+.portal-home-welcome {
+  margin: 8px 0 0;
+  font-size: 40px;
+  line-height: 1.2;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  color: var(--ds-ink);
+}
+
+.portal-home-sub {
+  margin: 0;
+  font-size: 17px;
+  color: var(--ds-ink-3);
+}
+
+.minimal-bubble {
+  font-size: 16px;
+  line-height: 1.6;
+}
+
+.minimal-bubble.user {
+  background-color: var(--ds-accent-soft);
+  color: var(--ds-ink);
+  border-radius: 22px 22px 6px 22px;
+}
+
+.minimal-loading-state {
+  color: var(--ds-ink-2);
+}
+
+.loading-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--ds-accent);
+  animation: ds-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes ds-pulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1); }
+}
+
+.home-starters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: -8px 0 40px;
+  padding: 0 16px;
+}
+
+.home-starter {
+  margin: 0;
+  min-height: 44px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  border: 1px solid var(--ds-line);
+  background: var(--ds-surface);
+  color: var(--ds-ink-2);
+  font-size: 15px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.home-starter:hover,
+.home-starter:focus-visible {
+  border-color: var(--ds-accent);
+  color: var(--ds-accent-ink);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--ds-accent-soft);
+}
+
+/* 입력창이 이 화면의 주인공 */
+.minimal-search-bar {
+  padding: 10px 10px 10px 24px;
+  border-radius: 32px;
+  border: 1px solid var(--ds-line);
+  box-shadow: 0 12px 32px rgba(43, 78, 255, 0.1);
+}
+
+.minimal-search-bar:focus-within {
+  border-color: var(--ds-accent);
+  box-shadow: 0 0 0 4px var(--ds-accent-soft), 0 12px 32px rgba(43, 78, 255, 0.1);
+}
+
+.minimal-input {
+  font-size: 17px;
+  padding: 12px 0;
+  color: var(--ds-ink);
+}
+
+.minimal-input::placeholder {
+  color: var(--ds-ink-3);
+}
+
+.minimal-send-btn {
+  width: 46px;
+  height: 46px;
+  flex-shrink: 0;
+  padding: 0;
+  margin: 0;
+  background: var(--ds-accent);
+  color: #ffffff;
+}
+
+.minimal-send-btn:hover:not(:disabled) {
+  background: var(--ds-accent-ink);
+}
+
+.minimal-send-btn:disabled {
+  background: var(--ds-ground-2);
+  color: var(--ds-ink-3);
+  cursor: default;
+}
+
+.minimal-new-chat {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.minimal-disclaimer {
+  color: var(--ds-ink-3);
+}
+
+/* 확인 카드: 노란 점이 "확인이 필요해요" 를 맡는다 */
+.agent-confirm-kicker::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--ds-mark);
+  box-shadow: 0 0 0 1px rgba(23, 26, 33, 0.25);
+}
+
+.agent-btn.primary {
+  background: var(--ds-accent);
+  border-color: var(--ds-accent);
+  color: #ffffff;
+}
+
+.agent-btn.primary:hover:not(:disabled) {
+  background: var(--ds-accent-ink);
+}
+
+/* ---------- 로그인 · 처음 설정 ---------- */
+.auth-page {
+  background: var(--ds-ground);
+}
+
+.auth-brand {
+  top: 24px;
+  left: 32px;
+}
+
+.auth-card {
+  border-radius: 28px;
+  padding: 44px 40px 36px;
+  box-shadow: 0 24px 60px rgba(43, 78, 255, 0.08);
+}
+
+.auth-title {
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--ds-ink);
+}
+
+.auth-subtitle {
+  font-size: 16px;
+  color: var(--ds-ink-2);
+}
+
+.auth-input {
+  min-height: 48px;
+  font-size: 16px;
+  border-radius: 14px;
+  border-color: var(--ds-line);
+}
+
+.auth-input:focus {
+  border-color: var(--ds-accent);
+  box-shadow: 0 0 0 4px var(--ds-accent-soft);
+}
+
+.auth-primary-btn {
+  min-height: 52px;
+  border-radius: 16px;
+  font-size: 16px;
+  font-weight: 700;
+  background: var(--ds-accent);
+}
+
+.auth-primary-btn:hover:not(:disabled) {
+  background: var(--ds-accent-ink);
+}
+
+.auth-sso-btn {
+  min-height: 52px;
+  border-radius: 16px;
+  border-color: var(--ds-line);
+}
+
+.auth-sso-btn:focus-visible,
+.auth-primary-btn:focus-visible,
+.auth-text-btn:focus-visible {
+  outline-color: var(--ds-accent);
+}
+
+.auth-step {
+  color: var(--ds-accent-ink);
+}
+
+/* ---------- 설정: 옆 메뉴 (쉬운 설정 · 세부 설정 공통) ---------- */
+.app-container .sidebar {
+  background-color: var(--ds-ground-2);
+  color: var(--ds-ink);
+  padding: 20px 12px;
+}
+
+.app-container .sidebar-logo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 20px;
+  padding: 0 12px;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  text-align: left;
+  color: var(--ds-ink);
+}
+
+.app-container .sidebar .nav-item {
+  padding: 12px 14px;
+  margin-bottom: 2px;
+  border-radius: 12px;
+  color: var(--ds-ink-2);
+  font-weight: 500;
+  transition: background-color 0.15s;
+}
+
+.app-container .sidebar .nav-item:hover {
+  background-color: rgba(255, 255, 255, 0.6);
+}
+
+.app-container .sidebar .nav-item.active {
+  background-color: var(--ds-surface);
+  color: var(--ds-accent-ink);
+  font-weight: 700;
+}
+
+.app-container .admin-sidebar-footer {
+  padding: 16px 14px 0;
+  border-top-color: var(--ds-line);
+}
+
+.app-container .admin-sidebar-user {
+  color: var(--ds-ink-3);
+}
+
+.app-container .admin-sidebar-user strong {
+  color: var(--ds-ink);
+}
+
+.app-container .admin-sidebar-link {
+  color: var(--ds-ink-2);
+}
+
+.app-container .admin-sidebar-link:hover {
+  color: var(--ds-ink);
+}
+
+.app-container .easy-mode-switch {
+  color: var(--ds-accent-ink);
+  font-weight: 700;
+}
+
+.app-container .content-area {
+  background-color: var(--ds-ground);
+}
+
+/* ---------- 설정: 공통 부품 ---------- */
+.adm-page,
+.adm-page-title,
+.adm-card-title {
+  color: var(--ds-ink);
+}
+
+.adm-page-title {
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.adm-card {
+  border-color: transparent;
+  border-radius: var(--ds-radius);
+}
+
+.adm-btn {
+  border-radius: 12px;
+}
+
+.adm-btn.primary {
+  background: var(--ds-accent);
+}
+
+.adm-btn.primary:hover:not(:disabled) {
+  background: var(--ds-accent-ink);
+}
+
+.adm-btn:focus-visible,
+.adm-segment:focus-visible {
+  outline-color: var(--ds-accent);
+}
+
+.adm-toggle input:checked + .adm-toggle-track {
+  background: var(--ds-accent);
+}
+
+.adm-tab.active {
+  color: var(--ds-accent-ink);
+  border-color: var(--ds-accent);
+}
+
+/* ---------- 쉬운 설정 ---------- */
+.easy-page .adm-page-title {
+  font-size: 32px;
+}
+
+.easy-hero {
+  border-radius: 24px;
+  padding: 28px;
+  background: var(--ds-ink);
+}
+
+.easy-hero.ready {
+  background: var(--ds-accent);
+}
+
+.easy-hero.ready p {
+  color: #dfe5ff;
+}
+
+.easy-hero .easy-big-btn,
+.easy-hero .easy-big-btn:hover:not(:disabled) {
+  background: #ffffff;
+  color: var(--ds-ink);
+}
+
+.easy-big-btn {
+  border-radius: 16px;
+  font-weight: 700;
+}
+
+.easy-step-mark {
+  background: var(--ds-ground-2);
+  color: var(--ds-ink-2);
+}
+
+.easy-step.done .easy-step-mark {
+  background: var(--ds-accent-soft);
+  color: var(--ds-accent-ink);
+}
+
+.easy-step-text a:hover,
+.easy-howto a,
+.easy-expert-hint a,
+.easy-return-bar a {
+  color: var(--ds-accent-ink);
+}
+
+.easy-tile,
+.easy-tool-tile {
+  border-color: transparent;
+  border-radius: var(--ds-radius);
+}
+
+.easy-tool-tile {
+  background: var(--ds-ground);
+}
+
+.easy-tile:hover,
+.easy-tile:focus-visible,
+.easy-tool-tile:hover,
+.easy-tool-tile:focus-visible {
+  border-color: var(--ds-accent);
+  box-shadow: 0 0 0 3px var(--ds-accent-soft);
+}
+
+.easy-tile-label {
+  color: var(--ds-accent-ink);
+}
+
+.easy-choice {
+  border-color: var(--ds-line);
+  border-radius: 16px;
+}
+
+.easy-choice.selected {
+  border-color: var(--ds-accent);
+  background: var(--ds-accent-soft);
+}
+
+.easy-choice input,
+.easy-quality input {
+  accent-color: var(--ds-accent);
+}
+
+.easy-progress-bar {
+  background: var(--ds-accent);
+}
+
+.easy-return-bar {
+  background: var(--ds-accent-soft);
+  border-color: transparent;
+  border-radius: 14px;
+  color: var(--ds-ink);
+}
+
+.easy-tool-icon {
+  background: var(--ds-ground);
+}
+
+/* ---------- 좁은 화면 (휴대폰): 직원 화면 ---------- */
+@media (max-width: 760px) {
+  .haegom-layout {
+    flex-direction: column;
+    width: 100%;
+  }
+
+  .haegom-sidebar,
+  .haegom-sidebar.collapsed {
+    width: 100%;
+    flex-direction: row;
+    align-items: center;
+    padding: 8px 12px;
+    gap: 4px;
+    overflow: visible;
+  }
+
+  .haegom-sidebar-header {
+    margin: 0;
+    padding: 0;
+  }
+
+  .haegom-hamburger,
+  .haegom-menu-divider,
+  .haegom-sidebar .menu-text,
+  .haegom-sidebar .brand-name {
+    display: none;
+  }
+
+  .haegom-sidebar.collapsed .haegom-brand {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .haegom-menu {
+    flex-direction: row;
+    padding: 0;
+  }
+
+  .haegom-menu-item {
+    width: 44px;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .haegom-menu-item .icon {
+    margin: 0;
+  }
+
+  .haegom-user-wrap {
+    margin: 0 0 0 auto;
+    position: relative;
+  }
+
+  .haegom-user {
+    margin: 0;
+    padding: 4px;
+  }
+
+  .haegom-user-menu {
+    top: 48px;
+    bottom: auto;
+    left: auto;
+    right: 0;
+  }
+
+  .haegom-main {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .minimal-header {
+    display: none;
+  }
+
+  .minimal-chat-scroll {
+    padding: 32px 16px 150px;
+  }
+
+  .portal-home-welcome {
+    font-size: 28px;
+  }
+
+  .minimal-input-area {
+    bottom: 16px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: none;
+    transform: none;
+  }
+
+  .minimal-bubble {
+    max-width: 92%;
+  }
+
+  .auth-brand {
+    left: 20px;
+  }
+
+  .auth-card {
+    padding: 32px 24px 28px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-dot {
+    animation: none;
+  }
+}

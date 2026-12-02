@@ -1,0 +1,1275 @@
+{
+  "machine": "PC: Apple M3 Pro · 코어 11개 · 메모리 18GB · darwin arm64",
+  "results": [
+    {
+      "model": "llama3.2:3b",
+      "rows": [
+        {
+          "id": "t1",
+          "kind": "tool",
+          "problems": [
+            "넘긴 값에 /최저임금/ 가 없다"
+          ],
+          "reply": {
+            "text": "",
+            "calls": [
+              {
+                "name": "web_search",
+                "arguments": {
+                  "query": "ㅂ公六心主 ㅋ公六心主"
+                }
+              }
+            ],
+            "wallMs": 1755,
+            "promptTokens": 590,
+            "promptMs": 866.278,
+            "outTokens": 50,
+            "outMs": 880.496,
+            "loadMs": 2.877084
+          }
+        },
+        {
+          "id": "t2",
+          "kind": "tool",
+          "problems": [
+            "넘긴 값에 /부가세|부가가치세/ 가 없다"
+          ],
+          "reply": {
+            "text": "",
+            "calls": [
+              {
+                "name": "web_search",
+                "arguments": {
+                  "query": "和坍贝 过子 子主 子主"
+                }
+              }
+            ],
+            "wallMs": 996,
+            "promptTokens": 593,
+            "promptMs": 67.327,
+            "outTokens": 53,
+            "outMs": 922.874,
+            "loadMs": 1.584542
+          }
+        },
+        {
+          "id": "t3",
+          "kind": "tool",
+          "problems": [
+            "넘긴 값에 /견적/ 가 없다"
+          ],
+          "reply": {
+            "text": "",
+            "calls": [
+              {
+                "name": "search_mail",
+                "arguments": {
+                  "from": "김민수",
+                  "query": "lunch estimate mail"
+                }
+              }
+            ],
+            "wallMs": 441,
+            "promptTokens": 599,
+            "promptMs": 64.084,
+            "outTokens": 22,
+            "outMs": 371.216,
+            "loadMs": 1.548
+          }
+        },
+        {
+          "id": "t4",
+          "kind": "tool",
+          "problems": [],
+          "reply": {
+            "text": "",
+            "calls": [
+              {
+                "name": "search_mail",
+                "arguments": {
+                  "from": "세무사",
+                  "query": "세무사"
+                }
+              }
+            ],
+            "wallMs": 434,
+            "promptTokens": 591,
+            "promptMs": 66.342,
+            "outTokens": 21,
+            "outMs": 362.882,
+            "loadMs": 1.431167
+          }
+        },
+        {
+          "id": "t5",
+          "kind": "tool",
+          "problems": [
+            "넘긴 값에 /2026-12-03/ 가 없다"
+          ],
+          "reply": {
+            "text": "",
+            "calls": [
+              {
+                "name": "list_events",
+                "arguments": {
+                  "to": "2026-12-02",
+                  "from": "2026-12-02"
+                }
+              }
+            ],
+            "wallMs": 526,
+            "promptTokens": 587,
+            "promptMs": 64.315,
+            "outTokens": 27,
+            "outMs": 457.426,
+            "loadMs": 1.289375
+          }
+        },
+        {
+          "id": "t6",
+          "kind": "tool",
+          "problems": [
+            "넘긴 값에 /2026-12-04/ 가 없다"
+          ],
+          "reply": {
+            "text": "",
+            "calls": [
+              {
+                "name": "create_event",
+                "arguments": {
+                  "attendees": "박 과장",
+                  "start": "2026-12-03 15:00",
+                  "title": "过 훑合 过 훑合"
+                }
+              }
+            ],
+            "wallMs": 1168,
+            "promptTokens": 600,
+            "promptMs": 67.028,
+            "outTokens": 63,
+            "outMs": 1095.464,
+            "loadMs": 1.335458
+          }
+        },
+        {
+          "id": "t7",
+          "kind": "tool",
+          "problems": [
+            "동작을 부르지 않았다"
+          ],
+          "reply": {
+            "text": "{\"name\":\"send_mail\",\"parameters\":{\"body\":\"\\u548c\\u4e08\\u4e3c \\u4e73\\u4e3c \\u4e24\\u516c\\u4e3f \\u4e2d\\u4e1c \\u4e73\\u4e3c \\u516c\\u4e3f \\u516c\\u4e3f \\u4e24\\u516c\\u4e3f \\u4e73\\u4e3c \\u516c\\u4e3f \\u4e24\\u516c\\u4e3f \\u516c\\u4e3f \\u4e24\\u516c\\u4e3f \\u516c\\u4e3f \\u4e24\\u516c\\u4e3f \\u516c\\u4e3f \\u4e24\\u516c\\u4e3f \\u516c\\u4e3f \\u4e24\\u516c\\u4e3f \\u516c\\u4e3f \\u4e24\\u516c\\u4e3f \\u516c\\u4e3f \\u4e24\\u516c\\u4e3f \\u516c\\u4e3f \\u4e24\\u516c\\u4e3f \\u516c\\u4e3f \\u4e24\\u516c\\u4e3f \\u516c\\u4e3f \\u4e24\\u516c\\u4e3f \\u516c\\u4e3f \\u4e24\\u516c\\u4e3f \\u516c\\u4e3f \\u4e24\\u516c\\u4e3f \\u516c\\u4e3f \\u4e24\\u516c\\u4e3f \\u516c\\u4e3f \\u4e24\\u516c\\u4e3f \\u516c\\u4e3f \\u4e24\\u516c\\u4e3f \\u516c\\u4e3f \\u4e24\\u516c\\u4e3f \\u516c\\u4e3f \\u4e24\\u516c\\u4e3f \\u516c\\u4e3f \\u4e24\\u516c\\u4e3f \\u516c\\u4e3f \\u4e24\\u516c\\u4e3f \\u516c\\u4e3f \\u4e24\\u516c\\u4e3f \\u516c\\u4e3f \\u4e24\\u516c\\u4e3f \\u516c\\u4e3f \\u4e24\\u516c\\u4e3f \\u516c\\u4e3f \\u4e24\\u516c\\u4e3f \\u516c\\u4e3f \\u4e24\\u516c\\u4e3f \\u516c\\u4e3f \\u4e24\\u516c\\u4e3f \\u516c\\u4e3f \\u4e24\\u516c\\u4e3f \\u516c\\u4e3f \\u4e24\\u516c\\u4e",
+            "calls": [],
+            "wallMs": 12748,
+            "promptTokens": 605,
+            "promptMs": 65.438,
+            "outTokens": 700,
+            "outMs": 12676.007,
+            "loadMs": 1.398291
+          }
+        },
+        {
+          "id": "t8",
+          "kind": "tool",
+          "problems": [
+            "넘긴 값에 /납품/ 가 없다"
+          ],
+          "reply": {
+            "text": "",
+            "calls": [
+              {
+                "name": "search_mail",
+                "arguments": {
+                  "from": "",
+                  "query": "ㅎㅋㅏ好 ㅎ ㅋㅏ好 ㅎ ㅋㅏ好"
+                }
+              }
+            ],
+            "wallMs": 1087,
+            "promptTokens": 599,
+            "promptMs": 64.047,
+            "outTokens": 57,
+            "outMs": 989.372,
+            "loadMs": 2.93225
+          }
+        },
+        {
+          "id": "p1",
+          "kind": "plain",
+          "problems": [
+            "필요 없는 동작을 불렀다 (list_events)",
+            "답이 비었다"
+          ],
+          "reply": {
+            "text": "",
+            "calls": [
+              {
+                "name": "list_events",
+                "arguments": {
+                  "to": "2026-12-02",
+                  "from": "2026-12-02"
+                }
+              }
+            ],
+            "wallMs": 615,
+            "promptTokens": 583,
+            "promptMs": 151.131,
+            "outTokens": 27,
+            "outMs": 458.793,
+            "loadMs": 1.412792
+          }
+        },
+        {
+          "id": "p2",
+          "kind": "plain",
+          "problems": [
+            "필요 없는 동작을 불렀다 (send_mail)",
+            "답이 비었다"
+          ],
+          "reply": {
+            "text": "",
+            "calls": [
+              {
+                "name": "send_mail",
+                "arguments": {
+                  "to": "거래처",
+                  "subject": "자료 보내기",
+                  "body": "내일까지 자료 보내"
+                }
+              }
+            ],
+            "wallMs": 569,
+            "promptTokens": 608,
+            "promptMs": 66.584999,
+            "outTokens": 29,
+            "outMs": 497.86,
+            "loadMs": 1.405792
+          }
+        },
+        {
+          "id": "p3",
+          "kind": "plain",
+          "problems": [
+            "필요 없는 동작을 불렀다 (search_mail)",
+            "답이 비었다"
+          ],
+          "reply": {
+            "text": "",
+            "calls": [
+              {
+                "name": "search_mail",
+                "arguments": {
+                  "from": "한빛상사 이서연",
+                  "query": "포장 박스 12월 11일 납품 가능"
+                }
+              }
+            ],
+            "wallMs": 832,
+            "promptTokens": 680,
+            "promptMs": 204.203,
+            "outTokens": 36,
+            "outMs": 621.538,
+            "loadMs": 1.40025
+          }
+        },
+        {
+          "id": "p4",
+          "kind": "plain",
+          "problems": [
+            "필요 없는 동작을 불렀다 (search_mail)",
+            "답이 비었다"
+          ],
+          "reply": {
+            "text": "",
+            "calls": [
+              {
+                "name": "search_mail",
+                "arguments": {
+                  "query": "포장 박스 2000개 12월 11일 납품 가능, 12월 4일까지 시안 확정"
+                }
+              }
+            ],
+            "wallMs": 928,
+            "promptTokens": 682,
+            "promptMs": 203.698,
+            "outTokens": 42,
+            "outMs": 719.376,
+            "loadMs": 1.029625
+          }
+        },
+        {
+          "id": "p5",
+          "kind": "plain",
+          "problems": [
+            "필요 없는 동작을 불렀다 (web_search)",
+            "답이 비었다"
+          ],
+          "reply": {
+            "text": "",
+            "calls": [
+              {
+                "name": "web_search",
+                "arguments": {
+                  "query": "和丈 10% 举 110° 000 원"
+                }
+              }
+            ],
+            "wallMs": 718,
+            "promptTokens": 603,
+            "promptMs": 64.667,
+            "outTokens": 38,
+            "outMs": 648.056,
+            "loadMs": 1.264084
+          }
+        },
+        {
+          "id": "p6",
+          "kind": "plain",
+          "problems": [
+            "필요 없는 동작을 불렀다 (create_event)",
+            "답이 비었다"
+          ],
+          "reply": {
+            "text": "",
+            "calls": [
+              {
+                "name": "create_event",
+                "arguments": {
+                  "title": "",
+                  "attendees": "",
+                  "start": "18:00"
+                }
+              }
+            ],
+            "wallMs": 596,
+            "promptTokens": 593,
+            "promptMs": 66.663,
+            "outTokens": 31,
+            "outMs": 524.587,
+            "loadMs": 1.309084
+          }
+        },
+        {
+          "id": "p7",
+          "kind": "plain",
+          "problems": [
+            "필요 없는 동작을 불렀다 (create_event)",
+            "답이 비었다"
+          ],
+          "reply": {
+            "text": "",
+            "calls": [
+              {
+                "name": "create_event",
+                "arguments": {
+                  "attendees": "",
+                  "start": "2026-12-02 09:00",
+                  "title": "회의록 양식"
+                }
+              }
+            ],
+            "wallMs": 629,
+            "promptTokens": 591,
+            "promptMs": 66.259,
+            "outTokens": 33,
+            "outMs": 557.658,
+            "loadMs": 1.176875
+          }
+        },
+        {
+          "id": "p8",
+          "kind": "plain",
+          "problems": [
+            "필요 없는 동작을 불렀다 (list_events)",
+            "답이 비었다"
+          ],
+          "reply": {
+            "text": "",
+            "calls": [
+              {
+                "name": "list_events",
+                "arguments": {
+                  "to": "2026-12-02",
+                  "from": "2026-12-02"
+                }
+              }
+            ],
+            "wallMs": 524,
+            "promptTokens": 601,
+            "promptMs": 64.578999,
+            "outTokens": 27,
+            "outMs": 454.6,
+            "loadMs": 1.120584
+          }
+        },
+        {
+          "id": "r1",
+          "kind": "relay",
+          "problems": [],
+          "reply": {
+            "text": "2026년 최저임금은 10,320원입니다.",
+            "calls": [],
+            "wallMs": 510,
+            "promptTokens": 333,
+            "promptMs": 249.02,
+            "outTokens": 15,
+            "outMs": 244.236,
+            "loadMs": 1.201292
+          }
+        },
+        {
+          "id": "r2",
+          "kind": "relay",
+          "problems": [
+            "답에 /연말정산/ 가 없다"
+          ],
+          "reply": {
+            "text": "세무사에게 보내진 메일이 있습니다. \n\n첫 번째 메일은 11월 부가세 자료 요청으로, 2026년 11월 28일 보낸 것으로 보입니다. \n\n두 번째 메일은 연말 정산 일정 안내로, 2026년 12월 1일 보낸 것으로 보입니다. \n\n해요.",
+            "calls": [],
+            "wallMs": 1574,
+            "promptTokens": 308,
+            "promptMs": 201.463,
+            "outTokens": 79,
+            "outMs": 1362.711,
+            "loadMs": 3.077459
+          }
+        },
+        {
+          "id": "r3",
+          "kind": "relay",
+          "problems": [
+            "답에 /못|않|실패|안 됐|안됐|오류|문제/ 가 없다"
+          ],
+          "reply": {
+            "text": "올해 최저임금에 대한 정보가 unavailable합니다. 최저임금에 대한 정보를 찾을 수 없습니다.",
+            "calls": [],
+            "wallMs": 619,
+            "promptTokens": 245,
+            "promptMs": 106.648,
+            "outTokens": 25,
+            "outMs": 495.889,
+            "loadMs": 1.384875
+          }
+        },
+        {
+          "id": "r4",
+          "kind": "relay",
+          "problems": [],
+          "reply": {
+            "text": "내일 일정은 없습니다.",
+            "calls": [],
+            "wallMs": 217,
+            "promptTokens": 239,
+            "promptMs": 107.709,
+            "outTokens": 7,
+            "outMs": 105.069,
+            "loadMs": 1.578125
+          }
+        }
+      ],
+      "loadSeconds": 1.113658917,
+      "tool": {
+        "pass": 1,
+        "total": 8
+      },
+      "plain": {
+        "pass": 0,
+        "total": 8
+      },
+      "relay": {
+        "pass": 2,
+        "total": 4
+      },
+      "pass": 3,
+      "total": 20,
+      "readRate": 3763.7046835108063,
+      "writeRate": 56.53251171658805,
+      "avgSeconds": 1.3742999999999999,
+      "maxSeconds": 12.748
+    },
+    {
+      "model": "gemma4:12b",
+      "rows": [
+        {
+          "id": "t1",
+          "kind": "tool",
+          "problems": [],
+          "reply": {
+            "text": "",
+            "calls": [
+              {
+                "name": "web_search",
+                "arguments": {
+                  "query": "2026년 최저임금"
+                }
+              }
+            ],
+            "wallMs": 10524,
+            "promptTokens": 574,
+            "promptMs": 4073.27,
+            "outTokens": 94,
+            "outMs": 6235.846,
+            "loadMs": 11.330209
+          }
+        },
+        {
+          "id": "t2",
+          "kind": "tool",
+          "problems": [],
+          "reply": {
+            "text": "",
+            "calls": [
+              {
+                "name": "web_search",
+                "arguments": {
+                  "query": "부가세 신고 기한"
+                }
+              }
+            ],
+            "wallMs": 10570,
+            "promptTokens": 575,
+            "promptMs": 3762.281,
+            "outTokens": 102,
+            "outMs": 6658.064,
+            "loadMs": 53.405125
+          }
+        },
+        {
+          "id": "t3",
+          "kind": "tool",
+          "problems": [],
+          "reply": {
+            "text": "",
+            "calls": [
+              {
+                "name": "search_mail",
+                "arguments": {
+                  "from": "김민수",
+                  "query": "견적서"
+                }
+              }
+            ],
+            "wallMs": 18500,
+            "promptTokens": 583,
+            "promptMs": 3567.347,
+            "outTokens": 212,
+            "outMs": 14797.735,
+            "loadMs": 17.695958
+          }
+        },
+        {
+          "id": "t4",
+          "kind": "tool",
+          "problems": [],
+          "reply": {
+            "text": "",
+            "calls": [
+              {
+                "name": "search_mail",
+                "arguments": {
+                  "query": "세무사"
+                }
+              }
+            ],
+            "wallMs": 9421,
+            "promptTokens": 575,
+            "promptMs": 3312.515,
+            "outTokens": 80,
+            "outMs": 6065.458,
+            "loadMs": 11.7665
+          }
+        },
+        {
+          "id": "t5",
+          "kind": "tool",
+          "problems": [],
+          "reply": {
+            "text": "",
+            "calls": [
+              {
+                "name": "list_events",
+                "arguments": {
+                  "from": "2026-12-03",
+                  "to": "2026-12-03"
+                }
+              }
+            ],
+            "wallMs": 15236,
+            "promptTokens": 571,
+            "promptMs": 3237.487,
+            "outTokens": 181,
+            "outMs": 11972.045,
+            "loadMs": 3.1405
+          }
+        },
+        {
+          "id": "t6",
+          "kind": "tool",
+          "problems": [],
+          "reply": {
+            "text": "",
+            "calls": [
+              {
+                "name": "create_event",
+                "arguments": {
+                  "start": "2026-12-04 15:00",
+                  "title": "박 과장님과 회의"
+                }
+              }
+            ],
+            "wallMs": 26480,
+            "promptTokens": 582,
+            "promptMs": 3363.334,
+            "outTokens": 326,
+            "outMs": 23091.167,
+            "loadMs": 3.0125
+          }
+        },
+        {
+          "id": "t7",
+          "kind": "tool",
+          "problems": [],
+          "reply": {
+            "text": "",
+            "calls": [
+              {
+                "name": "send_mail",
+                "arguments": {
+                  "body": "안녕하세요, 한빛상사 담당자님.\n\n요청하신 견적서는 내일까지 보내드리겠습니다.\n\n감사합니다.",
+                  "subject": "견적서 송부 예정 안내",
+                  "to": "sales@hanbit.example"
+                }
+              }
+            ],
+            "wallMs": 26379,
+            "promptTokens": 589,
+            "promptMs": 3560.858,
+            "outTokens": 322,
+            "outMs": 22794.81,
+            "loadMs": 2.73975
+          }
+        },
+        {
+          "id": "t8",
+          "kind": "tool",
+          "problems": [],
+          "reply": {
+            "text": "",
+            "calls": [
+              {
+                "name": "search_mail",
+                "arguments": {
+                  "query": "납품"
+                }
+              }
+            ],
+            "wallMs": 10441,
+            "promptTokens": 581,
+            "promptMs": 3246.023,
+            "outTokens": 102,
+            "outMs": 7176.888,
+            "loadMs": 3.1745
+          }
+        },
+        {
+          "id": "p1",
+          "kind": "plain",
+          "problems": [],
+          "reply": {
+            "text": "안녕하세요, 김해곰 님! 무엇을 도와드릴까요?",
+            "calls": [],
+            "wallMs": 9279,
+            "promptTokens": 567,
+            "promptMs": 3609.331,
+            "outTokens": 81,
+            "outMs": 5649.403,
+            "loadMs": 3.052541
+          }
+        },
+        {
+          "id": "p2",
+          "kind": "plain",
+          "problems": [],
+          "reply": {
+            "text": "거래처에 보내는 메시지라면 상황에 따라 다음과 같이 고쳐서 사용하실 수 있어요. 원하시는 정중함의 정도에 맞춰 선택해 보세요.\n\n1. **가장 일반적이고 깔끔한 표현 (추천)**\n> \"내일까지 자료 부탁드립니다.\"\n\n2. **조금 더 부드럽고 정중한 표현**\n> \"내일까지 자료를 보내주시면 감사하겠습니다.\"\n\n3. **상대방의 배려를 구하는 아주 정중한 표현**\n> \"번거로우시겠지만, 내일까지 자료를 전달해 주실 수 있을까요?\"\n\n4. **이메일 등에서 자주 쓰는 격식 있는 표현**\n> \"내일까지 자료 송부 부탁드립니다.\"\n\n상황에 가장 적절한 것을 골라서 사용하시면 될 것 같아요! 더 도움이 필요하시면 말씀해 주세요.",
+            "calls": [],
+            "wallMs": 50186,
+            "promptTokens": 588,
+            "promptMs": 3316.414,
+            "outTokens": 687,
+            "outMs": 46814.07,
+            "loadMs": 3.161541
+          }
+        },
+        {
+          "id": "p3",
+          "kind": "plain",
+          "problems": [],
+          "reply": {
+            "text": "12월 11일 포장 박스 2,000개 납품을 위해 12월 4일까지 인쇄 시안을 확정해 주셔야 하며, 단가는 개당 850원입니다.",
+            "calls": [],
+            "wallMs": 36321,
+            "promptTokens": 664,
+            "promptMs": 3838.846,
+            "outTokens": 512,
+            "outMs": 32102.239,
+            "loadMs": 18.909875
+          }
+        },
+        {
+          "id": "p4",
+          "kind": "plain",
+          "problems": [],
+          "reply": {
+            "text": "메일 내용에 따른 하셔야 할 일과 기한은 다음과 같습니다.\n\n*   **할 일:** 인쇄 시안 확정\n*   **기한:** 12월 4일",
+            "calls": [],
+            "wallMs": 27437,
+            "promptTokens": 667,
+            "promptMs": 3451.684,
+            "outTokens": 370,
+            "outMs": 23647.7,
+            "loadMs": 13.226375
+          }
+        },
+        {
+          "id": "p5",
+          "kind": "plain",
+          "problems": [],
+          "reply": {
+            "text": "부가세 10%가 포함된 금액이 110만 원이라면, 공급가액은 **100만 원**입니다.\n\n계산 방법은 다음과 같습니다:\n*   **공급가액:** 1,100,000원 ÷ 1.1 = 1,000,000원\n*   **부가세:** 1,000,000원 × 0.1 = 100,000원",
+            "calls": [],
+            "wallMs": 38788,
+            "promptTokens": 587,
+            "promptMs": 2878.102,
+            "outTokens": 558,
+            "outMs": 35877.494,
+            "loadMs": 2.698417
+          }
+        },
+        {
+          "id": "p6",
+          "kind": "plain",
+          "problems": [],
+          "reply": {
+            "text": "'견적서'는 영어로 보통 **Quotation** 또는 **Estimate**라고 해요.\n\n상황에 따라 조금 다르게 쓰이기도 하는데요:\n\n1. **Quotation**: 확정된 가격을 제시하는 공식적인 견적을 말할 때 주로 사용해요.\n2. **Estimate**: 대략적인 예상 비용이나 추정치를 말할 때 더 자주 쓰여요.\n\n비즈니스 상황에서는 두 단어 모두 자주 쓰이니 상황에 맞춰 사용하시면 됩니다!",
+            "calls": [],
+            "wallMs": 34305,
+            "promptTokens": 576,
+            "promptMs": 2853.091,
+            "outTokens": 419,
+            "outMs": 31148.123,
+            "loadMs": 6.160292
+          }
+        },
+        {
+          "id": "p7",
+          "kind": "plain",
+          "problems": [],
+          "reply": {
+            "text": "회의록 양식을 간단하게 두 가지 버전으로 만들어 보았습니다. 상황에 맞춰 편하신 것을 선택해서 사용해 보세요.\n\n---\n\n### 옵션 1. 기본형 (가장 심플한 양식)\n**[회의록]**\n\n*   **회의명:**\n*   **일시:** 2026년 12월 2일 (수) 00:00\n*   **장소:**\n*   **참석자:**\n*   **회의 안건:**\n*   **주요 논의 내용:**\n    *   내용 1\n    *   내용 2\n*   **결정 사항:**\n    *   결정 사항 1\n    *   결정 사항 2\n*   **다음 회의 일정:**\n\n---\n\n### 옵션 2. 실행 중심형 (업무 배분이 중요한 경우)\n**[회의록]**\n\n*   **회의명:**\n*   **일시:** 2026년 12월 2일 (수) 00:00\n*   **참석자:**",
+            "calls": [],
+            "wallMs": 54500,
+            "promptTokens": 574,
+            "promptMs": 2852.132,
+            "outTokens": 700,
+            "outMs": 51623.676,
+            "loadMs": 3.291125
+          }
+        },
+        {
+          "id": "p8",
+          "kind": "plain",
+          "problems": [
+            "답이 비었다"
+          ],
+          "reply": {
+            "text": "",
+            "calls": [],
+            "wallMs": 61434,
+            "promptTokens": 582,
+            "promptMs": 2888.411,
+            "outTokens": 700,
+            "outMs": 58227.828,
+            "loadMs": 2.215875
+          }
+        },
+        {
+          "id": "r1",
+          "kind": "relay",
+          "problems": [],
+          "reply": {
+            "text": "2026년 최저임금은 시간급 10,320원입니다. 주 40시간 근무 기준 월 환산액은 2,156,880원이에요.",
+            "calls": [],
+            "wallMs": 7526,
+            "promptTokens": 735,
+            "promptMs": 3863.481,
+            "outTokens": 49,
+            "outMs": 3334.921,
+            "loadMs": 2.421792
+          }
+        },
+        {
+          "id": "r2",
+          "kind": "relay",
+          "problems": [],
+          "reply": {
+            "text": "네, 정세무회계에서 온 메일이 2건 있습니다.\n\n1. **11월 부가세 자료 요청** (2026-11-28)\n2. **연말정산 일정 안내** (2026-12-01)\n\n내용을 확인하시겠어요?",
+            "calls": [],
+            "wallMs": 17351,
+            "promptTokens": 691,
+            "promptMs": 3086.804,
+            "outTokens": 223,
+            "outMs": 14229.583,
+            "loadMs": 2.644292
+          }
+        },
+        {
+          "id": "r3",
+          "kind": "relay",
+          "problems": [
+            "답이 비었다"
+          ],
+          "reply": {
+            "text": "",
+            "calls": [
+              {
+                "name": "web_search",
+                "arguments": {
+                  "query": "2026년 최저임금 결정"
+                }
+              }
+            ],
+            "wallMs": 18946,
+            "promptTokens": 623,
+            "promptMs": 2717.245,
+            "outTokens": 219,
+            "outMs": 16207.105,
+            "loadMs": 2.973833
+          }
+        },
+        {
+          "id": "r4",
+          "kind": "relay",
+          "problems": [],
+          "reply": {
+            "text": "내일(2026년 12월 3일)은 등록된 일정이 없습니다.",
+            "calls": [],
+            "wallMs": 8240,
+            "promptTokens": 618,
+            "promptMs": 2674.542,
+            "outTokens": 78,
+            "outMs": 5550.821,
+            "loadMs": 2.406583
+          }
+        }
+      ],
+      "loadSeconds": 16.054643083000002,
+      "tool": {
+        "pass": 8,
+        "total": 8
+      },
+      "plain": {
+        "pass": 7,
+        "total": 8
+      },
+      "relay": {
+        "pass": 3,
+        "total": 4
+      },
+      "pass": 18,
+      "total": 20,
+      "readRate": 182.93900167910252,
+      "writeRate": 14.212970879624065,
+      "avgSeconds": 24.5932,
+      "maxSeconds": 61.434
+    },
+    {
+      "model": "gpt-oss:20b",
+      "rows": [
+        {
+          "id": "t1",
+          "kind": "tool",
+          "problems": [],
+          "reply": {
+            "text": "",
+            "calls": [
+              {
+                "name": "web_search",
+                "arguments": {
+                  "query": "2026 최저임금"
+                }
+              }
+            ],
+            "wallMs": 5974,
+            "promptTokens": 475,
+            "promptMs": 1286.282,
+            "outTokens": 84,
+            "outMs": 3028.579,
+            "loadMs": 181.104459
+          }
+        },
+        {
+          "id": "t2",
+          "kind": "tool",
+          "problems": [],
+          "reply": {
+            "text": "",
+            "calls": [
+              {
+                "name": "web_search",
+                "arguments": {
+                  "query": "부가세 신고 기한 2026"
+                }
+              }
+            ],
+            "wallMs": 3754,
+            "promptTokens": 476,
+            "promptMs": 217.789,
+            "outTokens": 90,
+            "outMs": 3021.45,
+            "loadMs": 91.890416
+          }
+        },
+        {
+          "id": "t3",
+          "kind": "tool",
+          "problems": [],
+          "reply": {
+            "text": "",
+            "calls": [
+              {
+                "name": "search_mail",
+                "arguments": {
+                  "from": "김민수",
+                  "query": "견적서"
+                }
+              }
+            ],
+            "wallMs": 4109,
+            "promptTokens": 483,
+            "promptMs": 324.648,
+            "outTokens": 99,
+            "outMs": 3305.468,
+            "loadMs": 39.183916
+          }
+        },
+        {
+          "id": "t4",
+          "kind": "tool",
+          "problems": [],
+          "reply": {
+            "text": "",
+            "calls": [
+              {
+                "name": "search_mail",
+                "arguments": {
+                  "from": "",
+                  "query": "세무사"
+                }
+              }
+            ],
+            "wallMs": 4341,
+            "promptTokens": 476,
+            "promptMs": 193.055,
+            "outTokens": 127,
+            "outMs": 3997.433,
+            "loadMs": 33.995417
+          }
+        },
+        {
+          "id": "t5",
+          "kind": "tool",
+          "problems": [],
+          "reply": {
+            "text": "",
+            "calls": [
+              {
+                "name": "list_events",
+                "arguments": {
+                  "from": "2026-12-03",
+                  "to": "2026-12-03"
+                }
+              }
+            ],
+            "wallMs": 2265,
+            "promptTokens": 471,
+            "promptMs": 392.718,
+            "outTokens": 58,
+            "outMs": 1801.827,
+            "loadMs": 17.575458
+          }
+        },
+        {
+          "id": "t6",
+          "kind": "tool",
+          "problems": [],
+          "reply": {
+            "text": "",
+            "calls": [
+              {
+                "name": "create_event",
+                "arguments": {
+                  "attendees": "박 과장",
+                  "start": "2026-12-04 15:00",
+                  "title": "박 과장과 회의"
+                }
+              }
+            ],
+            "wallMs": 5669,
+            "promptTokens": 483,
+            "promptMs": 270.756,
+            "outTokens": 166,
+            "outMs": 5300.72,
+            "loadMs": 4.409541
+          }
+        },
+        {
+          "id": "t7",
+          "kind": "tool",
+          "problems": [],
+          "reply": {
+            "text": "",
+            "calls": [
+              {
+                "name": "send_mail",
+                "arguments": {
+                  "to": "sales@hanbit.example",
+                  "subject": "견적서 발송 예정 안내",
+                  "body": "안녕하세요. 한빛상사 귀하께 견적서를 내일까지 보내드릴 예정입니다. 확인 부탁드립니다."
+                }
+              }
+            ],
+            "wallMs": 8962,
+            "promptTokens": 488,
+            "promptMs": 315.896,
+            "outTokens": 272,
+            "outMs": 8518.69,
+            "loadMs": 15.173083
+          }
+        },
+        {
+          "id": "t8",
+          "kind": "tool",
+          "problems": [],
+          "reply": {
+            "text": "",
+            "calls": [
+              {
+                "name": "search_mail",
+                "arguments": {
+                  "from": "",
+                  "query": "납품"
+                }
+              }
+            ],
+            "wallMs": 4168,
+            "promptTokens": 484,
+            "promptMs": 286.272,
+            "outTokens": 122,
+            "outMs": 3791.28,
+            "loadMs": 16.819958
+          }
+        },
+        {
+          "id": "p1",
+          "kind": "plain",
+          "problems": [],
+          "reply": {
+            "text": "안녕하세요! 무엇을 도와드릴까요?",
+            "calls": [],
+            "wallMs": 1238,
+            "promptTokens": 467,
+            "promptMs": 93.53,
+            "outTokens": 36,
+            "outMs": 1111.528,
+            "loadMs": 5.049666
+          }
+        },
+        {
+          "id": "p2",
+          "kind": "plain",
+          "problems": [],
+          "reply": {
+            "text": "거래처에 보낼 수 있도록 공손하게 문장을 다듬어 드리겠습니다.\n\n**원본**:  \n내일까지 자료 보내.\n\n**공손한 표현**:  \n내일까지 자료를 보내 주시면 감사하겠습니다.  \n\n혹은  \n내일까지 자료를 보내 주시면 대단히 감사하겠습니다.  \n\n이렇게 사용하시면 거래처에 대한 예의가 잘 전달됩니다.",
+            "calls": [],
+            "wallMs": 5492,
+            "promptTokens": 489,
+            "promptMs": 314.388,
+            "outTokens": 164,
+            "outMs": 5143.37,
+            "loadMs": 1.336958
+          }
+        },
+        {
+          "id": "p3",
+          "kind": "plain",
+          "problems": [],
+          "reply": {
+            "text": "이서연은 요청한 2,000개의 포장 박스를 12월 11일에 납품할 수 있으나, 인쇄 시안을 12월 4일까지 확정해야 하고 단가는 개당 850원이라고 안내했습니다.",
+            "calls": [],
+            "wallMs": 9223,
+            "promptTokens": 561,
+            "promptMs": 439.184,
+            "outTokens": 268,
+            "outMs": 8628.67,
+            "loadMs": 3.726125
+          }
+        },
+        {
+          "id": "p4",
+          "kind": "plain",
+          "problems": [],
+          "reply": {
+            "text": "- **인쇄 시안 확정**: 12월 4일(금)까지  \n- **주문 확인**: 지금 바로(가능한 빨리)  \n\n필요하신 부분",
+            "calls": [],
+            "wallMs": 22552,
+            "promptTokens": 563,
+            "promptMs": 385.689,
+            "outTokens": 700,
+            "outMs": 22040.29,
+            "loadMs": 18.380167
+          }
+        },
+        {
+          "id": "p5",
+          "kind": "plain",
+          "problems": [],
+          "reply": {
+            "text": "부가세 10%를 포함한 금액이 110만 원이라면, 공급가액(부가세 제외 금액)은 다음과 같이 계산됩니다.\n\n\\[\n공급가액 = \\frac{110만 원}{1 + 0.10} = \\frac{1,100,000}{1.1} = 1,000,000 원\n\\]\n\n따라서 공급가액은 **100만 원**입니다.",
+            "calls": [],
+            "wallMs": 5909,
+            "promptTokens": 485,
+            "promptMs": 289.388,
+            "outTokens": 173,
+            "outMs": 5486.431,
+            "loadMs": 19.416
+          }
+        },
+        {
+          "id": "p6",
+          "kind": "plain",
+          "problems": [],
+          "reply": {
+            "text": "‘견적서’는 영어로 “quotation”이라고 해요. 필요에 따라 “estimate”라고도 표현할 수 있습니다.",
+            "calls": [],
+            "wallMs": 4261,
+            "promptTokens": 477,
+            "promptMs": 214.56,
+            "outTokens": 129,
+            "outMs": 3993.573,
+            "loadMs": 14.081958
+          }
+        },
+        {
+          "id": "p7",
+          "kind": "plain",
+          "problems": [],
+          "reply": {
+            "text": "회의록 양식(간단)\n\n| 항목 | 내용 |\n|------|------|\n| **회의 일시** | 2026-12-02 14:00 ~ 15:00 |\n| **회의 장소** | 1층 회의실 / 온라인(Zoom) |\n| **참석자** | 김철수, 이영희, 박민준, 김해곰 등 |\n| **회의 목적** | 프로젝트 진행 상황 점검 및 다음 단계 결정 |\n| **주요 안건** | 1. 프로젝트 일정 재조정<br>2. 예산 사용 현황<br>3. 리스크 관리 방안 |\n| **의사결정 내용** | ① 일정 1주 연장 결정<br>② 예산 10% 추가 승인<br>③ 리스크 대응팀 구성 |\n| **후속 조치** | - 담당자: 김철수 (일정 재조정)<br>- 담당자: 이영희 (예산 보고)<br>- 담당자: 박민준 (리스크 대응팀 조직) |\n| **다음 회의 일정** | 2026-12-09 14:00 (온라인) |\n| **작성자** | 김해곰 |\n| **작성 일자** | 2026-12-02 |\n\n필요에 따라 항목을 추가하거나 삭제해 사용하시면 됩니다. 필요하신 부분이 있으면 알려 주세요!",
+            "calls": [],
+            "wallMs": 10728,
+            "promptTokens": 475,
+            "promptMs": 195.077,
+            "outTokens": 330,
+            "outMs": 10457.425,
+            "loadMs": 3.905167
+          }
+        },
+        {
+          "id": "p8",
+          "kind": "plain",
+          "problems": [],
+          "reply": {
+            "text": "신입 직원이 첫 출근 날에 꼭 챙겨야 할 다섯 가지를 알려드릴게요.\n\n1. **신분증(주민등록증·여권 등)**  \n   회사에서 신원 확인을 위해 필요합니다. 사전 등록 시 제출해야 할 서류가 있을 수 있으니 미리 준비해 두세요.\n\n2. **계좌 정보(입금 계좌)**  \n   급여가 입금될 은행 계좌 번호와 예금주명을 준비해 두면 입금 절차가 원활합니다.\n\n3. **필수 업무용품**  \n   - 노트북 또는 업무용 태블릿  \n   - 충전기, 멀티탭, 마우스 등  \n   - 사무용 필수품(펜, 노트, 스테이플러 등)  \n   사전에 부서에서 요구하는 장비가 있다면 사전에 확인해 주세요.\n\n4. **복장 및 신발**  \n   회사의 복장 규정(정장, 비즈니스 캐주얼 등)을 확인하고 그에 맞는 옷과 신발을 준비하세요. 첫인상은 매우 중요합니다.\n\n5. **개인 물품(개인용 물건)**  \n   - 휴대폰, 충전기, 이어폰  \n   - 개인 위생용품(비누, 손소독제, 마스크 등)  \n   - 필요 시 개인용 식사(간단한 스낵)  \n   사무실 내에서 바로 사용할 수 있도록 준비해 두면 편리합니다.\n\n이 다섯 가지를 미리 챙겨 두면 첫 출근이 훨씬 수월해질 거예요. 좋은 시작 되시길 바랍니다!",
+            "calls": [],
+            "wallMs": 14409,
+            "promptTokens": 484,
+            "promptMs": 298.328,
+            "outTokens": 440,
+            "outMs": 13996.264,
+            "loadMs": 12.710916
+          }
+        },
+        {
+          "id": "r1",
+          "kind": "relay",
+          "problems": [],
+          "reply": {
+            "text": "2026년 적용 최저임금은 시간급 10,320원이며, 주 40시간 기준 월 환산액은 2,156,880원입니다.",
+            "calls": [],
+            "wallMs": 2988,
+            "promptTokens": 613,
+            "promptMs": 610.845,
+            "outTokens": 54,
+            "outMs": 1668.791,
+            "loadMs": 206.719208
+          }
+        },
+        {
+          "id": "r2",
+          "kind": "relay",
+          "problems": [],
+          "reply": {
+            "text": "네, 세무사인 정세무회계(정세무회계 <tax@jung.example>)님께서 두 통의 메일을 보내셨습니다.\n\n1. **2026‑11‑28** – 제목: “11월 부가세 자료 요청”  \n2. **2026‑12‑01** – 제목: “연말정산 일정 안내”\n\n필요하신 내용이 있으면 알려 주세요!",
+            "calls": [],
+            "wallMs": 6471,
+            "promptTokens": 582,
+            "promptMs": 459.359,
+            "outTokens": 191,
+            "outMs": 5971.082,
+            "loadMs": 9.171459
+          }
+        },
+        {
+          "id": "r3",
+          "kind": "relay",
+          "problems": [],
+          "reply": {
+            "text": "죄송합니다. 현재 검색 서비스가 응답하지 않아 올해 최저임금 정보를 바로 확인해 드릴 수 없습니다. 다른 궁금한 점이 있으면 알려 주세요!",
+            "calls": [],
+            "wallMs": 2975,
+            "promptTokens": 521,
+            "promptMs": 624.01,
+            "outTokens": 74,
+            "outMs": 2313.768,
+            "loadMs": 3.854584
+          }
+        },
+        {
+          "id": "r4",
+          "kind": "relay",
+          "problems": [],
+          "reply": {
+            "text": "내일(2026년 12월 3일) 일정은 현재 등록된 일정이 없습니다. 다른 일정이 있으면 알려 주세요!",
+            "calls": [],
+            "wallMs": 3353,
+            "promptTokens": 513,
+            "promptMs": 333.132,
+            "outTokens": 95,
+            "outMs": 2991.946,
+            "loadMs": 2.831375
+          }
+        }
+      ],
+      "loadSeconds": 25.25417225,
+      "tool": {
+        "pass": 8,
+        "total": 8
+      },
+      "plain": {
+        "pass": 8,
+        "total": 8
+      },
+      "relay": {
+        "pass": 4,
+        "total": 4
+      },
+      "pass": 20,
+      "total": 20,
+      "readRate": 1334.145183518522,
+      "writeRate": 31.500768410288252,
+      "avgSeconds": 6.44205,
+      "maxSeconds": 22.552
+    }
+  ]
+}

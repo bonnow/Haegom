@@ -1,0 +1,31 @@
+# =====================================================================
+# PostgreSQL 보안·이중화 설정 발췌 (primary / standby 공통, 14 이상)
+# =====================================================================
+listen_addresses = '10.10.0.11'          # 서비스 네트워크만 (0.0.0.0 금지)
+
+# ---------- 전송 암호화 ----------
+ssl = on
+ssl_cert_file = '/etc/postgresql/tls/db1.corp.local.crt'
+ssl_key_file  = '/etc/postgresql/tls/db1.corp.local.key'   # 권한 600, 소유자 postgres
+ssl_ca_file   = '/etc/postgresql/tls/internal-ca.pem'       # 클라이언트 인증서 검증용
+ssl_min_protocol_version = 'TLSv1.2'
+ssl_ciphers = 'HIGH:!aNULL:!MD5:!3DES:!RC4'
+ssl_prefer_server_ciphers = on
+password_encryption = 'scram-sha-256'
+
+# ---------- 이중화 (스트리밍 복제) ----------
+wal_level = replica
+max_wal_senders = 10
+max_replication_slots = 10
+hot_standby = on
+wal_log_hints = on                       # pg_rewind (옛 primary 재합류)
+# 데이터 손실 0 이 필요하면 동기 복제 — standby 가 응답할 때까지 커밋이 기다린다
+synchronous_commit = on
+synchronous_standby_names = 'ANY 1 (db2)'
+# 비동기로 운영하면(위 줄 주석) 장애 시 마지막 수백 ms 의 커밋을 잃을 수 있다 (RPO > 0)
+
+# ---------- 감사 · 로그 ----------
+log_connections = on
+log_disconnections = on
+log_line_prefix = '%m [%p] %q%u@%d %r '
+# pgaudit 사용 시: shared_preload_libraries = 'pgaudit' ; pgaudit.log = 'ddl,role'

@@ -1,0 +1,661 @@
+/* =========================================
+   관리자 > 쉬운 설정 (/admin/easy/*)
+   IT 담당자가 없는 사무실용: 글자는 크게, 한 화면에 할 일은 하나, 누를 곳은 넓게.
+   색·카드·버튼은 관리자 콘솔 공통(admin.css)을 그대로 쓴다.
+========================================= */
+.easy-page {
+  max-width: 760px;
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Segoe UI", sans-serif;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.easy-page .adm-page-title {
+  font-size: 28px;
+}
+
+.easy-page .adm-page-desc,
+.easy-page .adm-card-desc {
+  font-size: 16px;
+  line-height: 1.6;
+  color: #475569;
+}
+
+.easy-page .adm-card-title {
+  font-size: 19px;
+  margin-bottom: 8px;
+}
+
+.easy-page .adm-alert {
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.55;
+}
+
+/* 알림: 첫 줄(무슨 일인지)만 굵게, 설명은 보통 굵기로 */
+.easy-page .adm-alert > strong {
+  display: block;
+  font-weight: 700;
+}
+
+.easy-page .adm-alert-note {
+  margin-top: 4px;
+}
+
+.easy-loading {
+  color: #64748b;
+  font-size: 16px;
+}
+
+.easy-gap {
+  margin-top: 12px;
+}
+
+/* ---------- 사이드바: 모드 전환 ---------- */
+.app-container.easy .sidebar .nav-item {
+  font-size: 16px;
+}
+
+.easy-mode-switch {
+  color: #93c5fd;
+}
+
+.easy-mode-switch:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* 쉬운 설정에서 세부 설정 화면으로 들어갔을 때 돌아오는 길 */
+.easy-return-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 16px;
+  max-width: 880px;
+  margin: 0 0 20px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e3a8a;
+  font-size: 14px;
+}
+
+.easy-return-bar a {
+  color: #1d4ed8;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.easy-return-bar a:hover {
+  text-decoration: underline;
+}
+
+/* ---------- 홈: 다음 할 일 ---------- */
+.easy-hero {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 24px;
+  border-radius: 12px;
+  background: #1e293b;
+  color: #ffffff;
+}
+
+.easy-hero.ready {
+  background: #14532d;
+}
+
+.easy-hero h2 {
+  margin: 0 0 6px;
+  font-size: 22px;
+  color: #ffffff;
+}
+
+.easy-hero p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.5;
+  color: #cbd5e1;
+}
+
+.easy-hero.ready p {
+  color: #bbf7d0;
+}
+
+.easy-big-btn {
+  padding: 14px 22px;
+  font-size: 16px;
+  text-decoration: none;
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.easy-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.easy-actions .adm-btn {
+  text-decoration: none;
+}
+
+/* ---------- 홈: 처음 설정 순서 ---------- */
+.easy-steps {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.easy-step {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 0;
+  border-top: 1px solid #f1f5f9;
+}
+
+.easy-step:first-child {
+  border-top: none;
+}
+
+.easy-step-mark {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #e2e8f0;
+  color: #334155;
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.easy-step.done .easy-step-mark {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.easy-step-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.easy-step-text a {
+  color: #0f172a;
+  font-size: 17px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.easy-step-text a:hover {
+  color: #1d4ed8;
+  text-decoration: underline;
+}
+
+.easy-step.done .easy-step-text a {
+  color: #475569;
+  font-weight: 500;
+}
+
+.easy-step-detail {
+  font-size: 14px;
+  color: #64748b;
+}
+
+/* ---------- 홈: 상태 네 칸 ---------- */
+.easy-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.easy-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 20px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  color: #475569;
+  font-size: 14px;
+  line-height: 1.5;
+  text-decoration: none;
+  min-width: 0;
+}
+
+.easy-tile:hover,
+.easy-tile:focus-visible {
+  border-color: #2563eb;
+  outline: none;
+  box-shadow: 0 0 0 2px #bfdbfe;
+}
+
+.easy-tile-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: #1d4ed8;
+}
+
+.easy-tile strong {
+  font-size: 18px;
+  color: #0f172a;
+  overflow-wrap: anywhere;
+}
+
+.easy-hw-line {
+  margin: 4px 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+/* ---------- AI: 모델 고르기 ---------- */
+.easy-legend {
+  padding: 0;
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #334155;
+}
+
+.easy-choices,
+.easy-quality {
+  border: none;
+  margin: 16px 0 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.easy-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 0 0 10px;
+  padding: 16px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.easy-choice.selected {
+  border-color: #2563eb;
+  background: #eff6ff;
+}
+
+.easy-choice input,
+.easy-quality input {
+  width: 18px;
+  height: 18px;
+  margin: 3px 0 0;
+  padding: 0;
+  flex-shrink: 0;
+  accent-color: #2563eb;
+}
+
+.easy-choice-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: #475569;
+  min-width: 0;
+}
+
+.easy-choice-text strong {
+  font-size: 16px;
+  color: #0f172a;
+}
+
+.easy-inline-badge {
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+.easy-choice-meta {
+  font-size: 13px;
+  color: #64748b;
+}
+
+.easy-quality label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 400;
+  color: #0f172a;
+  cursor: pointer;
+}
+
+/* ---------- AI: 내려받기 진행 ---------- */
+.easy-progress {
+  margin-top: 16px;
+}
+
+.easy-progress-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #0f172a;
+  margin-bottom: 8px;
+}
+
+.easy-progress-track {
+  height: 10px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+
+.easy-progress-bar {
+  height: 100%;
+  border-radius: 999px;
+  background: #2563eb;
+  transition: width 0.4s;
+}
+
+.easy-progress-bar.waiting {
+  width: 30%;
+  animation: easy-progress-slide 1.4s ease-in-out infinite;
+}
+
+@keyframes easy-progress-slide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(340%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .easy-progress-bar.waiting {
+    animation: none;
+    width: 100%;
+    opacity: 0.4;
+  }
+}
+
+/* ---------- AI: 가져온 AI 연결 ---------- */
+.easy-form {
+  margin-top: 16px;
+}
+
+.easy-provider-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.easy-provider {
+  min-height: 48px;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.easy-howto {
+  margin: 16px 0 8px;
+  padding-left: 22px;
+  font-size: 15px;
+  line-height: 1.7;
+  color: #334155;
+}
+
+.easy-howto a,
+.easy-expert-hint a {
+  color: #1d4ed8;
+  font-weight: 600;
+}
+
+.easy-howto code {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #f1f5f9;
+  font-size: 14px;
+}
+
+.easy-form .adm-label {
+  margin-top: 16px;
+}
+
+.easy-form .adm-input {
+  font-size: 16px;
+  min-height: 48px;
+}
+
+.easy-expert-hint {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #64748b;
+}
+
+/* ---------- 업무 도구 ---------- */
+.easy-tool-list,
+.easy-people-list,
+.easy-safety-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.easy-tool-row,
+.easy-safety-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0;
+  border-top: 1px solid #f1f5f9;
+}
+
+.easy-tool-row:first-child,
+.easy-safety-row:first-child {
+  border-top: none;
+}
+
+.easy-tool-icon {
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: #f1f5f9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+}
+
+.easy-tool-main,
+.easy-safety-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #64748b;
+}
+
+.easy-tool-main strong,
+.easy-safety-main strong {
+  font-size: 16px;
+  color: #0f172a;
+}
+
+.easy-tool-row .adm-btn,
+.easy-safety-row .adm-btn {
+  text-decoration: none;
+  flex-shrink: 0;
+}
+
+.easy-tool-toggle {
+  margin: 0;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.easy-tool-toggle .adm-toggle-label {
+  min-width: 48px;
+}
+
+.easy-tool-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.easy-tool-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  color: #64748b;
+  font-size: 14px;
+  line-height: 1.5;
+  text-decoration: none;
+  min-width: 0;
+}
+
+.easy-tool-tile strong {
+  font-size: 16px;
+  color: #0f172a;
+}
+
+.easy-tool-tile:hover,
+.easy-tool-tile:focus-visible {
+  border-color: #2563eb;
+  outline: none;
+  box-shadow: 0 0 0 2px #bfdbfe;
+}
+
+/* ---------- 직원 ---------- */
+.easy-people-list li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 12px 0;
+  border-top: 1px solid #f1f5f9;
+  font-size: 14px;
+  color: #64748b;
+}
+
+.easy-people-list li:first-child {
+  border-top: none;
+}
+
+.easy-people-list strong {
+  font-size: 16px;
+  color: #0f172a;
+}
+
+/* ---------- 안심 ---------- */
+.easy-safety-row {
+  align-items: flex-start;
+}
+
+/* 두 가지 상태 문구의 길이가 달라도 제목이 같은 자리에서 시작하게 */
+.easy-safety-row .adm-badge {
+  flex-shrink: 0;
+  margin-top: 2px;
+  min-width: 100px;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+/* ---------- 좁은 화면 (휴대폰) — 쉬운 설정에서만 메뉴를 위로 올린다 ---------- */
+@media (max-width: 760px) {
+  .app-container.easy {
+    flex-direction: column;
+    height: auto;
+    min-height: 100vh;
+  }
+
+  .app-container.easy .sidebar {
+    width: 100%;
+    min-height: 0;
+    padding: 8px 12px;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .app-container.easy .sidebar-logo {
+    width: 100%;
+    margin: 4px 0 4px;
+    font-size: 18px;
+    text-align: left;
+  }
+
+  .app-container.easy .sidebar .nav-item {
+    padding: 10px 14px;
+    border-radius: 8px;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
+
+  .app-container.easy .admin-sidebar-footer {
+    width: 100%;
+    margin-top: 4px;
+    padding: 8px 0 0;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+  }
+
+  .app-container.easy .admin-sidebar-user {
+    display: none;
+  }
+
+  .app-container.easy .content-area {
+    padding: 20px 16px 40px;
+    overflow-y: visible;
+  }
+
+  .easy-tiles,
+  .easy-provider-row {
+    grid-template-columns: 1fr;
+  }
+
+  .easy-hero .easy-big-btn,
+  .easy-actions .easy-big-btn {
+    width: 100%;
+  }
+
+  .easy-tool-row,
+  .easy-safety-row {
+    flex-wrap: wrap;
+  }
+
+  .easy-tool-main,
+  .easy-safety-main {
+    flex-basis: calc(100% - 60px);
+  }
+
+  .easy-safety-main {
+    flex-basis: 100%;
+  }
+}

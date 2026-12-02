@@ -1,0 +1,161 @@
+/* =========================================
+   관리자 > Security
+========================================= */
+.adm-badge.danger { background: #fee2e2; color: #991b1b; }
+
+.sec-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.sec-links,
+.sec-keys,
+.sec-findings,
+.sec-doc-fields {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sec-link {
+  display: flex;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid #f1f5f9;
+}
+.sec-link:first-child { border-top: none; padding-top: 4px; }
+
+.sec-dot {
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: #cbd5e1;
+}
+.sec-dot.ok { background: #16a34a; }
+.sec-dot.bad { background: #dc2626; }
+.sec-dot.unknown { background: #f59e0b; }
+
+.sec-link-main,
+.sec-key-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.sec-link-main span,
+.sec-key-main span { font-size: 13px; color: #475569; }
+.sec-note { font-size: 12px !important; color: #94a3b8 !important; }
+
+.sec-keys li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid #f1f5f9;
+}
+
+.sec-findings li,
+.sec-doc-fields li {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 10px 0;
+  border-top: 1px solid #f1f5f9;
+}
+.sec-findings li:first-child,
+.sec-doc-fields li:first-child { border-top: none; }
+.sec-findings li > div,
+.sec-doc-fields li > div { display: flex; flex-direction: column; gap: 2px; }
+.sec-findings li span:not(.adm-badge),
+.sec-doc-fields li span:not(.adm-badge) { font-size: 13px; color: #475569; }
+.sec-findings .adm-badge,
+.sec-doc-fields .adm-badge { flex-shrink: 0; min-width: 72px; justify-content: center; }
+
+.sec-host {
+  display: inline-block;
+  margin: 0 6px 4px 0;
+}
+.sec-host.current { background: #dcfce7; color: #166534; }
+
+.sec-coverage {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 160px;
+}
+.sec-meter {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+.sec-meter span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: #f59e0b;
+}
+.sec-meter.done span { background: #16a34a; }
+
+.sec-columns td { vertical-align: middle; }
+.sec-inline-toggle { justify-content: flex-end; margin: 0; }
+.sec-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+.sec-sticky {
+  position: sticky;
+  bottom: 16px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+}
+
+.sec-savebar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.sec-savebar .adm-alert { margin: 0; flex: 1; }
+
+.sec-gap { margin-top: 14px; }
+
+.sec-check {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 6px 0;
+  font-weight: 400;
+}
+.sec-check > span { display: flex; flex-direction: column; }
+
+.sec-created { border-color: #86efac; background: #f0fdf4; }
+
+.sec-nowrap { white-space: nowrap; }
+.sec-detail-btn { margin-left: 8px; font-size: 12px; }
+.sec-detail {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  max-width: 520px;
+  max-height: 240px;
+  overflow: auto;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.llm-tls { margin: 4px 0 12px; } .llm-tls .adm-grid { margin-top: 10px; }
+.adm-card-header > .adm-badge { white-space: nowrap; flex-shrink: 0; }
+.sec-check { justify-content: flex-start; }
+.sec-check input[type="checkbox"] { width: auto; flex: 0 0 auto; margin: 3px 0 0; }
+.sec-check > span { flex: 1; text-align: left; }

@@ -1,0 +1,106 @@
+// ==========================================
+// 포털 어시스턴트 API: /api/agent/*  (로그인 필요)
+//   POST   /api/agent/chat                  { conversationId?, message, hint? }
+//   POST   /api/agent/chat/confirm          { conversationId, pendingId, approve, values? }  values = what the person edited on the confirmation card
+//   GET    /api/agent/conversations?q=&before=   내 대화 기록 (검색·페이지)
+//   GET    /api/agent/conversations/:id     대화 내용 (이어서 하기)
+//   DELETE /api/agent/conversations/:id     대화 삭제
+//   DELETE /api/agent/conversations         내 대화 전체 삭제
+// 응답: { conversationId, status: 'done'|'confirm', reply, steps[], pending }
+// ==========================================
+const express = require("express");
+const { requireAuth } = require("../auth/index.js");
+const runner = require("./runner");
+const conversations = require("./conversations");
+const retention = require("../db/retention");
+
+function failure(res, err) {
+  if (err instanceof runner.AgentError || err instanceof conversations.ConversationError) {
+    return res.status(err.status).json({ error: err.message });
+  }
+  console.warn("[Haegom][agent] 실패:", err.message);
+  // 모델/연동 쪽 401·403 이 포털 세션 만료로 처리되지 않도록 항상 502
+  return res.status(502).json({ error: err.message || "The assistant couldn't answer." });
+}
+
+/** 대화 열기(잠금). 없으면 새로 만든다 → { conversation, restarted } */
+async function openOrCreate(conversationId, user, source) {
+  if (conversationId) {
+    const existing = await conversations.open(conversationId, user, source);
+    if (existing) return { conversation: existing, restarted: false };
+    return { conversation: await conversations.create(user, source), restarted: true };
+  }
+  return { conversation: await conversations.create(user, source), restarted: false };
+}
+
+function createRouter() {
+  const router = express.Router();
+
+  router.post("/chat", async (req, res) => {
+    const message = String((req.body && req.body.message) || "").trim().slice(0, 8000);
+    if (!message) return res.status(400).json({ error: "Type a message" });
+    try {
+      const { conversation, restarted } = await openOrCreate(req.body.conversationId, req.user, "portal");
+      // hint: 후속 제안 칩이 알려 준 도구 이름 (있으면 그 도구를 이번 턴에 꼭 보여 준다)
+      const hint = String((req.body && req.body.hint) || "");
+      const result = await runner.sendMessage({ conversation, text: message, user: req.user, source: "portal", hint });
+      res.json({ ...result, restarted });
+    } catch (err) {
+      failure(res, err);
+    }
+  });
+
+  router.post("/chat/confirm", async (req, res) => {
+    try {
+      const conversation = await conversations.open(req.body && req.body.conversationId, req.user, "portal");
+      if (!conversation) return res.status(409).json({ error: "This conversation no longer exists. Ask again to start a new one." });
+      res.json(
+        await runner.resolvePending({
+          conversation,
+          pendingId: req.body.pendingId,
+          approve: req.body.approve === true,
+          values: req.body.values && typeof req.body.values === "object" && !Array.isArray(req.body.values) ? req.body.values : undefined,
+          user: req.user,
+          source: "portal",
+        })
+      );
+    } catch (err) {
+      failure(res, err);
+    }
+  });
+
+  router.get("/conversations", async (req, res) => {
+    const before = req.query.before && !Number.isNaN(Date.parse(req.query.before)) ? req.query.before : null;
+    const { chats } = retention.getPolicy();
+    res.json({
+      ...(await conversations.list(req.user, { q: req.query.q, before })),
+      // 화면 안내용: 대화 원문 보관 기간 / 요약 보관 기간
+      retention: { activeDays: chats.activeDays, summaryDays: chats.summaryDays },
+    });
+  });
+
+  router.get("/conversations/:id", async (req, res) => {
+    const conversation = await conversations.transcript(req.params.id, req.user, "portal");
+    if (!conversation) return res.status(404).json({ error: "Conversation not found" });
+    res.json(conversation);
+  });
+
+  router.delete("/conversations/:id", async (req, res) => {
+    const removed = await conversations.remove(req.params.id, req.user, "portal");
+    if (!removed) return res.status(404).json({ error: "Conversation not found" });
+    res.json({ success: true });
+  });
+
+  router.delete("/conversations", async (req, res) => {
+    const removed = await conversations.removeAll(req.user, "portal");
+    res.json({ success: true, removed });
+  });
+
+  return router;
+}
+
+function setupAgent(app) {
+  app.use("/api/agent", requireAuth, express.json({ limit: "256kb" }), createRouter());
+}
+
+module.exports = { setupAgent, openOrCreate };

@@ -1,0 +1,43 @@
+{
+  "_comment": "Docker Compose 설치용 — 컨테이너 이름은 compose 프로젝트 이름에 따라 달라집니다 (docker ps 로 확인)",
+  "mode": "docker",
+  "socket": "/run/haegom/supervisor.sock",
+  "socketGroup": "haegom",
+  "tokenFile": "/etc/haegom/supervisor.token",
+  "_console": "앱 서버가 죽어 있을 때 쓰는 구조 콘솔. 127.0.0.1 에서만 듣는다 — 밖에서 보려면 SSH 터널. 빼면 꺼진다.",
+  "console": {
+    "bind": "127.0.0.1",
+    "port": 3999
+  },
+  "units": [
+    {
+      "id": "database",
+      "label": "PostgreSQL",
+      "unit": "haegom-db",
+      "allow": [
+        "restart"
+      ]
+    },
+    {
+      "id": "models",
+      "label": "Model server (Ollama)",
+      "unit": "haegom-ollama"
+    },
+    {
+      "id": "proxy",
+      "label": "Reverse proxy (nginx)",
+      "unit": "haegom-proxy",
+      "allow": [
+        "restart"
+      ]
+    },
+    {
+      "id": "app",
+      "label": "Haegom app server",
+      "unit": "haegom-app",
+      "allow": [
+        "restart"
+      ]
+    }
+  ]
+}

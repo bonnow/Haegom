@@ -1,0 +1,593 @@
+// ==========================================
+// 공개 인증 API: /api/auth/*
+// ==========================================
+const express = require("express");
+const store = require("./store");
+const oidc = require("./oidc");
+const saml = require("./saml");
+const mfa = require("./mfa");
+const totp = require("./totp");
+const qr = require("./qr");
+const { hashPassword, verifyPassword, getDummyHash, validatePasswordStrength } = require("./password");
+const { buildSsoUser, buildLocalAdminUser, sanitizeReturnTo, toPublicUser } = require("./identity");
+const { requireAuth } = require("./middleware");
+const { SESSION_COOKIE_NAME } = require("./session");
+const securityAudit = require("../security/audit");
+const loginThrottle = require("../security/loginThrottle");
+const { rateLimit } = require("../security/httpGuards");
+
+const router = express.Router();
+const OIDC_FLOW_TTL_MS = 10 * 60 * 1000;
+const USERNAME_RE = /^[a-zA-Z0-9._@-]{3,64}$/;
+const MFA_ISSUER = "Haegom";
+
+// 보안 감사 로그(해시 체인, DB) + stdout 한 줄
+function audit(event, detail, req) {
+  const { username, ip, ...rest } = detail || {};
+  const outcome = /denied|failed|locked/.test(event) ? "denied" : "ok";
+  securityAudit.record({ event: `auth.${event}`, outcome, actor: username || null, ip: ip || (req && req.ip) || null, detail: rest }).catch(() => {});
+}
+
+// 로그인·설정 코드 입력은 IP 당 분당 20번까지 (서버별) — 계정 잠금은 DB 로 서버 간 공유
+const authLimiter = rateLimit({ name: "sign-in", windowMs: 60 * 1000, max: 20 });
+
+function findEnabledProvider(config, id) {
+  return config.providers.find((p) => p.id === id && p.enabled) || null;
+}
+
+function findLocalAdmin(config, username) {
+  const name = String(username || "").toLowerCase();
+  return config.localAdmins.find((a) => a.username.toLowerCase() === name) || null;
+}
+
+// 세션 고정(fixation) 공격 방지를 위해 로그인 시 세션 ID 재발급
+function establishSession(req, user, extras) {
+  const config = store.readAuthConfig();
+  const ttlMinutes = user.kind === "external" ? config.externalSessionTtlMinutes || 60 : config.sessionTtlMinutes || 480;
+  const ttlMs = ttlMinutes * 60 * 1000;
+  return new Promise((resolve, reject) => {
+    req.session.regenerate((err) => {
+      if (err) return reject(err);
+      req.session.user = user;
+      Object.assign(req.session, extras || {});
+      req.session.cookie.maxAge = ttlMs;
+      req.session.save((saveErr) => (saveErr ? reject(saveErr) : resolve()));
+    });
+  });
+}
+
+// 비밀번호는 맞았지만 아직 2단계가 남은 상태. 이 세션에는 user 가 없으므로 어떤 API 도 열리지 않는다.
+function startMfaPending(req, pending) {
+  return new Promise((resolve, reject) => {
+    req.session.regenerate((err) => {
+      if (err) return reject(err);
+      req.session.mfaPending = { ...pending, createdAt: Date.now() };
+      req.session.cookie.maxAge = mfa.PENDING_TTL_MS;
+      req.session.save((saveErr) => (saveErr ? reject(saveErr) : resolve()));
+    });
+  });
+}
+
+function readMfaPending(req, step) {
+  const pending = req.session && req.session.mfaPending;
+  if (!pending) return null;
+  if (Date.now() - pending.createdAt > mfa.PENDING_TTL_MS) return null;
+  if (step && pending.step !== step) return null;
+  return pending;
+}
+
+function redirectWithError(res, code) {
+  res.redirect(`/login?error=${encodeURIComponent(code)}`);
+}
+
+// 세션 변경(예: 사용한 OIDC flow 제거)을 확실히 저장한 뒤 에러 화면으로 이동
+function saveAndRedirectWithError(req, res, code) {
+  req.session.save(() => redirectWithError(res, code));
+}
+
+// 인증 앱 등록에 필요한 것들 (시크릿은 아직 DB 에 저장하지 않고 세션에만 둔다)
+function buildEnrollment(account) {
+  const secret = totp.generateSecret();
+  const otpauthUrl = totp.buildOtpauthUrl({ secret, account, issuer: MFA_ISSUER });
+  return {
+    secret,
+    otpauthUrl,
+    qrSvg: qr.toSvg(otpauthUrl),
+    issuer: MFA_ISSUER,
+    account,
+    digits: totp.DIGITS,
+    period: totp.PERIOD_SECONDS,
+    algorithm: totp.ALGORITHM.toUpperCase(),
+  };
+}
+
+// ------------------------------------------
+// 로그인 화면 초기 정보
+// ------------------------------------------
+router.get("/providers", (req, res) => {
+  const config = store.readAuthConfig();
+  const setupRequired = config.localAdmins.length === 0;
+  if (setupRequired) store.ensureSetupToken();
+  res.json({
+    setupRequired,
+    localLoginEnabled: config.localLoginEnabled || setupRequired,
+    providers: config.providers.filter((p) => p.enabled).map((p) => ({ id: p.id, name: p.name, type: p.type })),
+  });
+});
+
+router.get("/me", requireAuth, (req, res) => {
+  res.json({ user: toPublicUser(req.user) });
+});
+
+// ------------------------------------------
+// 최초 설치: 로컬 관리자 생성 (설정 코드 필요)
+// ------------------------------------------
+router.post("/setup", authLimiter, async (req, res, next) => {
+  try {
+    const body = req.body || {};
+    if (!store.isSetupRequired()) return res.status(409).json({ error: "처음 설정은 이미 끝났어요" });
+    if (!store.verifySetupToken(body.setupToken)) {
+      audit("setup.denied", { ip: req.ip });
+      return res.status(403).json({ error: "설정 코드가 맞지 않아요. 서버 화면에서 확인해 주세요." });
+    }
+    const username = store.str(body.username);
+    if (!USERNAME_RE.test(username)) {
+      return res.status(400).json({ error: "아이디는 3~64자여야 해요 (영문, 숫자, . _ @ -)" });
+    }
+    const weak = validatePasswordStrength(body.password);
+    if (weak) return res.status(400).json({ error: weak });
+
+    let email;
+    try {
+      email = store.normalizeEmail(body.email);
+    } catch (err) {
+      return res.status(400).json({ error: err.message });
+    }
+    const admin = {
+      username,
+      displayName: store.str(body.displayName) || username,
+      email,
+      passwordHash: await hashPassword(body.password),
+      createdAt: new Date().toISOString(),
+    };
+    // 잠금 안에서 한 번 더 확인 (동시에 두 번 설정하는 경우 방지)
+    await store.updateAuthConfig((config) => {
+      if (config.localAdmins.length > 0) throw Object.assign(new Error("처음 설정은 이미 끝났어요"), { status: 409 });
+      config.localAdmins.push(admin);
+    }, username);
+    store.clearSetupToken();
+    audit("setup.completed", { username, ip: req.ip });
+
+    const user = buildLocalAdminUser(admin);
+    await establishSession(req, user);
+    res.json({ user: toPublicUser(user) });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// ------------------------------------------
+// 로컬 관리자 로그인 (break-glass)
+//   1단계: 아이디 + 비밀번호  →  2단계가 필요하면 mfaRequired 응답
+//   2단계: /local/mfa/verify (등록된 계정) 또는 /local/mfa/enroll (필수인데 아직 등록 전)
+// ------------------------------------------
+router.post("/local/login", authLimiter, async (req, res, next) => {
+  try {
+    const body = req.body || {};
+    const config = store.readAuthConfig();
+    if (!config.localLoginEnabled) return res.status(403).json({ error: "관리자 계정 로그인이 꺼져 있어요" });
+
+    const username = store.str(body.username).slice(0, 128);
+    if (await loginThrottle.isLocked(req.ip, username)) {
+      audit("local.login.locked", { username, ip: req.ip }, req);
+      return res.status(429).json({ error: "여러 번 틀렸어요. 잠시 뒤에 다시 해 보세요." });
+    }
+
+    const admin = findLocalAdmin(config, username);
+    const ok = admin
+      ? await verifyPassword(String(body.password || ""), admin.passwordHash)
+      : (await verifyPassword(String(body.password || ""), await getDummyHash()), false);
+
+    if (!ok) {
+      const count = await loginThrottle.recordFailure(req.ip, username);
+      audit("local.login.failed", { username, ip: req.ip, count }, req);
+      return res.status(401).json({ error: "아이디나 비밀번호가 맞지 않아요" });
+    }
+
+    const step = mfa.localNextStep(admin, config.mfa);
+    if (step !== "none") {
+      await startMfaPending(req, { username: admin.username, step });
+      audit("local.login.mfa.pending", { username: admin.username, ip: req.ip, step });
+      return res.json({
+        mfaRequired: true,
+        step,
+        username: admin.username,
+        recoveryAvailable: step === "verify" && ((admin.mfa && admin.mfa.recoveryCodes) || []).some((c) => !c.usedAt),
+      });
+    }
+
+    await loginThrottle.clear(req.ip, username);
+    const user = buildLocalAdminUser(admin);
+    await establishSession(req, user);
+    audit("local.login.ok", { username: admin.username, ip: req.ip });
+    res.json({ user: toPublicUser(user) });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// 2단계: 인증 앱 코드 또는 복구 코드
+router.post("/local/mfa/verify", authLimiter, async (req, res, next) => {
+  try {
+    const pending = readMfaPending(req, "verify");
+    if (!pending) return res.status(410).json({ error: "로그인 시간이 지났어요. 처음부터 다시 해 주세요.", code: "mfa_expired" });
+
+    if (await loginThrottle.isLocked(req.ip, pending.username)) {
+      audit("local.mfa.locked", { username: pending.username, ip: req.ip }, req);
+      return res.status(429).json({ error: "여러 번 틀렸어요. 잠시 뒤에 다시 해 보세요." });
+    }
+
+    const config = store.readAuthConfig();
+    const admin = findLocalAdmin(config, pending.username);
+    if (!admin || !mfa.isEnrolled(admin)) return res.status(410).json({ error: "로그인 시간이 지났어요. 처음부터 다시 해 주세요.", code: "mfa_expired" });
+
+    const input = String((req.body || {}).code || "");
+    const step = totp.verifyCode(admin.mfa.secret, input);
+    // RFC 6238 §5.2 — 이미 쓴 타임스텝은 물론 그보다 이전 코드도 인정하지 않는다 (재생 공격 방지)
+    const lastUsed = typeof admin.mfa.lastUsedStep === "number" ? admin.mfa.lastUsedStep : -Infinity;
+    let method = null;
+
+    if (step !== null && step > lastUsed) {
+      method = "totp";
+    } else if (step === null && totp.findRecoveryCode(admin.mfa.recoveryCodes, input) !== -1) {
+      method = "recovery";
+    }
+
+    if (!method) {
+      const count = await loginThrottle.recordFailure(req.ip, pending.username);
+      audit("local.mfa.failed", { username: pending.username, ip: req.ip, count, reused: step !== null }, req);
+      return res.status(401).json({ error: step !== null ? "That code was already used. Wait for the next one." : "Invalid code" });
+    }
+
+    // 같은 코드 재사용 차단 / 복구 코드 1회용 처리
+    let remaining = null;
+    await store.updateAuthConfig((draft) => {
+      const target = findLocalAdmin(draft, pending.username);
+      if (!target || !target.mfa) return;
+      if (method === "totp") {
+        target.mfa.lastUsedStep = step;
+      } else {
+        const index = totp.findRecoveryCode(target.mfa.recoveryCodes, input);
+        if (index === -1) throw Object.assign(new Error("코드가 맞지 않아요"), { status: 401 });
+        target.mfa.recoveryCodes[index].usedAt = new Date().toISOString();
+        remaining = target.mfa.recoveryCodes.filter((c) => !c.usedAt).length;
+      }
+    }, pending.username);
+
+    await loginThrottle.clear(req.ip, pending.username);
+    const user = buildLocalAdminUser(admin);
+    user.mfa = { verified: true, method };
+    await establishSession(req, user);
+    audit(method === "recovery" ? "local.mfa.recovery.used" : "local.mfa.ok", { username: admin.username, ip: req.ip, remaining });
+    res.json({ user: toPublicUser(user), method, recoveryCodesRemaining: remaining });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// 2단계(등록): MFA 가 필수인데 아직 인증 앱을 등록하지 않은 계정
+router.get("/local/mfa/enroll", authLimiter, (req, res) => {
+  const pending = readMfaPending(req, "enroll");
+  if (!pending) return res.status(410).json({ error: "로그인 시간이 지났어요. 처음부터 다시 해 주세요.", code: "mfa_expired" });
+
+  const enrollment = buildEnrollment(pending.username);
+  req.session.mfaPending = { ...pending, secret: enrollment.secret };
+  // 인증 앱에 손으로 넣을 수 있게 시크릿도 함께 준다 (아직 DB 에 저장되지 않은 값)
+  req.session.save(() => res.json(enrollment));
+});
+
+router.post("/local/mfa/enroll", authLimiter, async (req, res, next) => {
+  try {
+    const pending = readMfaPending(req, "enroll");
+    if (!pending || !pending.secret) return res.status(410).json({ error: "로그인 시간이 지났어요. 처음부터 다시 해 주세요.", code: "mfa_expired" });
+
+    const step = totp.verifyCode(pending.secret, (req.body || {}).code);
+    if (step === null) {
+      const count = await loginThrottle.recordFailure(req.ip, pending.username);
+      audit("local.mfa.enroll.failed", { username: pending.username, ip: req.ip, count }, req);
+      return res.status(401).json({ error: "코드가 맞지 않아요. 휴대폰 시간을 확인하고 다음 코드를 입력해 주세요." });
+    }
+
+    const { codes, hashes } = totp.generateRecoveryCodes();
+    await store.updateAuthConfig((draft) => {
+      const target = findLocalAdmin(draft, pending.username);
+      if (!target) throw Object.assign(new Error("관리자 계정을 찾을 수 없어요"), { status: 404 });
+      target.mfa = { secret: pending.secret, enrolledAt: new Date().toISOString(), lastUsedStep: step, recoveryCodes: hashes };
+    }, pending.username);
+
+    await loginThrottle.clear(req.ip, pending.username);
+    const admin = findLocalAdmin(store.readAuthConfig(), pending.username);
+    const user = buildLocalAdminUser(admin);
+    user.mfa = { verified: true, method: "totp" };
+    await establishSession(req, user);
+    audit("local.mfa.enrolled", { username: admin.username, ip: req.ip });
+    res.json({ user: toPublicUser(user), recoveryCodes: codes });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// 로그인 중단 (2단계 화면에서 "취소")
+router.post("/local/mfa/cancel", (req, res) => {
+  if (!req.session || !req.session.mfaPending) return res.json({ success: true });
+  req.session.destroy(() => {
+    res.clearCookie(SESSION_COOKIE_NAME, { httpOnly: true, sameSite: "lax" });
+    res.json({ success: true });
+  });
+});
+
+// ------------------------------------------
+// 본인 2단계 인증 관리 (로그인한 로컬 계정)
+//   시크릿은 관리자에게도 보이지 않는다 — 본인만 등록·해제할 수 있다.
+// ------------------------------------------
+function requireLocalAccount(req, res, next) {
+  if (!req.user) return res.status(401).json({ error: "unauthenticated" });
+  if (req.user.authType !== "local") {
+    return res.status(400).json({ error: "여기의 2단계 인증은 관리자 계정용이에요. SSO 계정은 로그인 시스템의 2단계 인증을 써요." });
+  }
+  next();
+}
+
+router.get("/mfa/status", requireAuth, requireLocalAccount, (req, res) => {
+  const config = store.readAuthConfig();
+  const admin = findLocalAdmin(config, req.user.username);
+  res.json({ ...mfa.localStatus(admin, config.mfa), verifiedThisSession: Boolean(req.user.mfa && req.user.mfa.verified) });
+});
+
+router.post("/mfa/enroll/start", authLimiter, requireAuth, requireLocalAccount, (req, res) => {
+  const config = store.readAuthConfig();
+  const admin = findLocalAdmin(config, req.user.username);
+  if (mfa.isEnrolled(admin)) return res.status(409).json({ error: "이 계정은 2단계 인증이 이미 켜져 있어요" });
+
+  const enrollment = buildEnrollment(req.user.username);
+  req.session.mfaEnroll = { secret: enrollment.secret, createdAt: Date.now() };
+  req.session.save(() => res.json(enrollment));
+});
+
+router.post("/mfa/enroll/confirm", authLimiter, requireAuth, requireLocalAccount, async (req, res, next) => {
+  try {
+    const enroll = req.session.mfaEnroll;
+    if (!enroll || Date.now() - enroll.createdAt > mfa.PENDING_TTL_MS) {
+      return res.status(410).json({ error: "설정 시간이 지났어요. 처음부터 다시 해 주세요.", code: "enroll_expired" });
+    }
+    const step = totp.verifyCode(enroll.secret, (req.body || {}).code);
+    if (step === null) {
+      audit("local.mfa.enroll.failed", { username: req.user.username, ip: req.ip }, req);
+      return res.status(401).json({ error: "코드가 맞지 않아요. 휴대폰 시간을 확인하고 다음 코드를 입력해 주세요." });
+    }
+
+    const { codes, hashes } = totp.generateRecoveryCodes();
+    await store.updateAuthConfig((draft) => {
+      const target = findLocalAdmin(draft, req.user.username);
+      if (!target) throw Object.assign(new Error("관리자 계정을 찾을 수 없어요"), { status: 404 });
+      if (mfa.isEnrolled(target)) throw Object.assign(new Error("이 계정은 2단계 인증이 이미 켜져 있어요"), { status: 409 });
+      target.mfa = { secret: enroll.secret, enrolledAt: new Date().toISOString(), lastUsedStep: step, recoveryCodes: hashes };
+    }, req.user.username);
+
+    delete req.session.mfaEnroll;
+    req.user.mfa = { verified: true, method: "totp" };
+    if (req.session.user) req.session.user.mfa = { verified: true, method: "totp" };
+    audit("local.mfa.enrolled", { username: req.user.username, ip: req.ip });
+
+    const config = store.readAuthConfig();
+    req.session.save(() => res.json({ ...mfa.localStatus(findLocalAdmin(config, req.user.username), config.mfa), recoveryCodes: codes }));
+  } catch (e) {
+    next(e);
+  }
+});
+
+// 복구 코드 재발급 — 현재 인증 앱 코드를 확인한다 (이전 복구 코드는 모두 무효)
+router.post("/mfa/recovery-codes", authLimiter, requireAuth, requireLocalAccount, async (req, res, next) => {
+  try {
+    const config = store.readAuthConfig();
+    const admin = findLocalAdmin(config, req.user.username);
+    if (!mfa.isEnrolled(admin)) return res.status(409).json({ error: "이 계정은 2단계 인증이 꺼져 있어요" });
+    if (totp.verifyCode(admin.mfa.secret, (req.body || {}).code) === null) {
+      audit("local.mfa.failed", { username: req.user.username, ip: req.ip, action: "recovery-codes" }, req);
+      return res.status(401).json({ error: "코드가 맞지 않아요" });
+    }
+
+    const { codes, hashes } = totp.generateRecoveryCodes();
+    await store.updateAuthConfig((draft) => {
+      const target = findLocalAdmin(draft, req.user.username);
+      if (!target || !target.mfa) throw Object.assign(new Error("이 계정은 2단계 인증이 꺼져 있어요"), { status: 409 });
+      target.mfa.recoveryCodes = hashes;
+    }, req.user.username);
+    audit("local.mfa.recovery.regenerated", { username: req.user.username, ip: req.ip });
+
+    const after = store.readAuthConfig();
+    res.json({ ...mfa.localStatus(findLocalAdmin(after, req.user.username), after.mfa), recoveryCodes: codes });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// 본인 해제 — 정책이 "필수" 면 끌 수 없다
+router.post("/mfa/disable", authLimiter, requireAuth, requireLocalAccount, async (req, res, next) => {
+  try {
+    const config = store.readAuthConfig();
+    const admin = findLocalAdmin(config, req.user.username);
+    if (!mfa.isEnrolled(admin)) return res.status(409).json({ error: "2단계 인증이 이미 꺼져 있어요" });
+    if (mfa.localRequired(config.mfa)) {
+      return res.status(403).json({ error: "정책상 2단계 인증이 필수라 끌 수 없어요" });
+    }
+    if (!(await verifyPassword(String((req.body || {}).password || ""), admin.passwordHash))) {
+      audit("local.mfa.disable.failed", { username: req.user.username, ip: req.ip }, req);
+      return res.status(401).json({ error: "비밀번호가 맞지 않아요" });
+    }
+    if (totp.verifyCode(admin.mfa.secret, (req.body || {}).code) === null) {
+      audit("local.mfa.disable.failed", { username: req.user.username, ip: req.ip }, req);
+      return res.status(401).json({ error: "코드가 맞지 않아요" });
+    }
+
+    await store.updateAuthConfig((draft) => {
+      const target = findLocalAdmin(draft, req.user.username);
+      if (target) delete target.mfa;
+    }, req.user.username);
+
+    req.user.mfa = { verified: false, method: null };
+    if (req.session.user) req.session.user.mfa = { verified: false, method: null };
+    audit("local.mfa.disabled", { username: req.user.username, ip: req.ip });
+
+    const after = store.readAuthConfig();
+    req.session.save(() => res.json(mfa.localStatus(findLocalAdmin(after, req.user.username), after.mfa)));
+  } catch (e) {
+    next(e);
+  }
+});
+
+// ------------------------------------------
+// SSO 시작: IdP로 리다이렉트
+// ------------------------------------------
+router.get("/sso/:id/login", async (req, res) => {
+  const config = store.readAuthConfig();
+  const provider = findEnabledProvider(config, req.params.id);
+  if (!provider) return redirectWithError(res, "sso_provider_not_found");
+
+  const returnTo = sanitizeReturnTo(req.query.returnTo);
+  const endpoints = store.providerEndpoints(provider, config.publicBaseUrl);
+
+  try {
+    if (provider.type === "oidc") {
+      const { url, flow } = await oidc.startOidcLogin(provider, endpoints.redirectUri, {
+        acrValues: mfa.oidcAcrValues(provider, config.mfa),
+      });
+      req.session.oidcFlow = { ...flow, returnTo };
+      return req.session.save((err) => {
+        if (err) return redirectWithError(res, "sso_failed");
+        res.redirect(url);
+      });
+    }
+    const url = await saml.startSamlLogin(provider, config.publicBaseUrl, returnTo, mfa.samlAuthnContext(provider, config.mfa));
+    res.redirect(url);
+  } catch (e) {
+    console.error(`[Haegom][auth] SSO 시작 실패 (${provider.id}):`, e.message);
+    redirectWithError(res, "sso_unavailable");
+  }
+});
+
+// IdP 가 MFA 를 수행했는지 확인하고, 필수인데 아니면 로그인을 막는다
+function applySsoMfa(provider, config, user, evidence) {
+  const result = mfa.evaluateSso(provider, config.mfa, user.role, evidence, user.kind);
+  user.mfa = { verified: result.satisfied, method: result.satisfied ? "idp" : null };
+  return result;
+}
+
+// ------------------------------------------
+// OIDC 콜백
+// ------------------------------------------
+router.get("/oidc/:id/callback", async (req, res) => {
+  const config = store.readAuthConfig();
+  const provider = findEnabledProvider(config, req.params.id);
+  if (!provider || provider.type !== "oidc") return redirectWithError(res, "sso_provider_not_found");
+
+  const flow = req.session.oidcFlow;
+  delete req.session.oidcFlow;
+
+  if (req.query.error) {
+    audit("oidc.login.denied", { provider: provider.id, error: String(req.query.error) });
+    return saveAndRedirectWithError(req, res, "sso_denied");
+  }
+  if (!flow || flow.providerId !== provider.id || Date.now() - flow.createdAt > OIDC_FLOW_TTL_MS) {
+    return saveAndRedirectWithError(req, res, "sso_session_expired");
+  }
+
+  try {
+    const endpoints = store.providerEndpoints(provider, config.publicBaseUrl);
+    const query = req.originalUrl.includes("?") ? req.originalUrl.slice(req.originalUrl.indexOf("?")) : "";
+    const { claims, idToken, acr, amr } = await oidc.finishOidcLogin(provider, endpoints.redirectUri, query, flow);
+    const user = buildSsoUser(provider, claims.sub, (name) => claims[name]);
+
+    const check = applySsoMfa(provider, config, user, { acr, amr });
+    if (!check.ok) {
+      audit("oidc.mfa.denied", { provider: provider.id, username: user.username, ip: req.ip, ...check.evidence }, req);
+      return saveAndRedirectWithError(req, res, "mfa_required");
+    }
+
+    await establishSession(req, user, { idToken });
+    audit("oidc.login.ok", { provider: provider.id, username: user.username, role: user.role, kind: user.kind, externalReasons: user.externalReasons, mfa: check.satisfied, ip: req.ip });
+    res.redirect(flow.returnTo || "/");
+  } catch (e) {
+    console.error(`[Haegom][auth] OIDC 콜백 처리 실패 (${provider.id}):`, e.message);
+    audit("oidc.login.failed", { provider: provider.id, ip: req.ip, reason: e.message }, req);
+    saveAndRedirectWithError(req, res, "sso_failed");
+  }
+});
+
+// ------------------------------------------
+// SAML ACS (IdP가 HTTP-POST로 응답 전달)
+// ------------------------------------------
+router.post("/saml/:id/acs", express.urlencoded({ extended: false, limit: "2mb" }), async (req, res) => {
+  const config = store.readAuthConfig();
+  const provider = findEnabledProvider(config, req.params.id);
+  if (!provider || provider.type !== "saml") return redirectWithError(res, "sso_provider_not_found");
+
+  try {
+    const authnContext = mfa.samlAuthnContext(provider, config.mfa);
+    const result = await saml.finishSamlLogin(provider, config.publicBaseUrl, req.body || {}, authnContext);
+    if (!result) return res.redirect("/login");
+
+    const user = buildSsoUser(provider, result.subject, result.getAttr);
+    const check = applySsoMfa(provider, config, user, { authnContextClassRef: result.authnContextClassRef });
+    if (!check.ok) {
+      audit("saml.mfa.denied", { provider: provider.id, username: user.username, ip: req.ip, ...check.evidence }, req);
+      return redirectWithError(res, "mfa_required");
+    }
+
+    await establishSession(req, user);
+    audit("saml.login.ok", { provider: provider.id, username: user.username, role: user.role, kind: user.kind, externalReasons: user.externalReasons, mfa: check.satisfied, ip: req.ip });
+    res.redirect(sanitizeReturnTo(req.body && req.body.RelayState));
+  } catch (e) {
+    console.error(`[Haegom][auth] SAML 응답 검증 실패 (${provider.id}):`, e.message);
+    audit("saml.login.failed", { provider: provider.id, ip: req.ip, reason: e.message }, req);
+    redirectWithError(res, "sso_failed");
+  }
+});
+
+router.get("/saml/:id/metadata", (req, res) => {
+  const config = store.readAuthConfig();
+  const provider = config.providers.find((p) => p.id === req.params.id && p.type === "saml");
+  if (!provider) return res.status(404).send("Not found");
+  try {
+    // 로그인에 쓰는 것과 같은 설정으로 생성해야 SAML 인스턴스 캐시(InResponseTo 검증)가 유지된다
+    res.type("application/xml").send(saml.generateSpMetadata(provider, config.publicBaseUrl, mfa.samlAuthnContext(provider, config.mfa)));
+  } catch (e) {
+    res.status(500).send("Failed to generate metadata");
+  }
+});
+
+// ------------------------------------------
+// 로그아웃
+// ------------------------------------------
+router.post("/logout", async (req, res) => {
+  const user = req.session && req.session.user;
+  const idToken = req.session && req.session.idToken;
+  let redirectTo = "/login";
+
+  if (user && user.authType === "oidc") {
+    const config = store.readAuthConfig();
+    const provider = config.providers.find((p) => p.id === user.providerId);
+    if (provider) {
+      const endpoints = store.providerEndpoints(provider, config.publicBaseUrl);
+      redirectTo = (await oidc.buildOidcLogoutUrl(provider, idToken, endpoints.postLogoutRedirectUri)) || redirectTo;
+    }
+  }
+  if (user) audit("logout", { username: user.username, provider: user.providerId });
+
+  req.session.destroy(() => {
+    res.clearCookie(SESSION_COOKIE_NAME, { httpOnly: true, sameSite: "lax" });
+    res.json({ redirectTo });
+  });
+});
+
+module.exports = router;

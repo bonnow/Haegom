@@ -1,0 +1,735 @@
+/* =========================================
+   어시스턴트 답변 (포털 채팅 · 관리자 플레이그라운드 공용)
+   도구 사용 칩, Markdown 답변, 실행 확인 카드
+========================================= */
+.agent-message {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* ---------- 버튼 ---------- */
+.agent-btn {
+  margin: 0;
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.agent-btn.small {
+  padding: 6px 12px;
+  font-size: 13px;
+}
+
+.agent-btn.primary {
+  background: #111827;
+  color: #ffffff;
+}
+
+.agent-btn.primary:hover:not(:disabled) {
+  background: #1f2937;
+}
+
+.agent-btn.ghost {
+  background: transparent;
+  color: #374151;
+  border-color: #d1d5db;
+}
+
+.agent-btn.ghost:hover:not(:disabled) {
+  background: rgba(17, 24, 39, 0.05);
+}
+
+.agent-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.agent-btn:focus-visible,
+.agent-step-chip:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+/* ---------- 사용한 도구 ---------- */
+.agent-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.agent-step {
+  display: flex;
+  flex-direction: column;
+  max-width: 100%;
+}
+
+.agent-step-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  margin: 0;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid #e5e7eb;
+  background: #ffffff;
+  color: #374151;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.agent-step-chip.static {
+  cursor: default;
+}
+
+.agent-step-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-step-mark {
+  font-weight: 700;
+}
+
+.agent-step.ok .agent-step-mark {
+  color: #16a34a;
+}
+
+.agent-step.error .agent-step-chip {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.agent-step.declined .agent-step-chip {
+  color: #6b7280;
+  text-decoration: line-through;
+}
+
+.agent-step-detail {
+  margin-top: 6px;
+  padding: 10px 12px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  background: #ffffff;
+  font-size: 12.5px;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.agent-step-detail pre {
+  margin: 4px 0 8px;
+  padding: 8px 10px;
+  background: #f8fafc;
+  border-radius: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.agent-step-label {
+  font-weight: 700;
+  color: #64748b;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.agent-step-error {
+  margin: 0 0 4px;
+  color: #991b1b;
+}
+
+/* ---------- 답변 (Markdown) ---------- */
+.md p {
+  margin: 0 0 10px;
+}
+
+.md p:last-child,
+.md ul:last-child,
+.md ol:last-child {
+  margin-bottom: 0;
+}
+
+.md ul,
+.md ol {
+  margin: 0 0 10px;
+  padding-left: 22px;
+}
+
+.md li + li {
+  margin-top: 4px;
+}
+
+/* 하위 목록: 제목 줄 바로 아래에 붙여서 한 덩어리로 읽히게 */
+.md li > ul,
+.md li > ol {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.md li > ul li,
+.md li > ol li {
+  color: #475569;
+}
+
+.md code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  background: rgba(17, 24, 39, 0.06);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.md a {
+  color: #1d4ed8;
+  overflow-wrap: anywhere;
+}
+
+.md .md-heading {
+  font-weight: 700;
+  margin-top: 4px;
+}
+
+/* ---------- 실행 확인 카드 ---------- */
+.agent-confirm {
+  border: 1px solid #e5e7eb;
+  border-radius: 16px;
+  background: #ffffff;
+  padding: 16px 18px;
+  box-shadow: 0 2px 12px rgba(17, 24, 39, 0.06);
+  max-width: 560px;
+}
+
+.agent-confirm-head {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.agent-confirm-icon {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: #f3f4f6;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+}
+
+.agent-confirm-kicker {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: #b45309;
+  margin-bottom: 2px;
+}
+
+.agent-confirm-title {
+  display: block;
+  font-size: 15px;
+  color: #111827;
+  line-height: 1.4;
+}
+
+.agent-confirm-args {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  background: #f9fafb;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13.5px;
+}
+
+.agent-confirm-args div {
+  display: grid;
+  grid-template-columns: minmax(90px, 30%) minmax(0, 1fr);
+  gap: 10px;
+}
+
+.agent-confirm-args dt {
+  color: #6b7280;
+}
+
+.agent-confirm-args dd {
+  margin: 0;
+  color: #111827;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.agent-confirm-args div.editable {
+  align-items: center;
+}
+
+.agent-confirm-args div.editable dt {
+  padding-top: 0;
+}
+
+.agent-confirm-args dd input[type='text'],
+.agent-confirm-args dd input[type='number'],
+.agent-confirm-args dd select,
+.agent-confirm-args dd textarea {
+  width: 100%;
+  padding: 8px 10px;
+  font-size: 13.5px;
+  border-radius: 8px;
+  border: 1px solid #d1d5db;
+  background: #ffffff;
+  color: #111827;
+  box-sizing: border-box;
+  font-family: inherit;
+}
+
+.agent-confirm-args dd textarea {
+  min-height: 0;
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.agent-confirm-args dd input:focus,
+.agent-confirm-args dd select:focus,
+.agent-confirm-args dd textarea:focus {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+}
+
+.agent-confirm-note {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: #f3f4f6;
+  color: #6b7280;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.agent-confirm-hint {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  color: #6b7280;
+  line-height: 1.5;
+}
+
+.agent-confirm-error {
+  margin: 12px 0 0;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  font-size: 13px;
+}
+
+.agent-confirm-changed {
+  margin-right: auto;
+  align-self: center;
+  font-size: 12px;
+  color: #1d4ed8;
+  font-weight: 600;
+}
+
+.agent-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+
+.agent-note {
+  margin: 0;
+  font-size: 13px;
+  color: #6b7280;
+}
+
+.agent-error {
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  font-size: 14px;
+  line-height: 1.45;
+  max-width: 80%;
+}
+
+.agent-debug {
+  margin: 0;
+  font-size: 12px;
+  color: #64748b;
+}
+
+
+/* ---------- 레코드 카드 (커넥터가 선언한 것만) ---------- */
+.agent-cards {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.agent-card {
+  position: relative;
+  display: block;
+  padding: 12px 14px;
+  border: 1px solid #e5e7eb;
+  border-left: 3px solid #cbd5e1;
+  border-radius: 10px;
+  background: #fff;
+  text-decoration: none;
+  color: inherit;
+}
+
+.agent-card.linked:hover {
+  border-color: #cbd5e1;
+  border-left-color: #2563eb;
+  background: #f8fafc;
+}
+
+.agent-card.ok {
+  border-left-color: #16a34a;
+}
+
+.agent-card.warn {
+  border-left-color: #f59e0b;
+}
+
+.agent-card.alert {
+  border-left-color: #dc2626;
+}
+
+.agent-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+
+.agent-card-icon {
+  font-size: 16px;
+  line-height: 1.3;
+  flex-shrink: 0;
+}
+
+.agent-card-heading {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.agent-card-title {
+  display: block;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.agent-card-subtitle {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.agent-card-badge {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.agent-card.ok .agent-card-badge {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.agent-card.warn .agent-card-badge {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.agent-card.alert .agent-card-badge {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.agent-card-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 6px 18px;
+  margin: 10px 0 0;
+  padding-left: 25px;
+}
+
+.agent-card-fields > div {
+  min-width: 0;
+}
+
+.agent-card-fields dt {
+  font-size: 11px;
+  color: #94a3b8;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.agent-card-fields dd {
+  margin: 1px 0 0;
+  font-size: 13px;
+  color: #334155;
+  overflow-wrap: anywhere;
+}
+
+.agent-card-open {
+  position: absolute;
+  top: 11px;
+  right: 12px;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.agent-card.linked:hover .agent-card-open {
+  color: #2563eb;
+}
+
+.agent-card.linked .agent-card-badge {
+  margin-right: 16px;
+}
+
+/* ---------- 다음 한 걸음 (white glove) ---------- */
+.agent-followups {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #f1f5f9;
+}
+
+.agent-followups-label {
+  display: block;
+  margin-bottom: 7px;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.agent-followups ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.agent-followup {
+  padding: 7px 13px;
+  border: 1px solid #dbeafe;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+  text-align: left;
+}
+
+.agent-followup:hover:not(:disabled) {
+  background: #dbeafe;
+  border-color: #bfdbfe;
+}
+
+.agent-followup:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@media (max-width: 640px) {
+  .agent-card-fields {
+    grid-template-columns: minmax(0, 1fr);
+    padding-left: 0;
+  }
+}
+
+
+/* ---------- 출처 (어디 가서 찾았고 어디서 가져왔는지) ---------- */
+.md-cite {
+  display: inline-block;
+  min-width: 1.5em;
+  margin: 0 1px;
+  padding: 0 0.35em;
+  border-radius: 999px;
+  background: var(--ds-accent-soft, #e6ebff);
+  color: var(--ds-accent-ink, #1f3bd6);
+  font-size: 0.72em;
+  font-weight: 700;
+  line-height: 1.5;
+  text-align: center;
+  text-decoration: none;
+  vertical-align: 0.25em;
+}
+
+.md-cite:hover,
+.md-cite:focus-visible {
+  background: var(--ds-accent, #2b4eff);
+  color: #fff;
+}
+
+.agent-sources {
+  margin: 14px 0 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ds-line, #dde2ea);
+}
+
+.agent-sources-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ds-ink-2, #4a5263);
+}
+
+.agent-sources-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--ds-ink-2, #4a5263);
+}
+
+.agent-sources-key {
+  margin-right: 2px;
+  color: var(--ds-ink-3, #6b7385);
+}
+
+.agent-sources-query,
+.agent-sources-tool {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--ds-ground, #f3f5f8);
+  color: var(--ds-ink, #171a21);
+}
+
+.agent-sources-what {
+  color: var(--ds-ink-3, #6b7385);
+}
+
+.agent-sources-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.agent-sources-list a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: 10px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.agent-sources-list a:hover,
+.agent-sources-list a:focus-visible {
+  background: var(--ds-ground, #f3f5f8);
+}
+
+.agent-sources-n {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--ds-accent-soft, #e6ebff);
+  color: var(--ds-accent-ink, #1f3bd6);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 22px;
+  text-align: center;
+}
+
+.agent-sources-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.agent-sources-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  color: var(--ds-ink, #171a21);
+}
+
+.agent-sources-site {
+  font-size: 12px;
+  color: var(--ds-ink-3, #6b7385);
+}
+
+.agent-sources-how {
+  flex: none;
+  font-size: 12px;
+  color: var(--ds-ink-3, #6b7385);
+}
+
+.agent-sources-how.read {
+  color: var(--ds-accent-ink, #1f3bd6);
+  font-weight: 600;
+}
+
+.agent-sources-more {
+  margin: 4px 0 0 30px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--ds-accent-ink, #1f3bd6);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.agent-sources-empty,
+.agent-sources-foot {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--ds-ink-3, #6b7385);
+}
+
+@media (max-width: 760px) {
+  .agent-sources-how:not(.read) {
+    display: none;
+  }
+  .agent-sources-list a {
+    padding: 9px 4px;
+  }
+}

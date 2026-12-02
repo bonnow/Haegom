@@ -1,0 +1,44 @@
+# =====================================================================
+# Haegom 앱 서버 systemd 유닛 — 서버가 뚫려도 피해 범위를 줄이는 샌드박스 옵션
+#   KEK 는 systemd credential 로 전달 (디스크의 파일은 root 만 읽기, 서비스에는 메모리로만 노출)
+#     systemd-creds encrypt --name=haegom-kek kek.key /etc/haegom/credentials/haegom-kek.cred  (TPM2 에 묶을 수 있음)
+# =====================================================================
+[Unit]
+Description=Haegom AI agent backend
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=haegom
+Group=haegom
+WorkingDirectory=/opt/haegom/backend
+EnvironmentFile=/etc/haegom/haegom.env
+LoadCredentialEncrypted=haegom-kek:/etc/haegom/credentials/haegom-kek.cred
+Environment=HAEGOM_KEK_FILE=%d/haegom-kek
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node server.js
+Restart=on-failure
+
+# 샌드박스
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=no
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+UMask=0077
+ReadWritePaths=/opt/haegom/backend/data
+# 나가는 연결은 방화벽(nftables)에서 DB · 모델 서버 · 연동 시스템으로만 허용하세요
+
+[Install]
+WantedBy=multi-user.target

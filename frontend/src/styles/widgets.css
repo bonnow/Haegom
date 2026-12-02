@@ -1,0 +1,1064 @@
+/* =========================================
+   위젯 그리드 (포털 홈 · 위젯 편집 · 관리자 기본 레이아웃)
+========================================= */
+.wg-root {
+  position: relative;
+  width: 100%;
+}
+
+.wg-container {
+  position: relative;
+  width: 100%;
+  transition: height 0.2s ease;
+}
+
+.wg-item {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 20px;
+  transition: transform 0.2s ease, width 0.2s ease, height 0.2s ease;
+}
+
+.wg-item.editable {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.wg-item.active {
+  z-index: 20;
+  cursor: grabbing;
+  transition: width 0.12s ease, height 0.12s ease;
+}
+
+.wg-item.editable:focus {
+  outline: none;
+}
+
+.wg-item.editable:focus-visible {
+  outline: 2px solid #16a34a;
+  outline-offset: 3px;
+}
+
+/* ---------- 카드 ---------- */
+.wg-card {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #ffffff;
+  border-radius: 20px;
+  padding: 18px 20px;
+  box-shadow: 0 1px 2px rgba(17, 24, 39, 0.04), 0 4px 16px rgba(17, 24, 39, 0.04);
+  color: #111827;
+}
+
+.wg-item.editable .wg-card {
+  box-shadow: 0 0 0 1px #e5e7eb, 0 4px 16px rgba(17, 24, 39, 0.05);
+}
+
+.wg-item.editable:hover .wg-card {
+  box-shadow: 0 0 0 1px #d1d5db, 0 8px 24px rgba(17, 24, 39, 0.08);
+}
+
+.wg-item.active .wg-card {
+  box-shadow: 0 0 0 1px #16a34a, 0 18px 40px rgba(17, 24, 39, 0.18);
+}
+
+.wg-card-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  min-height: 24px;
+}
+
+.wg-item.editable .wg-card-header {
+  padding-right: 36px;
+}
+
+.wg-container.extra-actions .wg-item.editable .wg-card-header {
+  padding-right: 110px;
+}
+
+.wg-card-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #111827;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wg-lock-badge {
+  font-size: 12px;
+  line-height: 1;
+}
+
+.wg-card-body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ---------- 편집 컨트롤 ---------- */
+.wg-item-actions {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wg-icon-btn {
+  margin: 0;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: #1f2937;
+  color: #ffffff;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.wg-icon-btn:hover {
+  background: #111827;
+}
+
+.wg-lock-toggle {
+  margin: 0;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid #e5e7eb;
+  background: #ffffff;
+  color: #374151;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.wg-lock-toggle:hover {
+  background: #f9fafb;
+}
+
+.wg-lock-toggle.on {
+  background: #fef3c7;
+  border-color: #fcd34d;
+  color: #92400e;
+}
+
+.wg-icon-btn:focus-visible,
+.wg-lock-toggle:focus-visible {
+  outline: 2px solid #16a34a;
+  outline-offset: 2px;
+}
+
+.wg-resize-handle {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 26px;
+  height: 26px;
+  cursor: nwse-resize;
+  touch-action: none;
+}
+
+.wg-resize-handle::after {
+  content: "";
+  position: absolute;
+  right: 7px;
+  bottom: 7px;
+  width: 10px;
+  height: 10px;
+  border-right: 2.5px solid #9ca3af;
+  border-bottom: 2.5px solid #9ca3af;
+  border-bottom-right-radius: 4px;
+}
+
+.wg-item.editable:hover .wg-resize-handle::after,
+.wg-item.active .wg-resize-handle::after {
+  border-color: #16a34a;
+}
+
+.wg-placeholder {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 20px;
+  background: rgba(22, 163, 74, 0.08);
+  border: 2px dashed #22c55e;
+  transition: transform 0.15s ease, width 0.15s ease, height 0.15s ease;
+  pointer-events: none;
+}
+
+.wg-guides {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.wg-guide-cell {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 10px;
+  background: rgba(17, 24, 39, 0.035);
+}
+
+/* ---------- 좁은 화면 ---------- */
+.wg-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.wg-stack-item {
+  min-height: 136px;
+}
+
+.wg-stack-note {
+  margin: 0;
+  font-size: 13px;
+  color: #6b7280;
+}
+
+/* ---------- 상태 ---------- */
+.wg-loading {
+  height: 288px;
+  border-radius: 20px;
+  background: linear-gradient(90deg, #e9e8e5 0%, #f5f4f2 50%, #e9e8e5 100%);
+  background-size: 200% 100%;
+  animation: auth-shimmer 1.2s ease-in-out infinite;
+}
+
+.wg-error {
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  font-size: 14px;
+}
+
+.wg-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ---------- 위젯 본문 공통 ---------- */
+.portal-home-tasks-content {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: #4b5563;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.portal-home-check-icon {
+  font-size: 22px;
+}
+
+.portal-home-link {
+  color: #0284c7;
+  text-decoration: underline;
+  font-size: 14px;
+}
+
+/* ---------- 포털 페이지 배치 ---------- */
+.home-widget-grid {
+  width: 100%;
+  max-width: 1100px;
+}
+
+/* 홈 입력창을 스크롤 영역 아래에 고정 배치 — 떠 있는 입력창이 위젯 버튼을 가리지 않도록 */
+.haegom-chat-container .minimal-chat-scroll {
+  padding-bottom: 24px;
+}
+
+.haegom-chat-container .minimal-input-area {
+  position: static;
+  transform: none;
+  flex-shrink: 0;
+  margin: 0 auto;
+  padding: 12px 20px 28px;
+  box-sizing: content-box;
+}
+
+.canvas-container {
+  max-width: 1160px;
+}
+
+.widget-page-status {
+  margin-top: 20px;
+  min-height: 20px;
+  font-size: 13px;
+  color: #6b7280;
+}
+
+.widget-page-error {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  font-size: 14px;
+}
+
+.widget-page-grid {
+  margin-top: 20px;
+}
+
+.canvas-edit-controls button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.add-panel-item {
+  font-weight: 400;
+  margin: 0;
+}
+
+.add-panel-item.required {
+  cursor: default;
+  opacity: 0.75;
+}
+
+/* ---------- 관리자 기본 레이아웃 ---------- */
+.adm-page.wide {
+  max-width: 1160px;
+}
+
+.adm-widget-canvas {
+  background: #f1f0ee;
+  border-radius: 12px;
+  padding: 20px;
+}
+
+.adm-widget-canvas .adm-empty {
+  background: rgba(255, 255, 255, 0.6);
+}
+
+/* ---------- 커스텀(업로드) 위젯 ---------- */
+.wg-custom-frame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 10px;
+  overflow: hidden;
+  background: linear-gradient(90deg, #f3f4f6 0%, #fafafa 50%, #f3f4f6 100%);
+  background-size: 200% 100%;
+  animation: auth-shimmer 1.2s ease-in-out infinite;
+}
+
+.wg-custom-frame.loaded {
+  background: transparent;
+  animation: none;
+}
+
+.wg-custom-frame iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+}
+
+/* 편집 중에는 iframe 이 드래그 이벤트를 가로채지 않도록 */
+.wg-item.editable .wg-custom-frame iframe {
+  pointer-events: none;
+}
+
+/* =========================================
+   기본 제공 위젯 본문
+   카드 본문은 넘치면 잘리므로(.wg-card-body) 안쪽에서 스크롤한다
+========================================= */
+.w-body {
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  margin-right: -6px;
+  padding-right: 6px;
+  font-size: 13px;
+  color: #374151;
+}
+
+.w-body::-webkit-scrollbar {
+  width: 6px;
+}
+
+.w-body::-webkit-scrollbar-thumb {
+  background: #e5e7eb;
+  border-radius: 3px;
+}
+
+.w-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+}
+
+/* ---------- 목록 ---------- */
+.w-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.w-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid #f1f1ef;
+}
+
+.w-row:last-child {
+  border-bottom: none;
+}
+
+.w-row-main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.w-row-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.w-row-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #111827;
+  text-decoration: none;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+a.w-row-title:hover {
+  color: #0284c7;
+  text-decoration: underline;
+}
+
+.w-row-title.as-button {
+  border: none;
+  background: none;
+  padding: 0;
+  margin: 0;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  color: #111827;
+}
+
+.w-row-title.as-button:hover {
+  color: #0284c7;
+}
+
+.w-row-meta {
+  margin: 0;
+  font-size: 11.5px;
+  color: #6b7280;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.w-row-body {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #4b5563;
+  white-space: pre-wrap;
+}
+
+.w-row-icon,
+.w-rank {
+  flex-shrink: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.w-rank {
+  width: 18px;
+  text-align: center;
+  font-weight: 700;
+  color: #9ca3af;
+  font-size: 12px;
+}
+
+.w-avatar {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #eef2ff;
+  color: #4338ca;
+  font-size: 11px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.w-pin {
+  font-size: 11px;
+}
+
+/* ---------- 칩 · 카운트 ---------- */
+.w-chip {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #f3f4f6;
+  color: #4b5563;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.w-count-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.w-count {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #f3f4f6;
+  color: #374151;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.w-count.urgent {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+/* ---------- 타일 (추천 앱) ---------- */
+.w-tile-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.w-tile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 12px;
+  text-decoration: none;
+  color: inherit;
+  transition: background 0.15s ease;
+}
+
+.w-tile:hover {
+  background: #f6f6f4;
+}
+
+.w-tile-icon {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  background: #f3f4f6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+}
+
+.w-tile-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.w-tile-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: #111827;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.w-tile-desc {
+  font-size: 11.5px;
+  color: #6b7280;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------- 퀵 링크 ---------- */
+.w-chip-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.w-link-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid #e5e7eb;
+  background: #ffffff;
+  color: #374151;
+  font-size: 12.5px;
+  text-decoration: none;
+}
+
+.w-link-chip:hover {
+  border-color: #d1d5db;
+  background: #f9fafb;
+}
+
+/* ---------- 상세 · 강조 블록 ---------- */
+.w-callout {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.w-callout-title {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #92400e;
+}
+
+.w-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.w-detail-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.w-facts {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+}
+
+.w-facts div {
+  min-width: 0;
+}
+
+.w-facts dt {
+  font-size: 11px;
+  color: #9ca3af;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.w-facts dd {
+  margin: 0;
+  font-size: 12.5px;
+  color: #111827;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------- 버튼 ---------- */
+.w-btn-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.w-btn {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid #e5e7eb;
+  background: #ffffff;
+  color: #374151;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.w-btn:hover:not(:disabled) {
+  background: #f9fafb;
+}
+
+.w-btn.primary {
+  background: #111827;
+  border-color: #111827;
+  color: #ffffff;
+}
+
+.w-btn.primary:hover:not(:disabled) {
+  background: #1f2937;
+}
+
+.w-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.w-link-btn {
+  align-self: flex-start;
+  padding: 0;
+  border: none;
+  background: none;
+  color: #0284c7;
+  font-size: 12.5px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.w-link-btn.subtle {
+  color: #6b7280;
+  text-decoration: none;
+  font-size: 11.5px;
+}
+
+.w-link-btn.subtle:hover {
+  color: #0284c7;
+  text-decoration: underline;
+}
+
+.w-icon-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: none;
+  background: none;
+  color: #6b7280;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.w-icon-btn:hover {
+  background: #f3f4f6;
+}
+
+/* ---------- 폼 ---------- */
+.w-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+}
+
+.w-input {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid #e5e7eb;
+  background: #ffffff;
+  font: inherit;
+  font-size: 12.5px;
+  color: #111827;
+}
+
+.w-input:focus {
+  outline: none;
+  border-color: #9ca3af;
+}
+
+.w-textarea {
+  resize: none;
+  flex: 1;
+  min-height: 48px;
+}
+
+.w-form-foot {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.w-select {
+  flex: 1;
+  min-width: 0;
+}
+
+.w-inline-error {
+  margin: 0;
+  font-size: 11.5px;
+  color: #991b1b;
+}
+
+/* ---------- 달력 ---------- */
+.w-cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.w-cal-month {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #111827;
+}
+
+.w-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 1px;
+}
+
+.w-cal-weekday {
+  text-align: center;
+  font-size: 10px;
+  color: #9ca3af;
+  padding-bottom: 2px;
+}
+
+.w-cal-day {
+  position: relative;
+  aspect-ratio: 1;
+  min-height: 22px;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  color: #374151;
+  font-size: 11.5px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.w-cal-day:hover {
+  background: #f3f4f6;
+}
+
+.w-cal-day.outside {
+  color: #d1d5db;
+}
+
+.w-cal-day.today {
+  font-weight: 700;
+  color: #0284c7;
+}
+
+.w-cal-day.selected {
+  background: #111827;
+  color: #ffffff;
+}
+
+.w-cal-dot {
+  position: absolute;
+  bottom: 3px;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.6;
+}
+
+.w-cal-agenda {
+  border-top: 1px solid #f1f1ef;
+  padding-top: 8px;
+}
+
+.w-cal-agenda-title {
+  margin: 0 0 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #6b7280;
+}
+
+.w-cal-time {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: #6b7280;
+  width: 44px;
+}
+
+/* ---------- 상태 ---------- */
+.w-state {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 6px;
+  color: #4b5563;
+  padding: 0 12px;
+}
+
+.w-state-icon {
+  font-size: 20px;
+}
+
+.w-state-title {
+  margin: 0;
+  font-size: 13px;
+  color: #374151;
+}
+
+.w-state-hint {
+  margin: 0;
+  font-size: 11.5px;
+  color: #9ca3af;
+}
+
+.w-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.w-skeleton-row {
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #eeeeec 0%, #f7f7f5 50%, #eeeeec 100%);
+  background-size: 200% 100%;
+  animation: auth-shimmer 1.2s ease-in-out infinite;
+}
+
+.w-skeleton-row:nth-child(2) {
+  width: 80%;
+}
+
+.w-skeleton-row:nth-child(3) {
+  width: 60%;
+}
+
+/* ---------- 퀵 링크 편집 ---------- */
+.w-link-chip.editing {
+  padding-right: 4px;
+}
+
+.w-link-chip-body {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.w-link-chip.add {
+  border-style: dashed;
+  color: #6b7280;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.w-chip-x {
+  border: none;
+  background: none;
+  color: #9ca3af;
+  font-size: 15px;
+  line-height: 1;
+  padding: 0 4px;
+  cursor: pointer;
+}
+
+.w-chip-x:hover {
+  color: #b91c1c;
+}
+
+.w-chip-lock {
+  font-size: 10px;
+  padding-left: 2px;
+  opacity: 0.6;
+}
+
+.w-inline-form {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.w-inline-form .w-input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ---------- 홈(대화) 화면 ---------- */
+/* 브랜드 헤더를 띄우지 않으므로 위 여백을 줄인다 */
+.haegom-chat-container .minimal-chat-scroll {
+  padding-top: 40px;
+}
+
+/* New chat 은 스크롤되는 대화 안이 아니라 입력창 바로 위에 — 대화가 길어져도 항상 보인다 */
+.minimal-chat-actions {
+  width: 100%;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.minimal-new-chat {
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid #e0dfdb;
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(6px);
+  color: #374151;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.minimal-new-chat:hover:not(:disabled) {
+  background: #ffffff;
+  border-color: #d1d5db;
+}
+
+.minimal-new-chat:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
