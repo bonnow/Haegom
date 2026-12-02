@@ -64,7 +64,7 @@ npm run web:check     # 인터넷 검색
 
 ## 라이선스
 
-[GNU AGPL v3](LICENSE) 예요. Copyright (C) 2026 The Haegom authors.
+[GNU AGPL v3](LICENSE) 예요. Copyright (C) 2026 guud (구드).
 
 - 내려받아 쓰는 것, 회사 업무에 쓰는 것, 고쳐서 자기 사무실 안에서 쓰는 것은 자유예요.
 - 고친 것을 남에게 나눠 주거나, 남이 네트워크로 접속해 쓰는 서비스로 운영하면 고친 소스도 같은 라이선스로 공개해야 해요.
