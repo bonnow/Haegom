@@ -12,6 +12,8 @@
 //   POST /ai/local    이 컴퓨터에서 돌리기 (모델 내려받기 → 등록 → 기본 지정)
 //   GET  /ai/jobs/:id 내려받기 진행
 //   POST /ai/external 가져온 AI 연결 (키 확인 → 모델 고르기 → 등록 → 기본 지정)
+//   GET  /lan         사무실 다른 기기에서도 쓰기: 켜져 있는지, 알려 줄 주소와 QR
+//   PUT  /lan         켜기 / 끄기
 // ==========================================
 const os = require("os");
 const fs = require("fs");
@@ -30,6 +32,8 @@ const { listConnectors } = require("../integrations/connectors");
 const profile = require("./profile");
 const googleSignIn = require("./google");
 const engineControl = require("./engine");
+const lanAccess = require("../system/lanAccess");
+const qr = require("../auth/qr");
 
 const MODE_DOC = "app.experience";
 const BUILTIN_OLLAMA_ID = "builtin-ollama";
@@ -423,6 +427,26 @@ function createRouter() {
       await documents.set(MODE_DOC, { mode, updatedAt: new Date().toISOString() }, { updatedBy: req.user && req.user.username });
       record(req, "easy.mode.changed", { mode });
       res.json({ mode });
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+
+  // 사무실 다른 기기에서도 쓰기 (system/lanAccess.js)
+  const lanView = () => {
+    const status = lanAccess.status();
+    const main = status.addresses[0];
+    return { ...status, qr: main ? qr.toDataUrl(main.url, { moduleSize: 6, margin: 3 }) : null };
+  };
+  router.get("/lan", (req, res) => {
+    res.json(lanView());
+  });
+  router.put("/lan", async (req, res) => {
+    const enabled = Boolean(req.body && req.body.enabled === true);
+    try {
+      await lanAccess.setEnabled(enabled, { updatedBy: req.user && req.user.username });
+      record(req, "easy.lan.changed", { enabled });
+      res.json(lanView());
     } catch (err) {
       fail(res, err);
     }

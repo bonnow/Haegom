@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useEasyOverview } from './useEasyOverview';
+import LanAccessCard from './LanAccessCard';
 
 // ==========================================
 // 쉬운 설정 > 직원 — 누가 들어올 수 있는지
@@ -75,6 +76,8 @@ export default function EasyPeoplePage() {
           </Link>
         </div>
       </section>
+
+      <LanAccessCard />
     </div>
   );
 }

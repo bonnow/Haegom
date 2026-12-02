@@ -29,6 +29,7 @@ const { corsFor, rateLimit } = require("./security/httpGuards");
 const { setupSystem } = require("./system/index.js");
 const { setupStaticSite } = require("./system/staticSite.js");
 const { setupEasy } = require("./easy/index.js");
+const lanAccess = require("./system/lanAccess");
 
 const app = express();
 app.disable("x-powered-by");
@@ -727,6 +728,8 @@ async function start() {
     console.log("------------------------------------------");
     console.log(`🚀 Haegom Backend Ready on ${tlsOptions ? "https" : "http"}://${host}:${port}`);
     console.log("------------------------------------------");
+    // 사무실 안 접속 — 주인이 켜 두었으면 이 PC 의 랜 주소에도 문을 연다 (설치 파일로 깐 해곰만)
+    lanAccess.start(app, port).catch((err) => console.warn("[Haegom][lan] 사무실 안 접속을 켜지 못했어요:", err.message));
   });
   // 에이전트가 사내 모델로 도구를 여러 번 부르면 5분(Node 기본값)을 넘길 수 있다
   server.requestTimeout = 15 * 60 * 1000;
@@ -746,6 +749,7 @@ async function shutdown(signal) {
     stopSkills();
     security.stop();
     Object.values(cronTasks).forEach((task) => task && task.stop());
+    await lanAccess.stop().catch(() => {});
     if (server) await new Promise((resolve) => server.close(resolve));
     await Promise.allSettled([usage.flush(), activity.flush()]);
     documents.stop();

@@ -30,6 +30,7 @@
     "preflight:check": "node security/preflightCheck.js",
     "easy:check": "node easy/easyCheck.js && node easy/easyApiCheck.js",
     "google:check": "node easy/googleCheck.js",
+    "lan:check": "node system/lanCheck.js",
     "bench:models": "node easy/modelBench.js"
   },
   "keywords": [],
