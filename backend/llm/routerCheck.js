@@ -87,6 +87,15 @@ async function check(name, fn) {
     assert.strictEqual(router.assess("이어서 해 줘", messages).level, 1);
   });
 
+  await check("지금 바깥 세상의 일은 인터넷이 필요하다고 본다 — 회사 일정은 아니다", () => {
+    for (const q of ["퍼스 날씨 어떠니?", "아니 오늘 날씨가 어떠냐고", "오늘 환율 얼마야", "어제 경기 결과 알려 줘", "최신 소식 찾아봐"]) {
+      assert.strictEqual(router.assess(q).needsWeb, true, q);
+    }
+    for (const q of ["오늘 내 일정 알려 줘", "안녕", "이 메일 정리해 줘", "오늘 회의 몇 시야?"]) {
+      assert.strictEqual(router.assess(q).needsWeb, false, q);
+    }
+  });
+
   console.log("이 PC 의 AI 가 해낼 수 있는 정도 (재 본 값)");
   await check("gpt-oss:20b 는 보통까지, gemma4:12b 는 간단한 것만, 3B 는 다른 AI 가 없을 때만", () => {
     assert.strictEqual(router.localAbility("gpt-oss:20b"), 2);
@@ -123,6 +132,15 @@ async function check(name, fn) {
     const p = router.plan({ question: "안녕" });
     assert.deepStrictEqual(p.order, ["claude-haiku-4-5", "llama3-1"]);
     assert.strictEqual(p.why, "local_weak");
+  });
+  await check("인터넷이 필요한 질문은 검색을 확실히 부르는 바깥 AI 먼저", () => {
+    setRegistry({ locals: ["gpt-oss:20b"], externals: [CLAUDE] });
+    const p = router.plan({ question: "퍼스 날씨 어떠니?" });
+    assert.deepStrictEqual(p.order, ["claude-haiku-4-5", "gpt-oss-20b"]);
+    assert.strictEqual(p.why, "needs_web");
+    assert.strictEqual(p.needsWeb, true);
+    setRegistry({ locals: ["gpt-oss:20b"] });
+    assert.deepStrictEqual(router.plan({ question: "퍼스 날씨 어떠니?" }).order, ["gpt-oss-20b"], "바깥 AI 가 없으면 이 PC 가 한다");
   });
   await check("이 PC 에 모델이 여럿이면 가장 잘하는 것 하나만 쓴다", () => {
     setRegistry({ locals: ["llama3.1", "gpt-oss:20b"], externals: [CLAUDE], chatRoute: "llama3-1" });

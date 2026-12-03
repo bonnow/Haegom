@@ -58,6 +58,18 @@ class AgentError extends Error {
 // ------------------------------------------
 // 프롬프트
 // ------------------------------------------
+// 인터넷이 필요한 질문인데 지금 찾아볼 길이 없을 때 — 외워 둔 것으로 지어내지 않고 정직하게 말하게 한다
+const NO_WEB_NOTE =
+  "This question is about something happening now in the outside world (for example today's weather, news, prices or exchange rates). " +
+  "You cannot look things up on the internet in this conversation: internet search is not connected or is turned off. " +
+  "Do not answer from memory, do not give typical or average values, and do not guess the season or conditions. " +
+  "Say in one or two sentences that you can't see live information right now because internet search isn't turned on, " +
+  "and that an administrator can turn it on in Settings › Tools › Internet search. Then stop.";
+
+function hasWebSearch(toolset) {
+  return Boolean(toolset && toolset.tools && toolset.tools.some((t) => /(^|__)web_search$/.test(t.name)));
+}
+
 function buildSystemPrompt({ user, settings, toolset, exhausted, correction }) {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   const now = new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeStyle: "short", timeZone: tz }).format(new Date());
@@ -224,7 +236,9 @@ async function modelStep(conversation, toolset, context, exhausted, correction, 
   const stage = turn.emptyStage || null;
   const plain = stage === "notools" || stage === "fallback_model";
   const offered = plain ? { ...toolset, tools: [] } : toolset;
-  const nudge = plain ? EMPTY_NUDGE : correction;
+  let nudge = plain ? EMPTY_NUDGE : correction;
+  // 인터넷이 필요한 질문인데 찾아볼 길이 없다 — 지어내지 말고 그렇게 말하게
+  if (!nudge && turn.route && turn.route.needsWeb && !hasWebSearch(toolset)) nudge = NO_WEB_NOTE;
   const system = buildSystemPrompt({ user: context.user, settings: context.settings, toolset: offered, exhausted, correction: nudge });
 
   // 도구 호출을 못 하는 모델에게 tools 를 주면 Ollama 는 오류 없이 그냥 무시하고 답을 써 버린다.
@@ -894,7 +908,7 @@ function planRoute(conversation, turn) {
   const lastUser = [...(conversation.messages || [])].reverse().find((m) => m.role === "user");
   try {
     const plan = router.plan({ question: (lastUser && lastUser.content) || "", messages: conversation.messages || [] });
-    turn.route = { order: plan.order, why: plan.why, level: plan.level, reasons: plan.reasons, first: plan.first, mode: plan.mode };
+    turn.route = { order: plan.order, why: plan.why, level: plan.level, reasons: plan.reasons, first: plan.first, mode: plan.mode, needsWeb: Boolean(plan.needsWeb) };
     if (plan.first) console.log(`[Haegom][router] ${plan.first.name} 먼저 (${plan.label}${plan.reasons.length ? ` — ${plan.reasons.join(", ")}` : ""} · ${plan.why})`);
   } catch (err) {
     console.warn("[Haegom][router] 고르지 못해 기본 순서로 갑니다:", err.message);
@@ -915,7 +929,7 @@ async function runLoop(conversation, context, turn) {
     const response = await modelStep(conversation, toolset, context, exhausted, correction, turn);
     correction = null;
     addUsage(turn, response);
-    const calls = response.toolCalls || [];
+    let calls = response.toolCalls || [];
     const text = String(response.text || "").trim();
 
     // 글자 하나 없이, 도구 호출도 없이 돌아왔다 — 사다리를 한 칸 내려가서 다시 시킨다
@@ -932,8 +946,32 @@ async function runLoop(conversation, context, turn) {
     // 뭐라도 나왔으면 사다리는 끝 — 다음 라운드는 평소대로
     turn.emptyStage = null;
 
+    // 인터넷이 필요한 질문인데 찾아보지 않고 답했다 (실제: 퍼스 날씨를 평년 기온으로 답했다).
+    //   한 번은 찾아보라고 다시 시키고, 그래도 안 부르면 해곰이 그 질문 그대로 검색을 건다 (확인 카드는 평소대로)
+    const webTool = hasWebSearch(toolset) ? toolset.tools.find((t) => /(^|__)web_search$/.test(t.name)) : null;
+    const searched = turn.steps.some((s) => s.action === "web_search" || /(^|__)web_search$/.test(s.tool || ""));
+    const skippedSearch = !calls.length && !exhausted && !turn.emptyStages.length && turn.route && turn.route.needsWeb && webTool && !searched;
+    if (skippedSearch && turn.correctionKinds.includes("skipped_search") && !turn.searchedForModel) {
+      turn.searchedForModel = true;
+      console.warn("[Haegom][agent] 다시 시켜도 찾아보지 않았습니다 — 해곰이 질문 그대로 검색합니다");
+      calls = [{ id: `call_${crypto.randomBytes(6).toString("hex")}`, name: webTool.name, arguments: { query: lastUserText(conversation).slice(0, 200) } }];
+      response.text = "";
+    }
+
     // 답을 그대로 내보내면 안 되는 모양 — 한 종류당 한 번씩만 다시 시킨다
     if (!calls.length && !exhausted && !turn.emptyStages.length) {
+      if (skippedSearch && !turn.correctionKinds.includes("skipped_search")) {
+        turn.correctionKinds.push("skipped_search");
+        turn.corrections += 1;
+        console.warn("[Haegom][agent] 인터넷이 필요한 질문인데 찾아보지 않고 답했습니다 — 찾아보게 합니다");
+        correction = [
+          "This question is about something happening now (weather, news, prices and the like). You answered from memory, and that is out of date or wrong.",
+          `Call ${webTool.name} now with a short search query, then answer from what it returns and say where it came from.`,
+          "Do not give typical or average values instead.",
+        ].join(" ");
+        continue;
+      }
+
       const mentioned = toolset.tools.length ? mentionsToolInText(response.text, toolset) : null;
       if (mentioned && !turn.correctionKinds.includes("tool_name")) {
         turn.correctionKinds.push("tool_name");

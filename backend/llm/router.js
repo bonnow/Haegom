@@ -39,6 +39,19 @@ const SMART = /opus|sonnet|gpt-5(?![\w.-]*(mini|nano))|\bpro\b|-pro|grok-4(?![\w
 const HEAVY_WORDS =
   /(보고서|분석|비교|검토|기획|전략|계획서|제안서|초안|요약해|정리해|번역|작성해|써\s?줘|써\s?주세요|만들어\s?줘|장단점|원인|왜\s?그런|코드|수식|계산해|report|analy[sz]e|compare|review|draft|summari[sz]e|translate|write|plan|strategy|pros and cons|explain why)/i;
 
+// 지금 바깥 세상의 일 — AI 가 외워 둔 것으로는 답할 수 없고 인터넷에서 찾아봐야 한다.
+//   "오늘" 만으로는 고르지 않는다 ("오늘 내 일정" 은 회사 도구의 일이다). 바깥 주제 낱말이 있어야 한다.
+const FRESH_WORDS =
+  /(날씨|기온|비\s?와|비\s?오|눈\s?와|미세\s?먼지|태풍|뉴스|속보|환율|주가|주식|시세|코스피|코스닥|금리|유가|기름값|물가|경기\s?결과|스코어|몇\s?대\s?몇|개봉|공휴일|최저\s?임금|weather|forecast|temperature|news|exchange rate|stock price|share price|interest rate|score)/i;
+const SEARCH_WORDS = /(검색해|찾아\s?봐|찾아\s?줘|인터넷에서|웹에서|최신\s?(소식|정보|버전)|요즘\s?(나온|뜨는)|search the web|look it up|google it)/i;
+
+function needsFreshInfo(question) {
+  const q = String(question || "");
+  if (SEARCH_WORDS.test(q)) return { needsWeb: true, why: "찾아봐 달라고 함" };
+  if (FRESH_WORDS.test(q)) return { needsWeb: true, why: "지금 바깥 세상의 일" };
+  return { needsWeb: false, why: null };
+}
+
 function textOf(message) {
   return typeof message.content === "string" ? message.content : "";
 }
@@ -74,7 +87,9 @@ function assess(question, messages = []) {
     reasons.push("긴 대화");
   }
   level = Math.min(level, 3);
-  return { level, label: LEVEL_NAMES[level], reasons };
+  const fresh = needsFreshInfo(q);
+  if (fresh.needsWeb) reasons.push(`인터넷이 필요 (${fresh.why})`);
+  return { level, label: LEVEL_NAMES[level], reasons, needsWeb: fresh.needsWeb };
 }
 
 // ------------------------------------------
@@ -155,6 +170,11 @@ function plan({ question, messages = [], localOnly = false } = {}) {
   } else if (!externals.length) {
     ordered = [local];
     why = "no_external";
+  } else if (judged.needsWeb && local.ability < 3) {
+    // 인터넷에서 찾아봐야 하는 질문 — 작은 AI 는 검색을 부르지 않고 외워 둔 것으로 답해 버리는 일이 잦다 (실제: 퍼스 날씨에 계절을 틀린 평년 기온).
+    // 검색을 확실히 부르는 바깥 AI 먼저
+    ordered = [...externals, local];
+    why = "needs_web";
   } else if (local.ability >= 1 && judged.level <= local.ability - 1) {
     // 이 PC 가 해낼 수 있는 정도 — 먼저 시키고, 안 되면 바깥으로
     ordered = [local, ...externals];
@@ -175,4 +195,4 @@ function answeredBy(modelId) {
   return describe(chatCandidates(data).find((c) => c.model.id === modelId) || null);
 }
 
-module.exports = { plan, assess, answeredBy, localAbility, routingMode, LOCAL_ABILITY };
+module.exports = { plan, assess, answeredBy, localAbility, routingMode, needsFreshInfo, LOCAL_ABILITY };
