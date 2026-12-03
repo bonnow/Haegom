@@ -303,6 +303,9 @@ async function main() {
     const res = await call("GET", "/search");
     assert.strictEqual(res.body.connected, false);
     assert.ok(res.body.providers.some((x) => x.id === "tavily" && x.signupUrl));
+    // 한국어 질문이 대부분이라 다음 검색을 맨 앞에 보여 준다
+    assert.strictEqual(res.body.providers[0].id, "kakao");
+    assert.ok(res.body.providers[0].steps.length >= 2 && res.body.providers[0].signupUrl.includes("developers.kakao.com"));
   });
   await check("검색: 틀린 키는 저장하지 않고 쉬운 말로 알려 준다", async () => {
     searchBehaviour = () => {

@@ -14,6 +14,7 @@ export default function SearchCard({ onChanged }) {
   const [apiKey, setApiKey] = useState('');
   const [open, setOpen] = useState(false);
   const [result, setResult] = useState(null); // { ok, text }
+  const [pick, setPick] = useState(''); // 고른 검색 서비스 id (비어 있으면 첫 번째)
 
   const load = useCallback(() => {
     return api
@@ -32,7 +33,7 @@ export default function SearchCard({ onChanged }) {
     setError('');
     setResult(null);
     try {
-      const res = await api.post('/admin/easy/search', { provider: 'tavily', apiKey });
+      const res = await api.post('/admin/easy/search', { provider: provider.id, apiKey });
       setStatus(res.data);
       setApiKey('');
       setOpen(false);
@@ -78,7 +79,8 @@ export default function SearchCard({ onChanged }) {
     }
   }
 
-  const provider = status && status.providers && status.providers[0];
+  const providers = (status && status.providers) || [];
+  const provider = providers.find((p) => p.id === pick) || providers[0];
   const showForm = status && (!status.connected || open);
   const ai = status && status.ai && status.ai.available ? status.ai : null;
   const usingAi = status && status.connected && status.provider === 'ai';
@@ -148,14 +150,40 @@ export default function SearchCard({ onChanged }) {
 
       {showForm && provider && (
         <form className="easy-invite-form easy-search-form" onSubmit={connect}>
+          {providers.length > 1 && (
+            <fieldset className="easy-search-pick">
+              <legend>어디서 찾을까요?</legend>
+              {providers.map((p) => (
+                <label key={p.id} className={p.id === provider.id ? 'easy-search-option chosen' : 'easy-search-option'}>
+                  <input
+                    type="radio"
+                    name="search-provider"
+                    value={p.id}
+                    checked={p.id === provider.id}
+                    onChange={() => {
+                      setPick(p.id);
+                      setApiKey('');
+                      setError('');
+                    }}
+                  />
+                  <span className="easy-search-option-name">{p.label}</span>
+                  <span className="easy-search-option-note">
+                    {p.good} · {p.free}
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          )}
           <ol className="easy-search-steps">
             <li>
               <a href={provider.signupUrl} target="_blank" rel="noopener noreferrer">
                 {provider.label} 사이트
               </a>
-              에서 가입해요. {provider.free}.
+              를 열어요. {provider.free}.
             </li>
-            <li>가입하면 나오는 API 키를 복사해요 ({provider.keyHint}).</li>
+            {(provider.steps || []).map((step) => (
+              <li key={step}>{step}</li>
+            ))}
             <li>아래에 붙여 넣어요.</li>
           </ol>
           <label className="easy-field">
@@ -164,7 +192,7 @@ export default function SearchCard({ onChanged }) {
               className="adm-input"
               type="password"
               autoComplete="off"
-              placeholder="tvly-…"
+              placeholder={provider.keyPlaceholder || ''}
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
               required

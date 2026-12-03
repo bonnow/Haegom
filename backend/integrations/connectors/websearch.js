@@ -22,7 +22,18 @@ const PROVIDERS = {
   google_cse: { label: "Google Programmable Search", needsKey: true, defaultEndpoint: "https://www.googleapis.com/customsearch/v1" },
   bing: { label: "Microsoft Bing Search", needsKey: true, defaultEndpoint: "https://api.bing.microsoft.com/v7.0/search" },
   tavily: { label: "Tavily", needsKey: true, defaultEndpoint: "https://api.tavily.com/search" },
+  // 다음(카카오) 검색 — 한국어 웹문서 · 블로그. 하루 3만 건까지 무료, 상업적 사용 가능 (2026-12 확인)
+  kakao: { label: "다음 검색 (카카오)", needsKey: true, defaultEndpoint: "https://dapi.kakao.com/v2/search" },
 };
+
+// 다음 검색은 제목 · 내용에 <b> 태그와 &quot; 같은 문자를 섞어서 돌려준다
+function plainText(value) {
+  return String(value || "")
+    .replace(/<[^>]{0,40}>/g, "")
+    .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 // 검색 서비스가 실패했을 때 사람이 읽을 말 — 이 문장이 그대로 답변("돌아온 내용")과 설정 화면에 나온다.
 // 무엇이 잘못됐고 누가 어디서 고치는지까지 말한다.
@@ -32,6 +43,9 @@ function plainFailure(err, provider) {
   const name = viaAi ? "연결한 AI" : (PROVIDERS[provider] && PROVIDERS[provider].label) || "검색 서비스";
   const where = viaAi ? "관리자가 설정 › AI 에서 연결을 확인해 주세요." : "관리자가 설정 › 업무 도구 › 인터넷 검색에서 다시 연결해 주세요.";
   if (status >= 300 && status < 400) return `검색 서비스 주소가 맞지 않아요 (검색 결과 대신 다른 페이지로 넘겨졌어요). ${where}`;
+  if ((status === 401 || status === 403) && provider === "kakao") {
+    return `다음 검색의 키가 맞지 않아요. 카카오 디벨로퍼스의 내 애플리케이션 › 앱 키에서 'REST API 키' 를 복사했는지 확인해 주세요 (JavaScript 키 · 네이티브 앱 키는 안 돼요). ${where}`;
+  }
   if (status === 401 || status === 403) return `${name} 의 키가 맞지 않거나 더는 쓸 수 없어요. ${where}`;
   if (status === 429) return `${name} 에 잠깐 너무 많이 물었어요. 조금 뒤에 다시 해 보세요.`;
   if (status === 432 || status === 433 || status === 402) return `${name} 의 이번 달 검색 횟수를 다 썼어요. 다음 달에 다시 채워지거나, 관리자가 요금제를 올려야 해요.`;
@@ -166,6 +180,29 @@ async function callProvider(ctx, query, limit) {
     });
     return (data.results || []).slice(0, limit).map((r) => ({ title: r.title, url: r.url, snippet: r.content }));
   }
+  if (provider === "kakao") {
+    // 웹문서와 블로그를 같이 찾는다 — 작은 사무실이 묻는 것(동네 정보, 제품 후기, 신고 방법)은 블로그에 많다.
+    //   웹문서를 앞에 두고 블로그로 나머지를 채운다. 호출 2번 = 하루 한도(3만)에서 2건
+    const headers = { Authorization: `KakaoAK ${ctx.secrets.apiKey}` };
+    const ask = (kind, size) => callJson(`${url}/${kind}`, { ...common, headers, query: { query, size, sort: "accuracy" } });
+    const webSize = Math.max(1, Math.ceil(limit * 0.6));
+    const [web, blog] = await Promise.all([ask("web", Math.min(limit, 10)), ask("blog", Math.min(limit, 10))]);
+    const toResult = (kind) => (d) => ({
+      title: plainText(d.title) || (kind === "blog" ? plainText(d.blogname) : ""),
+      url: d.url,
+      snippet: plainText(d.contents),
+      date: d.datetime ? String(d.datetime).slice(0, 10) : undefined,
+      kind,
+    });
+    const webList = ((web.data && web.data.documents) || []).map(toResult("web"));
+    const blogList = ((blog.data && blog.data.documents) || []).map(toResult("blog"));
+    const picked = webList.slice(0, webSize);
+    for (const r of [...blogList, ...webList.slice(webSize)]) {
+      if (picked.length >= limit) break;
+      if (!picked.some((p) => p.url === r.url)) picked.push(r);
+    }
+    return picked;
+  }
   throw new ConnectorError("That search provider is not supported.");
 }
 
@@ -191,7 +228,15 @@ async function webSearch(ctx, args) {
   }
   const results = found
     .filter((r) => r && r.url && domainAllowed(ctx, r.url))
-    .map((r) => ({ title: clip(r.title, 160), url: r.url, snippet: clip(r.snippet, 400), site: hostOf(r.url) }));
+    .map((r) => ({
+      title: clip(r.title, 160),
+      url: r.url,
+      snippet: clip(r.snippet, 400),
+      site: hostOf(r.url),
+      // 언제 쓴 글인지 (다음 검색이 알려 줄 때만) — 오래된 글을 지금 정보로 말하지 않게
+      ...(r.date ? { written: r.date } : {}),
+      ...(r.kind === "blog" ? { kind: "개인 블로그" } : {}),
+    }));
 
   return {
     searchedFor: gate.query,
@@ -263,8 +308,8 @@ module.exports = {
       help: "SearXNG runs inside your own network and talks to the search engines for you — nothing about Haegom leaves except the words it forwards.",
     },
     { key: "endpoint", label: "Address", type: "url", required: true, placeholder: "https://searxng.corp.local/search", showIf: { provider: ["searxng"] } },
-    { key: "endpoint", label: "Address", type: "url", placeholder: "Leave empty for the service's own address", showIf: { provider: ["brave", "google_cse", "bing", "tavily"] } },
-    { key: "apiKey", label: "API key", type: "secret", required: true, showIf: { provider: ["brave", "google_cse", "bing", "tavily"] } },
+    { key: "endpoint", label: "Address", type: "url", placeholder: "Leave empty for the service's own address", showIf: { provider: ["brave", "google_cse", "bing", "tavily", "kakao"] } },
+    { key: "apiKey", label: "API key", type: "secret", required: true, showIf: { provider: ["brave", "google_cse", "bing", "tavily", "kakao"] } },
     { key: "searchEngineId", label: "Search engine ID (cx)", type: "text", required: true, showIf: { provider: ["google_cse"] } },
     { key: "language", label: "Language / market", type: "text", placeholder: "ko-KR", help: "Optional. Passed to the search service." },
     {
@@ -360,5 +405,5 @@ module.exports = {
       run: webFetch,
     },
   ],
-  internals: { domainAllowed, checkedQuery, pageTitle, PROVIDERS, plainFailure, callProvider },
+  internals: { domainAllowed, checkedQuery, pageTitle, PROVIDERS, plainFailure, callProvider, plainText },
 };

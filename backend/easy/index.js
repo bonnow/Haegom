@@ -518,12 +518,29 @@ const outboundContext = require("../security/outboundContext");
 const EASY_SEARCH = {
   // 연결해 둔 바깥 AI 가 직접 찾아본다 — 키가 필요 없다. 그런 AI 가 연결되어 있을 때만 고를 수 있다
   ai: { label: "연결한 AI 의 검색", needsKey: false },
+  // 한국어 질문에는 다음 검색이 먼저다 — 카카오 계정만 있으면 키를 받는다
+  kakao: {
+    needsKey: true,
+    label: "다음 검색 (카카오)",
+    signupUrl: "https://developers.kakao.com/console/app",
+    free: "하루 3만 번까지 무료",
+    good: "한국어 웹문서 · 블로그",
+    keyHint: "영문 · 숫자 32자리예요",
+    keyPlaceholder: "REST API 키",
+    steps: [
+      "카카오 계정으로 로그인해서 '애플리케이션 추가' 를 눌러요. 앱 이름은 회사 이름이면 돼요.",
+      "만든 앱의 '앱 키' 에서 REST API 키를 복사해요 (영문 · 숫자 32자리).",
+    ],
+  },
   tavily: {
     needsKey: true,
     label: "Tavily",
     signupUrl: "https://app.tavily.com",
     free: "한 달에 1,000번까지 무료 (카드 등록 없음)",
+    good: "영어 · 해외 자료",
     keyHint: "tvly- 로 시작해요",
+    keyPlaceholder: "tvly-…",
+    steps: ["가입해요 (카드 등록 없음).", "가입하면 나오는 API 키를 복사해요 (tvly- 로 시작해요)."],
   },
 };
 
@@ -563,7 +580,7 @@ async function probeSearch(config, secrets) {
 }
 
 async function connectSearch(req, body) {
-  const provider = String(body.provider || "tavily");
+  const provider = String(body.provider || "kakao");
   if (!EASY_SEARCH[provider]) throw Object.assign(new Error("고를 수 없는 검색 서비스예요"), { status: 400 });
   const needsKey = EASY_SEARCH[provider].needsKey;
   const apiKey = needsKey ? String(body.apiKey || "").trim() : "";

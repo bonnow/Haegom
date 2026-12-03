@@ -34,8 +34,8 @@ require.cache[httpPath] = {
   exports: {
     ...realHttp,
     callJson: async (url, options) => {
-      calls.push({ kind: "search", url, query: options.query, body: options.body });
-      return { status: 200, data: searchResponse };
+      calls.push({ kind: "search", url, query: options.query, body: options.body, headers: options.headers });
+      return { status: 200, data: typeof searchResponse === "function" ? searchResponse(url) : searchResponse };
     },
     callText: async (url) => {
       calls.push({ kind: "page", url });
@@ -305,6 +305,75 @@ async function run() {
   await check("나가지 않는 연결에는 이 요약 자체가 없다", async () => {
     const { externalAccess } = require("./externalAccess");
     return externalAccess({ type: "servicenow", config: {}, tools: {} }) === undefined || "요약이 생겼다";
+  });
+
+  // ---------- 다음(카카오) 검색 ----------
+  const kakaoCtx = () => ctxWith({ provider: "kakao", endpoint: "" }, { apiKey: "abc123" });
+  const kakaoReply = (url) =>
+    url.endsWith("/web")
+      ? {
+          documents: [
+            { title: "<b>서울</b> 날씨 &amp; 미세먼지", contents: "오늘 <b>서울</b>은 맑고…", url: "https://weather.example.kr/seoul", datetime: "2026-12-03T09:00:00.000+09:00" },
+            { title: "기상청 단기예보", contents: "예보", url: "https://www.weather.go.kr/w/index.do", datetime: "2026-12-03T08:00:00.000+09:00" },
+            { title: "세번째 웹문서", contents: "웹", url: "https://three.example.kr/", datetime: "" },
+          ],
+        }
+      : {
+          documents: [
+            { title: "출근길 <b>날씨</b> 후기", contents: "패딩 필수", url: "https://blog.example.kr/1", blogname: "직장인 일기", datetime: "2026-12-02T20:00:00.000+09:00" },
+            { title: "기상청 단기예보", contents: "중복", url: "https://www.weather.go.kr/w/index.do", blogname: "x", datetime: "" },
+          ],
+        };
+
+  await check("다음 검색: 키는 KakaoAK 헤더로, 웹문서와 블로그를 같이 찾는다", async () => {
+    searchResponse = kakaoReply;
+    await action("web_search").run(kakaoCtx(), { query: "서울 날씨", limit: 5 });
+    const urls = calls.map((c) => c.url).sort();
+    return (
+      (urls.length === 2 &&
+        urls[0] === "https://dapi.kakao.com/v2/search/blog" &&
+        urls[1] === "https://dapi.kakao.com/v2/search/web" &&
+        calls.every((c) => c.headers && c.headers.Authorization === "KakaoAK abc123" && c.query.query === "서울 날씨")) ||
+      JSON.stringify(calls)
+    );
+  });
+
+  await check("다음 검색: <b> 태그와 &amp; 를 지우고, 웹문서를 앞에 두고, 같은 주소는 한 번만", async () => {
+    searchResponse = kakaoReply;
+    const out = await action("web_search").run(kakaoCtx(), { query: "서울 날씨", limit: 5 });
+    const titles = out.results.map((r) => r.title);
+    const dupes = out.results.filter((r) => r.url === "https://www.weather.go.kr/w/index.do").length;
+    return (
+      (titles[0] === "서울 날씨 & 미세먼지" &&
+        out.results[0].snippet === "오늘 서울은 맑고…" &&
+        out.results[0].written === "2026-12-03" &&
+        out.results.some((r) => r.kind === "개인 블로그" && r.title === "출근길 날씨 후기") &&
+        dupes === 1 &&
+        out.results.length === 4) ||
+      JSON.stringify(out.results)
+    );
+  });
+
+  await check("다음 검색: 개수 제한을 지킨다", async () => {
+    searchResponse = kakaoReply;
+    const out = await action("web_search").run(kakaoCtx(), { query: "서울 날씨", limit: 2 });
+    return out.results.length === 2 || out.results.length;
+  });
+
+  await check("다음 검색: 키가 틀리면 어디서 무슨 키를 복사하는지 말해 준다", async () => {
+    const { ConnectorError } = require("./http");
+    const msg = websearch.internals.plainFailure(new ConnectorError("x", { status: 401 }), "kakao");
+    return (/REST API 키/.test(msg) && /카카오 디벨로퍼스/.test(msg)) || msg;
+  });
+
+  await check("다음 검색도 사내 정보가 섞인 검색어는 보내지 않는다", async () => {
+    searchResponse = kakaoReply;
+    try {
+      await action("web_search").run(kakaoCtx(), { query: "INC0012345 오류 해결" });
+      return "나갔다";
+    } catch {
+      return calls.length === 0 || "호출이 있었다";
+    }
   });
 
   const total = pass + fails.length;
