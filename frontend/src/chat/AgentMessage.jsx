@@ -337,6 +337,27 @@ function ConfirmCard({ pending, deciding, disabled, onDecide }) {
   );
 }
 
+// 받침이 있으면 "이", 없으면 "가" (영어 이름 끝은 "가" 로)
+function subjectParticle(name) {
+  const last = String(name || '').trim().slice(-1);
+  const code = last.charCodeAt(0) - 0xac00;
+  if (code >= 0 && code <= 11171) return code % 28 ? '이' : '가';
+  return '가';
+}
+
+// 누가 답했는지 — 해곰이 질문마다 AI 를 고르므로 답 밑에 작게 알려 준다
+function AnsweredBy({ who }) {
+  if (!who || !who.name) return null;
+  const text = `${who.name} ${subjectParticle(who.name)} 답했어요`;
+  return (
+    <p className={`agent-answered ${who.where === 'external' ? 'outside' : 'inside'}`}>
+      {text}
+      {who.where === 'external' ? ' · 회사 밖 AI' : ''}
+      {who.handedOver ? ' · 처음 고른 AI 가 못 해서 넘겼어요' : ''}
+    </p>
+  );
+}
+
 // 어시스턴트 답변 한 개: 사용한 도구 → 답변 → (필요하면) 실행 확인 카드
 export default function AgentMessage({ message, busy, onConfirm, onAsk, isLast = false, trace = false }) {
   const steps = message.steps || [];
@@ -359,6 +380,7 @@ export default function AgentMessage({ message, busy, onConfirm, onAsk, isLast =
       )}
       {message.content && <Markdown text={message.content} className="agent-reply" sources={message.sources && message.sources.items} />}
       {message.sources && <Sources sources={message.sources} steps={steps} />}
+      {message.content && <AnsweredBy who={message.answeredBy} />}
       {message.pending && (
         <ConfirmCard
           key={message.pending.id}

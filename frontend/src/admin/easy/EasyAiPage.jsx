@@ -11,20 +11,34 @@ const PHASE_TEXT = {
 };
 
 function currentText(ai) {
+  const names = (ai.externals || []).map((e) => e.name).join(', ');
+  if (ai.state === 'ready' && ai.where === 'both') {
+    return {
+      tone: 'success',
+      title: `이 PC 의 AI 와 ${names} 을(를) 같이 써요`,
+      body: '간단한 일은 이 PC 에서, 어려운 일은 바깥 AI 에게 — 해곰이 질문마다 골라요. 누가 답했는지는 답 밑에 보여 드려요.',
+    };
+  }
   if (ai.state === 'ready' && ai.where === 'local') {
-    return { tone: 'success', title: '이 컴퓨터 안의 AI 를 쓰고 있어요', body: `${ai.name} · 질문 내용이 사무실 밖으로 나가지 않아요.` };
+    return { tone: 'success', title: '이 PC 안의 AI 를 쓰고 있어요', body: `${ai.name} · 질문 내용이 사무실 밖으로 나가지 않아요.` };
   }
   if (ai.state === 'ready') {
-    return { tone: 'warning', title: `${ai.connectionName} 을(를) 쓰고 있어요`, body: `${ai.model} · 질문 내용이 그 회사 서버로 전송돼요.` };
+    const localNote =
+      ai.local && ai.local.state === 'engine_offline'
+        ? ' 이 PC 의 AI 엔진은 꺼져 있어요.'
+        : ai.local && ai.local.state === 'model_missing'
+          ? ' 이 PC 의 AI 는 아직 받지 않았어요.'
+          : '';
+    return { tone: 'warning', title: `${names || ai.connectionName} 을(를) 쓰고 있어요`, body: `질문 내용이 그 회사 서버로 전송돼요.${localNote}` };
   }
   if (ai.state === 'engine_offline') {
-    return { tone: 'error', title: '이 컴퓨터의 AI 엔진이 꺼져 있어요', body: '아래 “이 컴퓨터에서 돌리기” 를 누르면 해곰이 엔진을 켜요. 쓰고 계신 AI 를 연결해도 돼요.' };
+    return { tone: 'error', title: '이 PC 의 AI 엔진이 꺼져 있어요', body: '아래 “이 PC 에서 돌리기” 를 누르면 해곰이 엔진을 켜요. 쓰고 계신 AI 를 연결해도 돼요.' };
   }
   // 처음 설치하면 누구나 이 상태다 — 고장이 아니므로 빨간색으로 겁주지 않는다
   if (ai.state === 'model_missing') {
-    return { tone: 'warning', title: 'AI 모델을 아직 받지 않았어요', body: '아래 “이 컴퓨터에서 돌리기” 에서 받아 주세요.' };
+    return { tone: 'warning', title: 'AI 모델을 아직 받지 않았어요', body: '아래 “이 PC 에서 돌리기” 에서 받아 주세요.' };
   }
-  return { tone: 'warning', title: '아직 AI 가 없어요', body: '아래 두 가지 중 하나를 골라 주세요.' };
+  return { tone: 'warning', title: '아직 AI 가 없어요', body: '아래 두 가지 중 하나, 또는 둘 다 해 주세요.' };
 }
 
 function percent(job) {
@@ -34,9 +48,9 @@ function percent(job) {
 
 // ==========================================
 // 쉬운 설정 > AI
-//   ① 이 컴퓨터에서 돌리기 — 사양을 보고 고른 모델을 버튼 하나로 받는다
+//   ① 이 PC 에서 돌리기 — 사양을 보고 고른 모델을 버튼 하나로 받는다
 //   ② 쓰고 있는 AI 연결하기 — 키를 붙여 넣으면 모델까지 알아서 고른다
-//   더 세밀한 설정(여러 모델, 예비 모델, 단가)은 세부 설정 > AI Models
+//   어느 AI 에게 맡길지는 사용자가 고르지 않는다. 해곰이 질문마다 고른다 (backend/llm/router.js)
 // ==========================================
 export default function EasyAiPage() {
   const [view, setView] = useState(null);
@@ -51,7 +65,6 @@ export default function EasyAiPage() {
   // ② 가져온 AI
   const [provider, setProvider] = useState('openai');
   const [apiKey, setApiKey] = useState('');
-  const [quality, setQuality] = useState('fast');
   const [connecting, setConnecting] = useState(false);
   const [externalError, setExternalError] = useState('');
   const [externalDone, setExternalDone] = useState('');
@@ -118,9 +131,9 @@ export default function EasyAiPage() {
     setExternalDone('');
     setConnecting(true);
     try {
-      const res = await api.post('/admin/easy/ai/external', { provider, apiKey, quality });
+      const res = await api.post('/admin/easy/ai/external', { provider, apiKey });
       setApiKey('');
-      setExternalDone(`연결됐어요. 이제 ${res.data.connectionName} (${res.data.model}) 로 답해요.`);
+      setExternalDone(`연결됐어요. 이제 어려운 일은 ${res.data.connectionName.replace(/\s*\(.*\)\s*$/, '')} 에게 맡겨요.`);
       load();
     } catch (err) {
       setExternalError(getErrorMessage(err, '연결하지 못했어요. 다시 시도해 주세요.'));
@@ -152,7 +165,7 @@ export default function EasyAiPage() {
     <div className="adm-page easy-page">
       <header>
         <h1 className="adm-page-title">AI</h1>
-        <p className="adm-page-desc">해곰이 말을 알아듣는 데 쓰는 AI 예요. 이 컴퓨터에서 돌리거나, 쓰고 계신 AI 를 연결할 수 있어요.</p>
+        <p className="adm-page-desc">가진 AI 를 연결만 해 두세요. 어느 AI 에게 맡길지는 해곰이 질문마다 골라요.</p>
       </header>
 
       <div className={`adm-alert ${now.tone}`} role="status">
@@ -161,7 +174,7 @@ export default function EasyAiPage() {
       </div>
 
       <section className="adm-card">
-        <h2 className="adm-card-title">① 이 컴퓨터에서 돌리기</h2>
+        <h2 className="adm-card-title">① 이 PC 에서 돌리기</h2>
         <p className="adm-card-desc">직원 정보나 급여처럼 밖으로 나가면 안 되는 내용도 안심하고 맡길 수 있어요. 요금이 들지 않아요.</p>
         <p className="easy-hw-line">
           메모리 {hardware.memLabel} · {hardware.accelerated ? '그래픽 가속 있음' : '그래픽카드 없음'}
@@ -242,7 +255,7 @@ export default function EasyAiPage() {
 
       <section className="adm-card">
         <h2 className="adm-card-title">② 쓰고 있는 AI 연결하기</h2>
-        <p className="adm-card-desc">컴퓨터 사양과 상관없이 똑똑한 AI 를 쓸 수 있어요. 쓴 만큼 그 회사에 요금을 내요.</p>
+        <p className="adm-card-desc">PC 사양과 상관없이 똑똑한 AI 를 쓸 수 있어요. 해곰은 이 PC 가 하기 어려운 일만 맡겨서, 쓴 만큼만 그 회사에 요금을 내요.</p>
 
         <form className="easy-form" onSubmit={connectExternal}>
           <div className="easy-provider-row" role="radiogroup" aria-label="연결할 AI">
@@ -291,15 +304,7 @@ export default function EasyAiPage() {
             required
           />
 
-          <fieldset className="easy-quality">
-            <legend className="easy-legend">어떤 모델로 쓸까요</legend>
-            <label>
-              <input type="radio" name="quality" checked={quality === 'fast'} onChange={() => setQuality('fast')} /> 빠르고 저렴하게 (추천)
-            </label>
-            <label>
-              <input type="radio" name="quality" checked={quality === 'smart'} onChange={() => setQuality('smart')} /> 더 똑똑하게
-            </label>
-          </fieldset>
+          {/* "빠르게 / 똑똑하게" 는 묻지 않는다 — 두 급을 다 등록하고 해곰이 일에 따라 고른다 */}
 
           <div className="adm-alert warning">
             연결하면 해곰에게 한 말과 업무 내용이 {chosenProvider.title} 서버로 전송돼요. 주민등록번호·급여처럼 민감한 일은 ① 이 컴퓨터의 AI 로 처리하는 걸 권해요.
@@ -325,7 +330,7 @@ export default function EasyAiPage() {
       </section>
 
       <p className="easy-expert-hint">
-        모델을 여러 개 두거나, 예비 모델·사용량·단가를 정하려면 <Link to="/admin/models">세부 설정 (AI Models)</Link> 에서 할 수 있어요.
+        어느 AI 에게 맡길지 직접 정하거나 사용량 · 단가를 보려면 <Link to="/admin/models">세부 설정 (AI 모델)</Link> 에서 할 수 있어요.
       </p>
     </div>
   );

@@ -25,6 +25,7 @@ const audit = require("../security/audit");
 const policy = require("../security/policy");
 const registry = require("../llm/registry");
 const gateway = require("../llm/gateway");
+const aiRouter = require("../llm/router");
 const { getProvider } = require("../llm/providers");
 const authStore = require("../auth/store");
 const integrationStore = require("../integrations/store");
@@ -97,28 +98,76 @@ function hasModel(installed, name) {
 //   지정된 채로 시작하지만, 엔진이 꺼져 있거나 모델을 받은 적이 없으면 첫 질문에서 실패한다.
 //   그래서 이 컴퓨터의 AI 는 실제로 받아져 있는지까지 본다. 바깥 AI 는 연결할 때 키를 확인했으므로 다시 부르지 않는다.
 async function aiSummary() {
-  const empty = { ready: false, state: "none", where: null, name: null, model: null, connectionName: null, provider: null };
+  const empty = { ready: false, state: "none", where: null, name: null, model: null, connectionName: null, provider: null, local: null, externals: [], routing: "auto" };
   if (!registry.registryExists()) return empty;
   const data = registry.readRegistry();
-  const model = data.models.find((m) => m.id === (data.routes.chat && data.routes.chat.modelId));
-  const connection = model && data.connections.find((c) => c.id === model.connectionId);
-  if (!model || !connection) return empty;
+  const routing = aiRouter.routingMode(data);
 
-  const external = registry.isExternal(connection);
-  const base = {
-    where: external ? "external" : "local",
-    name: model.displayName || model.model,
-    model: model.model,
-    modelId: model.id,
-    connectionName: connection.name,
-    provider: connection.type,
+  // 직접 정하기(세부 설정): 예전처럼 지정된 답변 모델 하나를 본다
+  if (routing === "fixed") {
+    const model = data.models.find((m) => m.id === (data.routes.chat && data.routes.chat.modelId));
+    const connection = model && data.connections.find((c) => c.id === model.connectionId);
+    if (!model || !connection) return { ...empty, routing };
+    const external = registry.isExternal(connection);
+    const base = { ...empty, routing, where: external ? "external" : "local", name: model.displayName || model.model, model: model.model, modelId: model.id, connectionName: connection.name, provider: connection.type };
+    if (external || !getProvider(connection.type).features.pull) return { ...base, ready: true, state: "ready" };
+    const installed = await installedLocalModels(connection);
+    if (installed === null) return { ...base, state: "engine_offline" };
+    if (!hasModel(installed, model.model)) return { ...base, state: "model_missing" };
+    return { ...base, ready: true, state: "ready" };
+  }
+
+  // 해곰이 고르기: 이 PC 의 AI 와 연결한 바깥 AI 를 따로 보여 준다. 하나라도 쓸 수 있으면 준비된 것
+  const chat = data.models
+    .filter((m) => m.capabilities.includes("chat"))
+    .map((model) => ({ model, connection: data.connections.find((c) => c.id === model.connectionId) }))
+    .filter((c) => c.connection);
+  // 바깥 AI 는 연결(회사) 하나에 한 줄 — 같은 연결의 모델이 여럿이어도 사용자에게는 "Claude" 하나다
+  const seenConnections = new Set();
+  const externals = chat
+    .filter((c) => registry.isExternal(c.connection))
+    .map((c) => ({ name: String(c.connection.name || "").replace(/\s*\(.*\)\s*$/, ""), connectionName: c.connection.name, model: c.model.displayName || c.model.model, provider: c.connection.type }))
+    .filter((e) => (seenConnections.has(e.name) ? false : seenConnections.add(e.name)));
+
+  let local = null;
+  const locals = chat.filter((c) => !registry.isExternal(c.connection) && getProvider(c.connection.type).features.pull);
+  if (locals.length) {
+    // 받아져 있는 것 중 가장 잘하는 것
+    const installedByConnection = new Map();
+    for (const c of locals) {
+      if (!installedByConnection.has(c.connection.id)) installedByConnection.set(c.connection.id, await installedLocalModels(c.connection));
+    }
+    const offline = [...installedByConnection.values()].every((v) => v === null);
+    const have = locals
+      .filter((c) => hasModel(installedByConnection.get(c.connection.id), c.model.model))
+      .sort((a, b) => aiRouter.localAbility(b.model.model) - aiRouter.localAbility(a.model.model));
+    if (have.length) {
+      const best = have[0];
+      const ability = aiRouter.localAbility(best.model.model);
+      local = { ready: true, state: "ready", name: best.model.displayName || best.model.model, model: best.model.model, ability, connectionName: best.connection.name };
+    } else {
+      local = { ready: false, state: offline ? "engine_offline" : "model_missing", name: null, model: null, ability: 0 };
+    }
+  }
+
+  const localReady = Boolean(local && local.ready);
+  if (!localReady && !externals.length) {
+    return { ...empty, state: local ? local.state : "none", where: local ? "local" : null, local, externals, routing };
+  }
+  const first = externals[0];
+  return {
+    ...empty,
+    ready: true,
+    state: "ready",
+    where: localReady && externals.length ? "both" : localReady ? "local" : "external",
+    name: localReady && externals.length ? `이 PC 의 AI + ${externals.map((e) => e.name).join(", ")}` : localReady ? local.name : first.name,
+    model: localReady ? local.model : first.model,
+    connectionName: localReady ? local.connectionName : first.connectionName,
+    provider: localReady ? "ollama" : first.provider,
+    local,
+    externals,
+    routing,
   };
-  if (external || !getProvider(connection.type).features.pull) return { ready: true, state: "ready", ...base };
-
-  const installed = await installedLocalModels(connection);
-  if (installed === null) return { ready: false, state: "engine_offline", ...base };
-  if (!hasModel(installed, model.model)) return { ready: false, state: "model_missing", ...base };
-  return { ready: true, state: "ready", ...base };
 }
 
 function toolsSummary() {
@@ -171,7 +220,8 @@ function safetySummary(ai, tools) {
   return {
     assistantEnabled: agent.enabled !== false,
     // AI 가 바깥에 있으면 질문 내용이 사무실 밖으로 나간다
-    aiLeavesOffice: ai.where === "external",
+    // 해곰이 고르는 설치에서 바깥 AI 가 하나라도 연결되어 있으면, 어떤 질문은 밖으로 나간다
+    aiLeavesOffice: ai.where === "external" || ai.where === "both",
     toolsLeavingOffice: tools.items.filter((i) => i.enabled && i.leavesNetwork).map((i) => i.name),
     outboundLimited: p.egress.mode === "allowlist",
     httpsOnly: p.transport.requireHttps === true,
@@ -352,6 +402,7 @@ async function connectExternal(req, body) {
   if (!meta) throw Object.assign(new Error("어떤 AI 인지 골라 주세요."), { status: 400 });
   const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
   if (!apiKey) throw Object.assign(new Error("키를 붙여 넣어 주세요."), { status: 400 });
+  // 예전 화면은 "빠르게 / 똑똑하게" 를 골랐다. 이제는 둘 다 등록하고 해곰이 일에 따라 고른다 (llm/router.js)
   const quality = body.quality === "smart" ? "smart" : "fast";
 
   const providerId = String(body.provider);
@@ -389,7 +440,11 @@ async function connectExternal(req, body) {
   const connection = existing
     ? await registry.updateConnection(existing.id, { name: existing.name, apiKey })
     : await registry.createConnection({ type: meta.type, name: meta.connectionName, apiKey, baseUrl });
-  const model = await useAsChatModel(connection, modelName, `${meta.custom ? "직접 넣은 AI" : meta.title} · ${modelName}`);
+  const label = meta.custom ? "직접 넣은 AI" : meta.title;
+  const model = await useAsChatModel(connection, modelName, `${label} · ${modelName}`);
+  // 같은 회사의 다른 급 모델도 같이 둔다 — 간단한 일엔 싼 쪽, 복잡한 일엔 좋은 쪽
+  const other = typed ? null : profile.pickExternalModel(providerId, models, quality === "smart" ? "fast" : "smart");
+  if (other && other !== modelName) await registerChatModel(connection, other, `${label} · ${other}`);
   // 이 컴퓨터용 모델을 받는 중이면, 다 받은 뒤에 방금 고른 AI 를 밀어내지 않게 한다
   for (const job of jobs.values()) if (job.status === "running") job.setDefault = false;
   record(req, "easy.ai.external", { provider: providerId, model: modelName, connection: connection.id });

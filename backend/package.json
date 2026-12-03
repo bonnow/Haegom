@@ -29,6 +29,7 @@
     "reply:check": "node agent/replyCheck.js",
     "web:check": "node integrations/websearchCheck.js",
     "search:check": "node llm/webSearchCheck.js",
+    "router:check": "node llm/routerCheck.js",
     "preflight:check": "node security/preflightCheck.js",
     "easy:check": "node easy/easyCheck.js && node easy/easyApiCheck.js",
     "google:check": "node easy/googleCheck.js",

@@ -7,6 +7,7 @@
 // 도구 호출을 지원하지 않는 모델(일부 Ollama 모델 등)은 JSON 형식 지시로 대신 처리한다
 // ==========================================
 const crypto = require("crypto");
+const router = require("../llm/router");
 const gateway = require("../llm/gateway");
 const store = require("../integrations/store");
 const toolsLib = require("../integrations/tools");
@@ -166,7 +167,7 @@ function extractFirstJsonObject(text) {
 }
 
 // 도구 호출을 지원하지 않는 모델: JSON 한 개로 "도구 호출" 또는 "답변"을 받는다
-async function jsonModeStep(conversation, toolset, system) {
+async function jsonModeStep(conversation, toolset, system, order) {
   const toolLines = toolset.tools.map((t) => `- ${t.name}: ${t.description}\n  parameters (JSON Schema): ${JSON.stringify(t.parameters)}`).join("\n");
   const fullSystem = `${system}
 
@@ -193,6 +194,7 @@ Call at most one tool per reply. After a tool result arrives, decide whether to 
 
   const result = await gateway.generate({
     purpose: "chat",
+    order,
     system: fullSystem,
     prompt: `CONVERSATION\n${transcript}\n\nReply with the next JSON object.`,
     format: "json",
@@ -228,7 +230,7 @@ async function modelStep(conversation, toolset, context, exhausted, correction, 
   // 도구 호출을 못 하는 모델에게 tools 를 주면 Ollama 는 오류 없이 그냥 무시하고 답을 써 버린다.
   // (그래서 "왜 도구를 안 부르지?" 로만 보인다.) 미리 확인해서 JSON 방식으로 돌린다.
   if (conversation.mode !== "json" && toolset.tools.length) {
-    const support = await gateway.toolCallSupport("chat");
+    const support = await gateway.toolCallSupport("chat", turn.route && turn.route.order);
     if (support.supported === false) {
       console.warn(`[Haegom][agent] ${support.displayName || "이 모델"} 은 도구 호출을 지원하지 않습니다 — JSON 방식으로 진행합니다.`);
       conversation.mode = "json";
@@ -245,6 +247,7 @@ async function modelStep(conversation, toolset, context, exhausted, correction, 
         messages: [{ role: "system", content: system }, ...(flatten ? conversations.flattenToolExchanges(history) : history)],
         tools: offered.tools,
         skipPrimary: stage === "fallback_model",
+        order: turn.route && turn.route.order,
       });
     } catch (err) {
       if (!offered.tools.length || !isToolsUnsupported(err)) throw err;
@@ -252,7 +255,7 @@ async function modelStep(conversation, toolset, context, exhausted, correction, 
       conversation.mode = "json";
     }
   }
-  return jsonModeStep(conversation, offered, system);
+  return jsonModeStep(conversation, offered, system, turn.route && turn.route.order);
 }
 
 // ------------------------------------------
@@ -829,7 +832,7 @@ const EMPTY_STAGES = ["flatten", "notools", "fallback_model"];
 const STAGE_NOTE = {
   flatten: "지난 도구 기록을 평범한 글로 바꿔 다시 시도합니다",
   notools: "도구를 빼고 지금까지 알아낸 것만으로 답하게 합니다",
-  fallback_model: "예비 모델로 갈아타 봅니다",
+  fallback_model: "다음 AI 로 넘겨 봅니다",
 };
 const EMPTY_NUDGE =
   "Answer the person now, in plain words, using only what is already in this conversation. " +
@@ -839,7 +842,7 @@ function nextEmptyStage(turn, conversation) {
   for (const stage of EMPTY_STAGES) {
     if (turn.emptyStages.includes(stage)) continue;
     if (stage === "flatten" && !hasToolMessages(conversation)) continue;
-    if (stage === "fallback_model" && !gateway.hasFallback("chat")) continue;
+    if (stage === "fallback_model" && !gateway.hasFallback("chat", turn.route && turn.route.order)) continue;
     return stage;
   }
   return null;
@@ -882,11 +885,28 @@ function addUsage(turn, response) {
   turn.usage.completionTokens += u.completionTokens || 0;
   turn.usage.costUsd += u.costUsd || 0;
   if (response.modelId && !turn.models.includes(response.modelId)) turn.models.push(response.modelId);
+  if (response.modelId) turn.answeredModelId = response.modelId;
+}
+
+// 이번 질문을 어느 AI 에게 맡길지 (llm/router.js). 한 번 정하면 이 질문이 끝날 때까지 같은 순서를 쓴다
+function planRoute(conversation, turn) {
+  if (turn.route) return turn.route;
+  const lastUser = [...(conversation.messages || [])].reverse().find((m) => m.role === "user");
+  try {
+    const plan = router.plan({ question: (lastUser && lastUser.content) || "", messages: conversation.messages || [] });
+    turn.route = { order: plan.order, why: plan.why, level: plan.level, reasons: plan.reasons, first: plan.first, mode: plan.mode };
+    if (plan.first) console.log(`[Haegom][router] ${plan.first.name} 먼저 (${plan.label}${plan.reasons.length ? ` — ${plan.reasons.join(", ")}` : ""} · ${plan.why})`);
+  } catch (err) {
+    console.warn("[Haegom][router] 고르지 못해 기본 순서로 갑니다:", err.message);
+    turn.route = { order: [], why: "error" };
+  }
+  return turn.route;
 }
 
 async function runLoop(conversation, context, turn) {
   const { settings } = context;
   let correction = null;
+  planRoute(conversation, turn);
   for (;;) {
     const exhausted = turn.toolCalls >= settings.maxSteps;
     const full = settings.enabled ? buildToolset(context.user, settings) : { tools: [], byName: {} };
@@ -1024,6 +1044,7 @@ async function runLoop(conversation, context, turn) {
       // 나중에 이 대화를 다시 열었을 때 카드가 없으면 남는 게 없다
       conversations.append(conversation, { role: "assistant", content: reply }, {
         steps: publicSteps(turn.steps),
+        ...(answeredView(turn) ? { answeredBy: answeredView(turn) } : {}),
         ...(turn.cards && turn.cards.length ? { cards: turn.cards.slice(0, present.MAX_CARDS) } : {}),
         ...(present.publicSources(turn) ? { sources: present.publicSources(turn) } : {}),
       });
@@ -1048,6 +1069,15 @@ async function runLoop(conversation, context, turn) {
   }
 }
 
+function answeredView(turn) {
+  if (!turn.answeredModelId) return null;
+  const who = router.answeredBy(turn.answeredModelId);
+  if (!who) return null;
+  // 처음 고른 AI 가 못 해서 넘어갔는지
+  const handedOver = Boolean(turn.route && turn.route.first && turn.route.first.modelId !== who.modelId);
+  return { name: who.name, where: who.where, ...(handedOver ? { handedOver: true } : {}) };
+}
+
 function result(conversation, context, turn, status, reply) {
   const trace = Boolean(context.trace);
   return {
@@ -1061,6 +1091,8 @@ function result(conversation, context, turn, status, reply) {
     // 인터넷에서 찾아본 말과 가져온 곳 (답변 아래 "출처")
     ...(present.publicSources(turn) ? { sources: present.publicSources(turn) } : {}),
     ...(turn.followUps && turn.followUps.length && !conversation.pending ? { followUps: turn.followUps } : {}),
+    // 누가 답했는지 — 답 밑에 작게 보여 준다
+    ...(answeredView(turn) ? { answeredBy: answeredView(turn) } : {}),
     pending: conversation.pending ? { id: conversation.pending.id, ...conversation.pending.view } : null,
     ...(trace
       ? {
@@ -1072,6 +1104,7 @@ function result(conversation, context, turn, status, reply) {
             elapsedMs: Date.now() - turn.startedAt,
             // 이번 질문에 어떤 도구가 왜 선택됐는지 — 선별이 틀렸을 때 이것부터 본다
             toolSelection: turn.selection || { mode: "all" },
+            route: turn.route || null,
             discovered: turn.discovered,
             flattened: turn.flattened,
             ...(turn.emptyReason ? { emptyReason: turn.emptyReason } : {}),

@@ -2,7 +2,8 @@ import { Link } from 'react-router-dom';
 import { useEasyOverview } from './useEasyOverview';
 
 function aiLine(ai) {
-  if (ai.state === 'ready') return ai.where === 'local' ? '이 컴퓨터 안에서 돌아가요' : `${ai.connectionName} 을(를) 쓰고 있어요`;
+  if (ai.state === 'ready' && ai.where === 'both') return '간단한 일은 이 PC, 어려운 일은 바깥 AI — 해곰이 골라요';
+  if (ai.state === 'ready') return ai.where === 'local' ? '이 PC 안에서 돌아가요' : `${(ai.externals || []).map((e) => e.name).join(', ') || ai.connectionName} 을(를) 쓰고 있어요`;
   if (ai.state === 'engine_offline') return 'AI 엔진이 꺼져 있어요';
   if (ai.state === 'model_missing') return 'AI 모델을 아직 받지 않았어요';
   return '아직 AI 가 없어요';

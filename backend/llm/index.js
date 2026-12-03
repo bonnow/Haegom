@@ -115,6 +115,7 @@ function overview() {
     connections: data.connections.map(registry.toPublicConnection),
     models: data.models,
     routes: data.routes,
+    routing: data.routing,
     legacy: exists ? null : { provider: legacy.llmProvider || "ollama", model: legacy.llmModel || null },
   };
 }
@@ -238,6 +239,13 @@ function createAdminRouter() {
     const result = await registry.updateRoutes(req.body);
     audit(req, "llm.routes.updated", result.routes);
     res.json(result);
+  });
+
+  // 답변을 누가 할지: 해곰이 고르기(auto) / 직접 정하기(fixed)
+  router.put("/routing", async (req, res) => {
+    const routing = await registry.updateRouting(req.body);
+    audit(req, "llm.routing.updated", { mode: routing.mode });
+    res.json({ routing });
   });
 
   // ---------- 사용량 ----------

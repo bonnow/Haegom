@@ -213,15 +213,19 @@ async function main() {
     const embed = data.models.find((m) => m.id === data.routes.embedding.modelId);
     assert.strictEqual(embed.model, profile.LOCAL_EMBEDDING_MODEL);
     const view = (await call("GET", "/")).body;
-    assert.strictEqual(view.ai.where, "local");
-    assert.strictEqual(view.safety.aiLeavesOffice, false);
+    // 앞에서 연결한 바깥 AI 도 남아 있다 — 해곰이 질문마다 둘 중에서 고른다
+    assert.strictEqual(view.ai.where, "both");
+    assert.strictEqual(view.ai.local.ready, true);
+    assert.strictEqual(view.ai.local.model, want);
+    assert.strictEqual(view.ai.externals.length, 1);
+    assert.strictEqual(view.safety.aiLeavesOffice, true);
     assert.ok(view.checklist.steps.find((s) => s.id === "ai").done);
   });
   await check("AI 화면: 엔진 상태와 받은 모델이 보인다", async () => {
     const { body } = await call("GET", "/ai");
     assert.strictEqual(body.engine.online, true);
     assert.ok(body.engine.models.includes(profile.LOCAL_MODELS.medium.model));
-    assert.strictEqual(body.current.where, "local");
+    assert.strictEqual(body.current.where, "both");
     assert.deepStrictEqual(body.external.map((e) => e.id), ["openai", "anthropic", "gemini", "grok", "custom"]);
   });
   await check("이미 받은 모델은 다시 받지 않는다 / 검색용 모델은 바꾸지 않는다", async () => {

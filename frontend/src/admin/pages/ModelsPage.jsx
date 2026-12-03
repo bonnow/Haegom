@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useState } from 'react';
 import { api, getErrorMessage } from '../../lib/api';
 import ModelsTabs from '../components/llm/ModelsTabs';
 import RoutingCard from '../components/llm/RoutingCard';
+import RoutingModeCard from '../components/llm/RoutingModeCard';
 import ServerRow from '../components/llm/ServerRow';
 import ServerEditor from '../components/llm/ServerEditor';
 import ModelEditor from '../components/llm/ModelEditor';
@@ -112,14 +113,16 @@ export default function ModelsPage() {
     setConfirmRemove(null);
   }
 
-  const chatRouteMissing = !data.routes.chat.modelId && !data.legacy;
+  const autoRouting = !data.routing || data.routing.mode !== 'fixed';
+  // 해곰이 고르는 설치에서는 기본 모델이 없어도 된다
+  const chatRouteMissing = !autoRouting && !data.routes.chat.modelId && !data.legacy;
 
   return (
     <div className="adm-page wide">
       <header className="adm-page-header">
         <h2 className="adm-page-title">AI 모델</h2>
         <p className="adm-page-desc">
-          해곰은 기본으로 내장 Ollama 서버에서 돌아가요. Ollama 서버를 더 연결하거나 외부 서비스(OpenAI 호환 API, Anthropic Claude, Google Gemini, Azure OpenAI)를 연결한 다음, 일마다 어떤 모델을 쓸지 고르세요.
+          해곰은 기본으로 내장 Ollama 서버에서 돌아가요. Ollama 서버를 더 연결하거나 외부 서비스(OpenAI 호환 API, Anthropic Claude, Google Gemini, Azure OpenAI)를 연결하세요. 답변은 기본으로 해곰이 질문마다 골라요.
         </p>
       </header>
 
@@ -135,6 +138,8 @@ export default function ModelsPage() {
           해곰의 답변에 쓸 모델을 고르지 않아서 해곰이 답할 수 없어요. 아래에서 고르세요.
         </div>
       )}
+
+      <RoutingModeCard routing={data.routing} onSaved={(routing) => setData({ ...data, routing })} />
 
       <RoutingCard
         routes={data.routes}

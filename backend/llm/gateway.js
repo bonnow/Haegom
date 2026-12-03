@@ -17,11 +17,24 @@ function legacyCandidate(legacy) {
   };
 }
 
-function resolveCandidates(purpose) {
+/**
+ * @param order 해곰이 이번 질문에 정한 순서 (llm/router.js 의 plan().order). 없으면 용도별 기본 · 예비 모델
+ */
+function resolveCandidates(purpose, order) {
   if (!registry.registryExists()) {
     return [legacyCandidate(registry.readLegacyConfig())];
   }
   const data = registry.readRegistry();
+  if (Array.isArray(order) && order.length) {
+    const picked = order
+      .map((id) => {
+        const model = data.models.find((m) => m.id === id);
+        const connection = model && data.connections.find((c) => c.id === model.connectionId);
+        return model && connection ? { model, connection } : null;
+      })
+      .filter(Boolean);
+    if (picked.length) return picked;
+  }
   const route = data.routes[purpose] || {};
   const ids = [route.modelId, route.fallbackModelId].filter(Boolean);
   if (ids.length === 0) {
@@ -73,16 +86,16 @@ async function runOnModel(purpose, candidate, call, { fallback = false } = {}) {
 }
 
 /** 이 용도에 예비 모델이 따로 있는가 (빈 응답처럼 오류가 아닌 실패에서 갈아타 볼 수 있는지) */
-function hasFallback(purpose = "chat") {
+function hasFallback(purpose = "chat", order) {
   try {
-    return resolveCandidates(purpose).length > 1;
+    return resolveCandidates(purpose, order).length > 1;
   } catch {
     return false;
   }
 }
 
-async function runWithRoute(purpose, call, { startAt = 0 } = {}) {
-  const candidates = resolveCandidates(purpose).slice(startAt);
+async function runWithRoute(purpose, call, { startAt = 0, order } = {}) {
+  const candidates = resolveCandidates(purpose, order).slice(startAt);
   if (candidates.length === 0) {
     const err = new Error(`"${purpose}" 에 고른 모델이 더 이상 없어요. 세부 설정 → AI 모델을 확인해 주세요.`);
     err.status = 503;
@@ -97,16 +110,17 @@ async function runWithRoute(purpose, call, { startAt = 0 } = {}) {
     } catch (err) {
       lastError = err;
       const hasNext = index < candidates.length - 1;
-      const worthRetrying = err.retryable || err.status === 404;
+      // 해곰이 고른 순서에서는 키 · 한도 문제(401 · 403 · 429)도 다음 AI 로 넘긴다 — 사용자는 AI 를 고른 적이 없다
+      const worthRetrying = err.retryable || err.status === 404 || (order && [401, 403, 429].includes(err.status));
       if (!hasNext || !worthRetrying) break;
-      console.warn(`[Haegom][llm] ${purpose}: ${candidates[index].model.id} 실패 → 예비 모델로 재시도 (${err.message})`);
+      console.warn(`[Haegom][llm] ${purpose}: ${candidates[index].model.id} 실패 → ${order ? "다음 AI 로" : "예비 모델로"} 재시도 (${err.message})`);
     }
   }
   throw lastError;
 }
 
-function generate({ purpose = "chat", prompt, system, format, options }) {
-  return runWithRoute(purpose, (provider, connection, model) => provider.generate(connection, model, { prompt, system, format, options }));
+function generate({ purpose = "chat", prompt, system, format, options, order }) {
+  return runWithRoute(purpose, (provider, connection, model) => provider.generate(connection, model, { prompt, system, format, options }), { order });
 }
 
 // 여러 턴 대화 + 도구 호출. 결과: { text, toolCalls:[{id,name,arguments}], providerData?, usage, modelId, model }
@@ -114,7 +128,7 @@ function generate({ purpose = "chat", prompt, system, format, options }) {
  * @param skipPrimary 기본 모델을 건너뛰고 예비 모델로 바로 간다.
  *   오류는 아니지만 쓸 수 없는 응답(빈 응답)을 받았을 때 다른 모델로 갈아타기 위한 것.
  */
-function chat({ purpose = "chat", messages, tools, options, skipPrimary = false }) {
+function chat({ purpose = "chat", messages, tools, options, skipPrimary = false, order }) {
   return runWithRoute(purpose, (provider, connection, model) => {
     if (typeof provider.chat !== "function") {
       const err = new Error(`${provider.label} 은(는) 대화에 쓸 수 없어요`);
@@ -122,7 +136,7 @@ function chat({ purpose = "chat", messages, tools, options, skipPrimary = false 
       throw err;
     }
     return provider.chat(connection, model, { messages, tools: tools || [], options });
-  }, { startAt: skipPrimary ? 1 : 0 });
+  }, { startAt: skipPrimary ? 1 : 0, order });
 }
 
 /**
@@ -130,9 +144,9 @@ function chat({ purpose = "chat", messages, tools, options, skipPrimary = false 
  *   { supported: true|false|null, modelId, displayName } — null 은 "알 수 없음"(그대로 시도한다)
  *   제공자가 알려 줄 수 없으면 항상 true 로 본다.
  */
-async function toolCallSupport(purpose = "chat") {
+async function toolCallSupport(purpose = "chat", order) {
   try {
-    const [first] = resolveCandidates(purpose);
+    const [first] = resolveCandidates(purpose, order);
     if (!first) return { supported: null, modelId: null, displayName: null };
     const provider = getProvider(first.connection.type);
     const base = { modelId: first.model.id, displayName: first.model.displayName || first.model.model };

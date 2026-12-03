@@ -39,12 +39,19 @@ function emptyRegistry() {
       chat: { modelId: null, fallbackModelId: null },
       embedding: { modelId: null, fallbackModelId: null, changedAt: null },
     },
+    // 답변을 누가 할지: "auto" = 해곰이 질문마다 고른다 (llm/router.js), "fixed" = routes.chat 의 기본 · 예비 모델
+    routing: { mode: "auto" },
   };
 }
 
 function withDefaults(parsed) {
   const base = emptyRegistry();
-  return { ...base, ...(parsed || {}), routes: { ...base.routes, ...((parsed && parsed.routes) || {}) } };
+  return {
+    ...base,
+    ...(parsed || {}),
+    routes: { ...base.routes, ...((parsed && parsed.routes) || {}) },
+    routing: { ...base.routing, ...((parsed && parsed.routing) || {}) },
+  };
 }
 
 function readRegistry() {
@@ -428,6 +435,16 @@ function updateRoutes(input) {
   });
 }
 
+/** 답변을 누가 할지 — 해곰이 고르기(auto) / 직접 정하기(fixed) */
+function updateRouting(input) {
+  const mode = input && input.mode;
+  if (mode !== "auto" && mode !== "fixed") throw new RegistryError("mode 는 'auto' 또는 'fixed' 여야 해요");
+  return updateRegistry((registry) => {
+    registry.routing = { ...registry.routing, mode, changedAt: new Date().toISOString() };
+    return registry.routing;
+  });
+}
+
 // ------------------------------------------
 // 최초 실행: config.json 의 LLM 설정을 레지스트리로 옮김
 //   llmProvider "ollama"(또는 없음) → 내장 Ollama 하나로 답변·임베딩
@@ -522,6 +539,7 @@ module.exports = {
   deleteModel,
   getModel,
   updateRoutes,
+  updateRouting,
   costOf,
   isExternal,
   looksInternal,

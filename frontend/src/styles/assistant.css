@@ -733,3 +733,25 @@
     padding: 9px 4px;
   }
 }
+
+/* 누가 답했는지 — 해곰이 고른 AI */
+.agent-answered {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  color: var(--ds-ink-3, #6b7385);
+}
+
+.agent-answered::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  vertical-align: 1px;
+  background: #22a06b;
+}
+
+.agent-answered.outside::before {
+  background: var(--ds-accent, #2b4eff);
+}

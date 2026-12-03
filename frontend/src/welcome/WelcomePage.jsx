@@ -183,7 +183,7 @@ export default function WelcomePage() {
 
   const id = STEPS[step];
   const hw = ai ? ai.hardware : null;
-  const localReady = Boolean(ai && ai.current.ready && ai.current.where === 'local');
+  const localReady = Boolean(ai && ai.current.ready && (ai.current.where === 'local' || (ai.current.local && ai.current.local.ready)));
   // 엔진이 꺼져 있거나 없어도, 런처가 받아서 켜 줄 수 있으면(managed) 물어본다
   const canLocal = Boolean(ai && hw.recommended && (ai.engine.online || ai.engine.managed));
   const pct = percent(job);
@@ -194,7 +194,7 @@ export default function WelcomePage() {
   const gmailConnected = Boolean(google.connected);
   const gmailCanSignIn = google.configured && !gmailConnected;
   // 가져온 AI: 방금 연결했거나, (Google 로그인에 다녀와 화면이 새로 열렸다면) 서버에 남아 있는 것
-  const externalLine = externalName || (ai && ai.current.ready && ai.current.where === 'external' ? ai.current.connectionName : '');
+  const externalLine = externalName || (ai && ai.current.ready && (ai.current.externals || []).length ? ai.current.externals.map((e) => e.name).join(', ') : '');
   const pickLine = (pick) => {
     if (!pick) return '안 씀';
     if (pick.signIn) return gmailConnected ? `${pick.label} 연결됨` : `${pick.label}${google.configured ? ' (아직 연결 안 함)' : ' (준비 중)'}`;
