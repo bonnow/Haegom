@@ -46,7 +46,9 @@ async function runOnModel(purpose, candidate, call, { fallback = false } = {}) {
   try {
     const result = await call(provider, runtime, candidate.model);
     // 비용은 요청 시점의 단가로 계산해서 누적 (나중에 단가를 바꿔도 과거 비용은 그대로)
-    const costUsd = registry.costOf(candidate.model.pricing, result.usage.promptTokens, result.usage.completionTokens);
+    let costUsd = registry.costOf(candidate.model.pricing, result.usage.promptTokens, result.usage.completionTokens);
+    // 바깥 AI 의 검색은 한 번마다 값이 따로 붙는다
+    if (result.searches && provider.webSearchFeeUsd) costUsd = (typeof costUsd === "number" ? costUsd : 0) + result.searches * provider.webSearchFeeUsd;
     usage.record({
       modelId: candidate.model.id,
       purpose,
@@ -159,6 +161,54 @@ function describeRoute(purpose = "chat") {
   }
 }
 
+// ------------------------------------------
+// 바깥 AI 의 검색 기능으로 찾아보기 (integrations/connectors/websearch.js 의 "ai" 제공자)
+//   검색을 할 줄 아는 제공자의 모델을 하나 고른다: 지금 답변에 쓰는 모델이 그런 모델이면 그것,
+//   아니면 그 연결에서 가장 싼 축(haiku · mini · flash), 그것도 없으면 처음 것.
+//   답변은 이 PC 의 AI 가 하고 검색만 바깥 AI 에게 시키는 구성도 그래서 된다.
+// ------------------------------------------
+function searchCandidate() {
+  if (!registry.registryExists()) return null;
+  const data = registry.readRegistry();
+  const usable = data.models
+    .map((model) => ({ model, connection: data.connections.find((c) => c.id === model.connectionId) }))
+    .filter((c) => c.connection && c.model.capabilities.includes("chat") && typeof getProvider(c.connection.type).webSearch === "function");
+  if (!usable.length) return null;
+  const chatId = data.routes.chat && data.routes.chat.modelId;
+  return usable.find((c) => c.model.id === chatId) || usable.find((c) => /haiku|mini|flash/i.test(c.model.model)) || usable[0];
+}
+
+/** 화면용: 바깥 AI 의 검색을 쓸 수 있는가 */
+function webSearchSupport() {
+  try {
+    const candidate = searchCandidate();
+    if (!candidate) return { available: false };
+    const provider = getProvider(candidate.connection.type);
+    return {
+      available: true,
+      provider: candidate.connection.type,
+      providerLabel: provider.label,
+      connectionName: candidate.connection.name,
+      model: candidate.model.displayName || candidate.model.model,
+      feeUsd: provider.webSearchFeeUsd || null,
+    };
+  } catch {
+    return { available: false };
+  }
+}
+
+async function webSearch({ query, limit, allowedDomains, blockedDomains }) {
+  const candidate = searchCandidate();
+  if (!candidate) {
+    const err = new Error("no AI connection that can search the web");
+    err.status = 503;
+    err.code = "no_search_ai";
+    throw err;
+  }
+  const result = await runOnModel("search", candidate, (provider, connection, model) => provider.webSearch(connection, model, { query, limit, allowedDomains, blockedDomains }));
+  return { results: result.results, summary: result.summary, searches: result.searches, model: result.model };
+}
+
 async function embedText(text, purpose = "embedding") {
   const result = await runWithRoute(purpose, (provider, connection, model) => provider.embed(connection, model, { input: text }));
   return result.embeddings[0] || null;
@@ -184,4 +234,4 @@ async function testModel(modelId, prompt) {
   return { kind: "embedding", dimensions: vector.length, preview: vector.slice(0, 6), usage: result.usage, latencyMs: result.latencyMs };
 }
 
-module.exports = { generate, chat, embedText, testModel, describeRoute, toolCallSupport, hasFallback };
+module.exports = { generate, chat, embedText, testModel, describeRoute, toolCallSupport, hasFallback, webSearch, webSearchSupport };

@@ -407,7 +407,10 @@ const outboundContext = require("../security/outboundContext");
 // 쉬운 설정에서 고를 수 있는 검색 서비스. 키 없이 되는 곳은 넣지 않았다 —
 // DuckDuckGo 는 프로그램이 물으면 사람인지 확인하는 문제를 내서 믿고 쓸 수 없다 (2026-12 확인).
 const EASY_SEARCH = {
+  // 연결해 둔 바깥 AI 가 직접 찾아본다 — 키가 필요 없다. 그런 AI 가 연결되어 있을 때만 고를 수 있다
+  ai: { label: "연결한 AI 의 검색", needsKey: false },
   tavily: {
+    needsKey: true,
     label: "Tavily",
     signupUrl: "https://app.tavily.com",
     free: "한 달에 1,000번까지 무료 (카드 등록 없음)",
@@ -421,8 +424,10 @@ function searchIntegration() {
 
 function searchStatus() {
   const found = searchIntegration();
-  const providers = Object.entries(EASY_SEARCH).map(([id, p]) => ({ id, ...p }));
-  if (!found) return { connected: false, providers };
+  const providers = Object.entries(EASY_SEARCH).filter(([, p]) => p.needsKey).map(([id, p]) => ({ id, ...p }));
+  // 바깥 AI 의 검색을 쓸 수 있는가 (Claude 를 연결해 두었으면 된다)
+  const ai = gateway.webSearchSupport();
+  if (!found) return { connected: false, providers, ai };
   const provider = (found.config && found.config.provider) || "";
   return {
     connected: true,
@@ -433,6 +438,7 @@ function searchStatus() {
     providerLabel: (websearch.internals.PROVIDERS[provider] || {}).label || provider,
     easy: Boolean(EASY_SEARCH[provider]),
     providers,
+    ai,
   };
 }
 
@@ -450,21 +456,27 @@ async function probeSearch(config, secrets) {
 async function connectSearch(req, body) {
   const provider = String(body.provider || "tavily");
   if (!EASY_SEARCH[provider]) throw Object.assign(new Error("고를 수 없는 검색 서비스예요"), { status: 400 });
-  const apiKey = String(body.apiKey || "").trim();
-  if (!apiKey) throw Object.assign(new Error("키를 붙여 넣어 주세요"), { status: 400 });
-  if (apiKey.length > 300 || /\s/.test(apiKey)) throw Object.assign(new Error("키가 맞지 않아 보여요. 처음부터 끝까지 그대로 복사했는지 확인해 주세요."), { status: 400 });
+  const needsKey = EASY_SEARCH[provider].needsKey;
+  const apiKey = needsKey ? String(body.apiKey || "").trim() : "";
+  if (needsKey) {
+    if (!apiKey) throw Object.assign(new Error("키를 붙여 넣어 주세요"), { status: 400 });
+    if (apiKey.length > 300 || /\s/.test(apiKey)) throw Object.assign(new Error("키가 맞지 않아 보여요. 처음부터 끝까지 그대로 복사했는지 확인해 주세요."), { status: 400 });
+  } else if (!gateway.webSearchSupport().available) {
+    throw Object.assign(new Error("검색을 할 수 있는 AI 가 아직 연결되지 않았어요. 설정 › AI 에서 Claude 를 먼저 연결해 주세요."), { status: 400 });
+  }
+  const secrets = needsKey ? { apiKey } : {};
 
-  const probe = await probeSearch({ provider }, { apiKey });
+  const probe = await probeSearch({ provider }, secrets);
 
   const existing = searchIntegration();
   const saved = await (existing
-    ? integrationStore.updateIntegration(existing.id, { name: existing.name, enabled: true, config: { provider, endpoint: "" }, secrets: { apiKey } })
+    ? integrationStore.updateIntegration(existing.id, { name: existing.name, enabled: true, config: { provider, endpoint: "" }, secrets })
     : integrationStore.createIntegration({
         type: "websearch",
         name: "인터넷 검색",
         // 작은 사무실에는 먼저 찾아볼 사내 지식이 없다 — 세부 설정에서 다시 켤 수 있다
         config: { provider, language: "", fetchPages: true, internalFirst: false },
-        secrets: { apiKey },
+        secrets,
       }));
   record(req, "easy.search.connected", { provider, integration: saved.id, replaced: Boolean(existing) });
   return { ...searchStatus(), tested: probe };

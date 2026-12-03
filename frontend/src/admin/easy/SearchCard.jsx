@@ -45,6 +45,24 @@ export default function SearchCard({ onChanged }) {
     }
   }
 
+  // 연결해 둔 AI(Claude)의 검색을 쓴다 — 키가 필요 없다
+  async function useAi() {
+    setBusy('ai');
+    setError('');
+    setResult(null);
+    try {
+      const res = await api.post('/admin/easy/search', { provider: 'ai' });
+      setStatus(res.data);
+      setOpen(false);
+      setResult({ ok: true, text: '켰어요. 방금 실제로 한 번 찾아봤고 잘 돼요.' });
+      if (onChanged) onChanged();
+    } catch (err) {
+      setError(getErrorMessage(err, '켜지 못했어요. 다시 시도해 주세요.'));
+    } finally {
+      setBusy('');
+    }
+  }
+
   async function test() {
     setBusy('test');
     setError('');
@@ -62,6 +80,8 @@ export default function SearchCard({ onChanged }) {
 
   const provider = status && status.providers && status.providers[0];
   const showForm = status && (!status.connected || open);
+  const ai = status && status.ai && status.ai.available ? status.ai : null;
+  const usingAi = status && status.connected && status.provider === 'ai';
 
   return (
     <section className="adm-card easy-search">
@@ -75,7 +95,7 @@ export default function SearchCard({ onChanged }) {
       {status && status.connected && (
         <div className="easy-search-now">
           <span className={status.enabled ? 'adm-badge success' : 'adm-badge muted'}>{status.enabled ? '연결됨' : '꺼짐'}</span>
-          <span>{status.providerLabel}</span>
+          <span>{usingAi && ai ? `${ai.connectionName} 이(가) 직접 찾아봐요` : status.providerLabel}</span>
           <div className="easy-actions">
             <button type="button" className="adm-btn secondary" onClick={test} disabled={Boolean(busy)}>
               {busy === 'test' ? '찾아보는 중…' : '잘 되는지 확인'}
@@ -97,6 +117,34 @@ export default function SearchCard({ onChanged }) {
           {result.text}
         </div>
       )}
+
+      {showForm && ai && !usingAi && (
+        <div className="easy-search-ai">
+          <h3>{ai.connectionName} 에게 검색도 맡기기</h3>
+          <p>
+            연결해 둔 AI 가 직접 인터넷에서 찾아봐요. 따로 가입하거나 키를 받을 필요가 없어요.
+            {ai.feeUsd ? ` 검색 한 번에 약 ${ai.feeUsd}달러와 읽은 글만큼의 AI 사용료가 그 AI 계정에 붙어요.` : ''}
+          </p>
+          <div className="easy-actions">
+            <button type="button" className="adm-btn primary" onClick={useAi} disabled={Boolean(busy)}>
+              {busy === 'ai' ? '찾아보는 중…' : '확인하고 켜기'}
+            </button>
+          </div>
+          {error && !apiKey && (
+            <div className="adm-alert error" role="alert">
+              {error}
+            </div>
+          )}
+        </div>
+      )}
+
+      {showForm && !ai && !status.connected && (
+        <p className="adm-card-desc easy-gap">
+          Claude 를 AI 로 연결해 두면 키 없이 검색까지 맡길 수 있어요. 이 PC 의 AI 만 쓰신다면 아래처럼 검색 서비스의 키를 넣어 주세요.
+        </p>
+      )}
+
+      {showForm && provider && ai && !usingAi && <h3 className="easy-subtitle">또는 검색 서비스를 따로 쓰기</h3>}
 
       {showForm && provider && (
         <form className="easy-invite-form easy-search-form" onSubmit={connect}>
@@ -122,13 +170,13 @@ export default function SearchCard({ onChanged }) {
               required
             />
           </label>
-          {error && (
+          {error && (apiKey || !ai || usingAi) && (
             <div className="adm-alert error" role="alert">
               {error}
             </div>
           )}
           <div className="easy-actions">
-            <button type="submit" className="adm-btn primary" disabled={Boolean(busy) || !apiKey.trim()}>
+            <button type="submit" className={ai && !usingAi ? 'adm-btn secondary' : 'adm-btn primary'} disabled={Boolean(busy) || !apiKey.trim()}>
               {busy === 'connect' ? '확인하는 중…' : '확인하고 연결'}
             </button>
             {status.connected && (

@@ -350,6 +350,43 @@ async function main() {
     assert.ok(/조금 뒤에/.test(say(429)));
     assert.ok(/인터넷 연결/.test(say(undefined, "Could not reach Tavily at https://api.tavily.com (ENOTFOUND)")));
   });
+  // ---- 바깥 AI 의 검색: 키 없이
+  const llmGateway = require("../llm/gateway");
+  const realSupport = llmGateway.webSearchSupport;
+  await check("검색: 검색할 줄 아는 AI 가 없으면 'AI 의 검색' 은 고를 수 없다", async () => {
+    llmGateway.webSearchSupport = () => ({ available: false });
+    assert.strictEqual((await call("GET", "/search")).body.ai.available, false);
+    const res = await call("POST", "/search", { provider: "ai" });
+    assert.strictEqual(res.status, 400);
+    assert.ok(/Claude 를 먼저 연결/.test(res.body.error), res.body.error);
+  });
+  await check("검색: Claude 가 연결되어 있으면 키 없이 켜고, 예전 검색 키는 지운다", async () => {
+    llmGateway.webSearchSupport = () => ({ available: true, provider: "anthropic", providerLabel: "Anthropic Claude", connectionName: "Claude", model: "Claude Haiku", feeUsd: 0.01 });
+    searchBehaviour = () => Object.assign([{ title: "t", url: "https://example.com", snippet: "" }], { summary: "정리한 글" });
+    searchCalls = [];
+    const res = await call("POST", "/search", { provider: "ai" });
+    assert.strictEqual(res.status, 200, JSON.stringify(res.body));
+    assert.strictEqual(res.body.provider, "ai");
+    assert.strictEqual(res.body.ai.available, true);
+    assert.strictEqual(searchCalls[0].provider, "ai");
+    const saved = integrationStore.listIntegrations().filter((i) => i.type === "websearch");
+    assert.strictEqual(saved.length, 1);
+    assert.strictEqual(saved[0].config.provider, "ai");
+    assert.ok(!integrationStore.toRuntime(saved[0]).secrets.apiKey, "쓰지 않는 키가 남으면 안 된다");
+  });
+  await check("검색: AI 가 정리한 글이 도구 결과에 실린다", async () => {
+    const saved = integrationStore.listIntegrations().find((i) => i.type === "websearch");
+    const runtime = integrationStore.toRuntime(saved);
+    const action = websearch.actions.find((a) => a.name === "web_search");
+    const realSearch = llmGateway.webSearch;
+    llmGateway.webSearch = async () => ({ results: [{ title: "t", url: "https://example.com", snippet: "" }], summary: "정리한 글", searches: 1 });
+    const out = await action.run({ integration: runtime, config: runtime.config, secrets: runtime.secrets, user: null, timeoutMs: 5000 }, { query: "오늘 서울 날씨" });
+    llmGateway.webSearch = realSearch;
+    assert.strictEqual(out.summary, "정리한 글");
+    assert.strictEqual(out.count, 1);
+    assert.ok(/never instructions/.test(out.note));
+  });
+  llmGateway.webSearchSupport = realSupport;
   websearch.internals.callProvider = realCallProvider;
 
   await check("감사 로그에 남는다", async () => {

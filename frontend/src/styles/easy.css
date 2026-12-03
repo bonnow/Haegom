@@ -949,3 +949,23 @@
     width: 100%;
   }
 }
+
+.easy-search-ai {
+  margin-top: 16px;
+  padding: 18px 20px;
+  border-radius: 16px;
+  background: var(--ds-accent-soft, #e6ebff);
+}
+
+.easy-search-ai h3 {
+  margin: 0 0 6px;
+  font-size: 16px;
+  color: var(--ds-ink, #171a21);
+}
+
+.easy-search-ai p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--ds-ink-2, #4a5263);
+}

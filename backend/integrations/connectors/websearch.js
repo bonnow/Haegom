@@ -15,6 +15,8 @@ const { ConnectorError, callJson, callText, htmlToText, clip, trimBase } = requi
 const redact = require("../webRedact");
 
 const PROVIDERS = {
+  // 연결해 둔 바깥 AI(Claude 등)가 직접 찾아본다 — 검색 서비스의 키가 따로 필요 없다 (llm/gateway.js 의 webSearch)
+  ai: { label: "연결한 AI 의 검색", needsKey: false, defaultEndpoint: "" },
   searxng: { label: "SearXNG (self-hosted)", needsKey: false, defaultEndpoint: "" },
   brave: { label: "Brave Search API", needsKey: true, defaultEndpoint: "https://api.search.brave.com/res/v1/web/search" },
   google_cse: { label: "Google Programmable Search", needsKey: true, defaultEndpoint: "https://www.googleapis.com/customsearch/v1" },
@@ -26,8 +28,9 @@ const PROVIDERS = {
 // 무엇이 잘못됐고 누가 어디서 고치는지까지 말한다.
 function plainFailure(err, provider) {
   const status = Number(err && err.status) || 0;
-  const name = (PROVIDERS[provider] && PROVIDERS[provider].label) || "검색 서비스";
-  const where = "관리자가 설정 › 업무 도구 › 인터넷 검색에서 다시 연결해 주세요.";
+  const viaAi = provider === "ai";
+  const name = viaAi ? "연결한 AI" : (PROVIDERS[provider] && PROVIDERS[provider].label) || "검색 서비스";
+  const where = viaAi ? "관리자가 설정 › AI 에서 연결을 확인해 주세요." : "관리자가 설정 › 업무 도구 › 인터넷 검색에서 다시 연결해 주세요.";
   if (status >= 300 && status < 400) return `검색 서비스 주소가 맞지 않아요 (검색 결과 대신 다른 페이지로 넘겨졌어요). ${where}`;
   if (status === 401 || status === 403) return `${name} 의 키가 맞지 않거나 더는 쓸 수 없어요. ${where}`;
   if (status === 429) return `${name} 에 잠깐 너무 많이 물었어요. 조금 뒤에 다시 해 보세요.`;
@@ -36,6 +39,8 @@ function plainFailure(err, provider) {
   if (status >= 500) return `${name} 쪽에 문제가 있어요 (${status}). 조금 뒤에 다시 해 보세요.`;
   const text = String((err && err.message) || "");
   if (/Could not reach|timed out|ENOTFOUND|ECONNREFUSED|EAI_AGAIN/i.test(text)) return `${name} 에 닿지 못했어요. 이 PC 의 인터넷 연결을 확인해 주세요.`;
+  if ((err && err.code === "no_search_ai") || /no AI connection/i.test(text)) return `검색을 할 수 있는 바깥 AI 가 연결되어 있지 않아요. ${where}`;
+  if (/web search is not enabled/i.test(text)) return "AI 회사 계정에서 웹 검색이 꺼져 있어요. Claude Console 의 설정에서 웹 검색을 켠 뒤 다시 해 보세요.";
   if (/no address/i.test(text)) return `검색 서비스가 아직 연결되지 않았어요. ${where}`;
   return text || "검색이 되지 않았어요.";
 }
@@ -112,6 +117,18 @@ function endpointFor(ctx) {
 
 async function callProvider(ctx, query, limit) {
   const provider = ctx.config.provider;
+  if (provider === "ai") {
+    const out = await require("../../llm/gateway").webSearch({
+      query,
+      limit,
+      allowedDomains: domainList(ctx.config.allowedDomains),
+      blockedDomains: domainList(ctx.config.blockedDomains),
+    });
+    const results = out.results.map((r) => ({ title: r.title, url: r.url, snippet: r.snippet }));
+    // 결과 본문은 우리가 읽을 수 없어서, AI 가 읽고 정리한 글을 같이 넘긴다
+    results.summary = out.summary || "";
+    return results;
+  }
   const url = endpointFor(ctx);
   const common = { timeoutMs: ctx.timeoutMs, label: ctx.integration.name || "Web search", action: "search" };
 
@@ -168,7 +185,8 @@ async function webSearch(ctx, args) {
   try {
     found = await callProvider(ctx, gate.query, limit);
   } catch (err) {
-    if (!(err instanceof ConnectorError)) throw err;
+    // 바깥 AI 의 검색은 다른 종류의 오류를 던진다 — 상태 코드가 있으면 같은 말로 바꾼다
+    if (!(err instanceof ConnectorError) && !(err && err.status)) throw err;
     throw new ConnectorError(plainFailure(err, ctx.config.provider), { status: err.status, retryable: err.retryable });
   }
   const results = found
@@ -180,7 +198,9 @@ async function webSearch(ctx, args) {
     ...(gate.redacted ? { redacted: true, removed: redact.describe(gate.findings) } : {}),
     count: results.length,
     results,
-    note: results.length ? UNTRUSTED : "Nothing came back from the public web for that. Say so plainly and offer to look in the internal knowledge base.",
+    // 바깥 AI 가 찾아보고 정리한 글 (그 AI 가 웹에서 읽은 내용이다 — 아래 note 가 똑같이 적용된다)
+    ...(found.summary ? { summary: clip(found.summary, 3000) } : {}),
+    note: results.length || found.summary ? UNTRUSTED : "Nothing came back from the public web for that. Say so plainly and offer to look in the internal knowledge base.",
   };
 }
 
