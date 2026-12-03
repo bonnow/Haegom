@@ -6,6 +6,8 @@ const store = require("./store");
 const oidc = require("./oidc");
 const saml = require("./saml");
 const mfa = require("./mfa");
+const accounts = require("./accounts");
+const { requireOwner } = require("./middleware");
 const { hashPassword, validatePasswordStrength } = require("./password");
 
 const router = express.Router();
@@ -32,8 +34,10 @@ function settingsView(config) {
       samlAuthnContext: mfa.DEFAULT_SAML_AUTHN_CONTEXT,
     },
     providers: config.providers.map((p) => store.toAdminView(p, config.publicBaseUrl)),
-    localAdmins: config.localAdmins.map((admin) => ({
+    // 이 화면은 설정을 바꿀 수 있는 사람(주인 · 관리자)만 보여 준다. 직원은 쉬운 설정 › 직원 에서 다룬다
+    localAdmins: config.localAdmins.filter((admin) => admin.rank !== "member").map((admin) => ({
       username: admin.username,
+      rank: admin.rank,
       displayName: admin.displayName,
       email: admin.email || "",
       createdAt: admin.createdAt,
@@ -182,7 +186,7 @@ router.post("/providers/test", async (req, res) => {
 // ------------------------------------------
 // 로컬 관리자 계정 (break-glass)
 // ------------------------------------------
-router.post("/local-admins", async (req, res) => {
+router.post("/local-admins", requireOwner, async (req, res) => {
   const body = req.body || {};
   const username = store.str(body.username);
   if (!USERNAME_RE.test(username)) {
@@ -201,6 +205,7 @@ router.post("/local-admins", async (req, res) => {
       username,
       displayName: store.str(body.displayName) || username,
       email,
+      rank: "admin",
       passwordHash,
       createdAt: new Date().toISOString(),
     });
@@ -217,6 +222,9 @@ router.put("/local-admins/:username", async (req, res) => {
   const { config } = await store.updateAuthConfig((config) => {
     const admin = config.localAdmins.find((a) => a.username === req.params.username);
     if (!admin) throw Object.assign(new Error("관리자 계정을 찾을 수 없어요"), { status: 404 });
+    if (admin.username !== req.user.username && !accounts.canManage(req.user.rank, admin.rank)) {
+      throw Object.assign(new Error("이 계정은 주인만 바꿀 수 있어요"), { status: 403 });
+    }
     admin.email = email;
     if (displayName) admin.displayName = displayName;
   }, req.user.username);
@@ -230,6 +238,7 @@ router.delete("/local-admins/:username/mfa", async (req, res) => {
   const current = store.readAuthConfig();
   const target = current.localAdmins.find((a) => a.username === req.params.username);
   if (!target) return res.status(404).json({ error: "관리자 계정을 찾을 수 없어요" });
+  if (!accounts.canManage(req.user.rank, target.rank)) return res.status(403).json({ error: "이 계정은 주인만 바꿀 수 있어요" });
   if (!mfa.isEnrolled(target)) return res.status(409).json({ error: "이 계정은 2단계 인증이 이미 꺼져 있어요" });
 
   const { config } = await store.updateAuthConfig((config) => {
@@ -244,10 +253,10 @@ router.delete("/local-admins/:username/mfa", async (req, res) => {
   res.json(settingsView(config));
 });
 
-router.delete("/local-admins/:username", async (req, res) => {
-  if (!store.readAuthConfig().localAdmins.some((a) => a.username === req.params.username)) {
-    return res.status(404).json({ error: "관리자 계정을 찾을 수 없어요" });
-  }
+router.delete("/local-admins/:username", requireOwner, async (req, res) => {
+  const doomed = store.readAuthConfig().localAdmins.find((a) => a.username === req.params.username);
+  if (!doomed) return res.status(404).json({ error: "관리자 계정을 찾을 수 없어요" });
+  if (doomed.rank === "owner") return res.status(400).json({ error: "주인 계정은 지울 수 없어요" });
   const { config } = await store.updateAuthConfig((config) => {
     if (config.localAdmins.length <= 1) {
       throw new store.ValidationError("관리자 계정은 하나 이상 남아 있어야 해요");

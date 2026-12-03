@@ -20,12 +20,14 @@ import { RequireAuth } from './auth/RequireAuth';
 import { useAuth } from './auth/useAuth';
 import LoginPage from './pages/LoginPage';
 import SetupPage from './pages/SetupPage';
+import InvitePage from './pages/InvitePage';
 import WelcomePage from './welcome/WelcomePage';
 
 import PortalLayout from './portal/PortalLayout';
 import HomePage from './portal/HomePage';
 import WidgetPage from './portal/WidgetPage';
 import HistoryPage from './portal/HistoryPage';
+import AccountPage from './portal/AccountPage';
 
 import AdminLayout from './admin/AdminLayout';
 import AuthSettingsPage from './admin/pages/AuthSettingsPage';
@@ -60,7 +62,7 @@ import EasySafetyPage from './admin/easy/EasySafetyPage';
 
 // ==========================================
 // 라우팅
-//   /login, /setup          → 공개
+//   /login, /setup, /invite → 공개
 //   /, /widgets, /history   → 로그인 필요 (임직원 포털)
 //   /admin/*                → admin 역할 필요
 //     /admin/easy/*         → 쉬운 설정 (IT 담당자가 없는 사무실용, 기본)
@@ -84,6 +86,8 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/setup" element={<SetupPage />} />
+      {/* 초대 링크 · 비밀번호 재설정 링크 (로그인 전에 연다) */}
+      <Route path="/invite/:token" element={<InvitePage />} />
       {/* 처음 시작하기: 계정을 만든 직후 한 화면씩 (AI → 업무 도구 → 끝) */}
       <Route
         path="/welcome"
@@ -104,6 +108,7 @@ export default function App() {
         <Route index element={<HomePage />} />
         <Route path="widgets" element={<EmployeesOnly><WidgetPage /></EmployeesOnly>} />
         <Route path="history" element={<HistoryPage />} />
+        <Route path="account" element={<AccountPage />} />
       </Route>
 
       <Route

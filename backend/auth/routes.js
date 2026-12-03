@@ -7,6 +7,7 @@ const oidc = require("./oidc");
 const saml = require("./saml");
 const mfa = require("./mfa");
 const totp = require("./totp");
+const accounts = require("./accounts");
 const qr = require("./qr");
 const { hashPassword, verifyPassword, getDummyHash, validatePasswordStrength } = require("./password");
 const { buildSsoUser, buildLocalAdminUser, sanitizeReturnTo, toPublicUser } = require("./identity");
@@ -147,6 +148,8 @@ router.post("/setup", authLimiter, async (req, res, next) => {
       username,
       displayName: store.str(body.displayName) || username,
       email,
+      // 처음 만든 계정이 주인이다
+      rank: "owner",
       passwordHash: await hashPassword(body.password),
       createdAt: new Date().toISOString(),
     };
@@ -192,6 +195,12 @@ router.post("/local/login", authLimiter, async (req, res, next) => {
       const count = await loginThrottle.recordFailure(req.ip, username);
       audit("local.login.failed", { username, ip: req.ip, count }, req);
       return res.status(401).json({ error: "아이디나 비밀번호가 맞지 않아요" });
+    }
+
+    // 비밀번호가 맞은 뒤에만 알려 준다 (계정이 있는지 떠보는 데 쓰이지 않게)
+    if (admin.disabled) {
+      audit("local.login.denied", { username: admin.username, ip: req.ip, reason: "disabled" }, req);
+      return res.status(403).json({ error: "이 계정은 잠겨 있어요. 회사 관리자에게 문의해 주세요." });
     }
 
     const step = mfa.localNextStep(admin, config.mfa);
@@ -333,7 +342,7 @@ router.post("/local/mfa/cancel", (req, res) => {
 function requireLocalAccount(req, res, next) {
   if (!req.user) return res.status(401).json({ error: "unauthenticated" });
   if (req.user.authType !== "local") {
-    return res.status(400).json({ error: "여기의 2단계 인증은 관리자 계정용이에요. SSO 계정은 로그인 시스템의 2단계 인증을 써요." });
+    return res.status(400).json({ error: "여기는 해곰 계정용이에요. 회사 계정(SSO)은 회사 로그인 시스템에서 바꿔요." });
   }
   next();
 }
@@ -441,6 +450,133 @@ router.post("/mfa/disable", authLimiter, requireAuth, requireLocalAccount, async
 
     const after = store.readAuthConfig();
     req.session.save(() => res.json(mfa.localStatus(findLocalAdmin(after, req.user.username), after.mfa)));
+  } catch (e) {
+    next(e);
+  }
+});
+
+// ------------------------------------------
+// 초대 · 비밀번호 재설정 링크 (로그인하지 않은 사람이 연다)
+//   링크는 한 번만 쓸 수 있고, 값은 서버에 해시로만 있다 (auth/accounts.js).
+//   없는 링크 · 지난 링크 · 이미 쓴 링크는 구별하지 않고 같은 답을 준다.
+// ------------------------------------------
+const INVITE_GONE = { error: "이 링크는 쓸 수 없어요. 이미 썼거나 기간이 지났어요. 회사 관리자에게 새 링크를 부탁해 주세요.", code: "invite_gone" };
+
+router.get("/invite/:token", authLimiter, (req, res) => {
+  const config = store.readAuthConfig();
+  const invite = accounts.findInviteByToken(config, req.params.token);
+  if (!invite || !config.localLoginEnabled) return res.status(404).json(INVITE_GONE);
+  const account = accounts.findAccount(config, invite.username);
+  if (invite.kind === "reset" && (!account || account.disabled)) return res.status(404).json(INVITE_GONE);
+  if (invite.kind === "invite" && account) return res.status(404).json(INVITE_GONE);
+  const inviter = accounts.findAccount(config, invite.createdBy);
+  res.json({
+    kind: invite.kind,
+    username: invite.username,
+    displayName: invite.kind === "reset" ? account.displayName || "" : invite.displayName || "",
+    rank: invite.kind === "invite" ? invite.rank : account.rank,
+    invitedBy: inviter ? inviter.displayName || inviter.username : "",
+    expiresAt: invite.expiresAt,
+  });
+});
+
+router.post("/invite/:token", authLimiter, async (req, res, next) => {
+  try {
+    const body = req.body || {};
+    const current = store.readAuthConfig();
+    if (!current.localLoginEnabled || !accounts.findInviteByToken(current, req.params.token)) return res.status(404).json(INVITE_GONE);
+
+    const weak = validatePasswordStrength(body.password);
+    if (weak) return res.status(400).json({ error: weak });
+    const displayName = store.str(body.displayName).slice(0, 80);
+    const passwordHash = await hashPassword(body.password);
+
+    // 잠금 안에서 다시 찾고, 쓰는 순간 지운다 (같은 링크를 두 번 쓰지 못하게)
+    const { result } = await store.updateAuthConfig((config) => {
+      const invite = accounts.findInviteByToken(config, req.params.token);
+      if (!invite) throw Object.assign(new Error(INVITE_GONE.error), { status: 404 });
+      const existing = accounts.findAccount(config, invite.username);
+      let account;
+      if (invite.kind === "invite") {
+        if (existing) throw Object.assign(new Error(INVITE_GONE.error), { status: 404 });
+        account = {
+          username: invite.username,
+          displayName: displayName || invite.displayName || invite.username,
+          email: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(invite.username) ? invite.username.toLowerCase() : "",
+          rank: invite.rank === "admin" ? "admin" : "member",
+          passwordHash,
+          createdAt: new Date().toISOString(),
+          invitedBy: invite.createdBy || "",
+        };
+        config.localAdmins.push(account);
+      } else {
+        if (!existing || existing.disabled) throw Object.assign(new Error(INVITE_GONE.error), { status: 404 });
+        account = existing;
+        account.passwordHash = passwordHash;
+        // 비밀번호를 다시 정한 이유는 대개 "잊었다" 또는 "누가 아는 것 같다" 이다 — 열려 있는 세션을 끊는다
+        account.sessionsValidFrom = new Date().toISOString();
+      }
+      config.invites = config.invites.filter((i) => i.id !== invite.id);
+      return { username: account.username, kind: invite.kind };
+    }, "invite");
+
+    const config = store.readAuthConfig();
+    const account = accounts.findAccount(config, result.username);
+    audit(result.kind === "invite" ? "invite.accepted" : "password.reset", { username: account.username, ip: req.ip, rank: account.rank });
+    await loginThrottle.clear(req.ip, account.username);
+
+    const step = mfa.localNextStep(account, config.mfa);
+    if (step !== "none") {
+      await startMfaPending(req, { username: account.username, step });
+      return res.json({
+        mfaRequired: true,
+        step,
+        username: account.username,
+        recoveryAvailable: step === "verify" && ((account.mfa && account.mfa.recoveryCodes) || []).some((c) => !c.usedAt),
+      });
+    }
+    const user = buildLocalAdminUser(account);
+    await establishSession(req, user);
+    res.json({ user: toPublicUser(user) });
+  } catch (e) {
+    if (e.status === 404) return res.status(404).json(INVITE_GONE);
+    next(e);
+  }
+});
+
+// ------------------------------------------
+// 본인 비밀번호 바꾸기 (지금 비밀번호를 알아야 한다)
+//   다른 기기에 열려 있는 세션은 끊고, 지금 이 세션만 남긴다.
+// ------------------------------------------
+router.post("/password", authLimiter, requireAuth, requireLocalAccount, async (req, res, next) => {
+  try {
+    const body = req.body || {};
+    const account = accounts.findAccount(store.readAuthConfig(), req.user.username);
+    if (!account) return res.status(401).json({ error: "unauthenticated" });
+    if (await loginThrottle.isLocked(req.ip, account.username)) {
+      return res.status(429).json({ error: "여러 번 틀렸어요. 잠시 뒤에 다시 해 보세요." });
+    }
+    if (!(await verifyPassword(String(body.currentPassword || ""), account.passwordHash))) {
+      const count = await loginThrottle.recordFailure(req.ip, account.username);
+      audit("password.change.failed", { username: account.username, ip: req.ip, count }, req);
+      return res.status(401).json({ error: "지금 비밀번호가 맞지 않아요" });
+    }
+    const weak = validatePasswordStrength(body.newPassword);
+    if (weak) return res.status(400).json({ error: weak });
+    if (body.newPassword === body.currentPassword) return res.status(400).json({ error: "지금 비밀번호와 다른 것으로 정해 주세요" });
+
+    const passwordHash = await hashPassword(body.newPassword);
+    const validFrom = Date.now();
+    await store.updateAuthConfig((config) => {
+      const target = accounts.findAccount(config, req.user.username);
+      if (!target) throw Object.assign(new Error("계정을 찾을 수 없어요"), { status: 404 });
+      target.passwordHash = passwordHash;
+      target.sessionsValidFrom = new Date(validFrom).toISOString();
+    }, req.user.username);
+
+    req.session.user.loginAt = validFrom;
+    audit("password.changed", { username: req.user.username, ip: req.ip });
+    req.session.save(() => res.json({ success: true }));
   } catch (e) {
     next(e);
   }

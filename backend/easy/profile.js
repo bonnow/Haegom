@@ -246,9 +246,10 @@ function buildChecklist(s) {
     },
     {
       id: "people",
-      title: "직원이 들어올 수 있게 하기",
+      title: "직원 초대하기",
       detail: "혼자 쓰신다면 건너뛰어도 돼요.",
-      done: Number(s.loginMethods) > 0,
+      // 초대해서 들어온 사람이 있거나, 회사 계정 로그인을 연결했으면 끝난 것으로 본다
+      done: Number(s.loginMethods) > 0 || Number(s.peopleCount) > 1,
       optional: true,
       to: "/admin/easy/people",
     },

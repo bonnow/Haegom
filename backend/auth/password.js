@@ -39,10 +39,10 @@ function getDummyHash() {
 
 function validatePasswordStrength(password) {
   if (typeof password !== "string" || password.length < 12) {
-    return "Password must be at least 12 characters";
+    return "비밀번호는 12자 이상이어야 해요";
   }
   if (password.length > 256) {
-    return "Password is too long";
+    return "비밀번호가 너무 길어요";
   }
   return null;
 }

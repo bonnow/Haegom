@@ -5,9 +5,10 @@
 // ==========================================
 const store = require("./store");
 const { createSessionMiddleware } = require("./session");
-const { attachUser, requireAuth, requireRole, requireInternal } = require("./middleware");
+const { attachUser, requireAuth, requireRole, requireInternal, requireOwner } = require("./middleware");
 const authRoutes = require("./routes");
 const adminAuthRoutes = require("./adminRoutes");
+const peopleRoutes = require("./peopleRoutes");
 
 function setupAuth(app) {
   // 리버스 프록시(HTTPS 종료) 뒤에서 운영 시: TRUST_PROXY=1
@@ -21,6 +22,8 @@ function setupAuth(app) {
 
   app.use("/api/auth", authRoutes);
   app.use("/api/admin/auth", requireRole("admin"), adminAuthRoutes);
+  // 사람 관리 (초대 · 역할 · 잠금 · 내보내기) — 쉬운 설정 › 직원
+  app.use("/api/admin/people", requireRole("admin"), peopleRoutes);
 }
 
 // DB 준비 후 호출: 설치 직후라면 콘솔에 초기 설정 코드 출력
@@ -39,4 +42,4 @@ function authErrorHandler(err, req, res, next) {
   res.status(status).json({ error: status >= 500 ? "Internal server error" : err.message });
 }
 
-module.exports = { setupAuth, startAuth, requireAuth, requireRole, requireInternal, authErrorHandler };
+module.exports = { setupAuth, startAuth, requireAuth, requireRole, requireInternal, requireOwner, authErrorHandler };

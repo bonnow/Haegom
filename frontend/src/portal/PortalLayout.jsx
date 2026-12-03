@@ -92,7 +92,7 @@ export default function PortalLayout() {
                 <strong>{user.displayName}</strong>
                 <span>{user.email || user.username}</span>
                 <span className="haegom-user-menu-meta">
-                  {user.role === 'admin' ? '관리자' : user.kind === 'external' ? '고객' : '직원'}
+                  {user.rank === 'owner' ? '주인' : user.role === 'admin' ? '관리자' : user.kind === 'external' ? '고객' : '직원'}
                 </span>
               </div>
               {user.role === 'admin' && (
@@ -100,6 +100,9 @@ export default function PortalLayout() {
                   <Icon name="settings" size={18} /> 설정
                 </Link>
               )}
+              <Link to="/account" className="haegom-user-menu-item" role="menuitem" onClick={() => setIsUserMenuOpen(false)}>
+                <Icon name="user" size={18} /> 내 계정
+              </Link>
               <button type="button" className="haegom-user-menu-item" role="menuitem" onClick={logout}>
                 <Icon name="logout" size={18} /> 로그아웃
               </button>

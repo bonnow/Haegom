@@ -131,7 +131,6 @@ export default function LanAccessCard() {
             <li>공유기가 이 PC 의 주소를 바꾸면 위 주소도 바뀌어요. 안 열리면 이 화면에서 주소를 다시 확인해 주세요.</li>
             {lan.platform === 'win32' && <li>윈도우가 “액세스 허용” 을 물으면 “개인 네트워크” 에 체크하고 허용해 주세요.</li>}
             {lan.platform === 'darwin' && <li>맥이 “들어오는 네트워크 연결을 허용하겠습니까?” 를 물으면 허용해 주세요.</li>}
-            <li>지금은 관리자 계정으로만 로그인할 수 있어요. 직원 계정은 곧 추가돼요.</li>
             <li>주소가 http 라서 같은 와이파이의 다른 사람이 내용을 엿볼 수 있어요. 손님용 와이파이에서는 꺼 주세요.</li>
           </ul>
           <div className="easy-actions">

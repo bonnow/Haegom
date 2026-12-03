@@ -100,8 +100,14 @@ export default function EasyHomePage() {
         </Link>
         <Link to="/admin/easy/people" className="easy-tile">
           <span className="easy-tile-label">직원</span>
-          <strong>관리자 {people.adminCount}명</strong>
-          <span>{people.loginMethods.length ? `직원 로그인: ${people.loginMethods.map((m) => m.name).join(', ')}` : '직원 로그인은 아직 없어요'}</span>
+          <strong>함께 쓰는 사람 {people.adminCount + (people.memberCount || 0)}명</strong>
+          <span>
+            {people.loginMethods.length
+              ? `회사 계정 로그인: ${people.loginMethods.map((m) => m.name).join(', ')}`
+              : people.memberCount
+                ? `주인 · 관리자 ${people.adminCount}명, 직원 ${people.memberCount}명`
+                : '직원을 초대할 수 있어요'}
+          </span>
         </Link>
         <Link to="/admin/easy/safety" className="easy-tile">
           <span className="easy-tile-label">안심</span>

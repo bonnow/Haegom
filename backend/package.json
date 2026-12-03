@@ -14,6 +14,7 @@
     "security:verify": "node security/cli.js verify",
     "mfa:check": "node auth/mfaSelftest.js && node auth/mfaFlowTest.js",
     "external:check": "node auth/externalCheck.js",
+    "people:check": "node auth/peopleCheck.js",
     "flows:check": "node skills/builtinCheck.js",
     "flows:run-check": "node skills/executorCheck.js",
     "tools:check": "node agent/toolSelectorCheck.js",

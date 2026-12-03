@@ -29,10 +29,10 @@ export function RequireAuth({ role, children }) {
         <div className="auth-card">
           <h1 className="auth-title">들어올 수 없어요</h1>
           <p className="auth-subtitle">
-            내 계정은 이 화면을 열 권한이 없어요. 관리자에게 로그인 시스템의 관리자 그룹에 추가해 달라고 하세요.
+            설정은 주인과 관리자만 볼 수 있어요.
           </p>
           <Link to="/" className="auth-primary-btn auth-link-btn">
-            포털로 돌아가기
+            해곰으로 돌아가기
           </Link>
         </div>
       </div>

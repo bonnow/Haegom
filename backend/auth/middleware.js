@@ -3,6 +3,7 @@
 // ==========================================
 const { readAuthConfig } = require("./store");
 const external = require("./external");
+const accounts = require("./accounts");
 
 function attachUser(req, res, next) {
   const user = req.session && req.session.user;
@@ -37,9 +38,13 @@ function attachUser(req, res, next) {
       if (config.localLoginEnabled === false) return req.session.destroy(() => next());
       const admin = config.localAdmins.find((a) => a.username === user.username);
       if (!admin) return req.session.destroy(() => next()); // 삭제된 계정
+      if (admin.disabled) return req.session.destroy(() => next()); // 잠근 계정
       // 비밀번호·MFA·역할이 바뀐 뒤에 만들어진 세션만 유효하다
       const validFrom = Date.parse(admin.sessionsValidFrom || "");
       if (Number.isFinite(validFrom) && user.loginAt < validFrom) return req.session.destroy(() => next());
+      // 역할이 바뀌면 다시 로그인하지 않아도 다음 요청부터 그 역할이다
+      user.rank = admin.rank;
+      user.role = accounts.roleFor(admin.rank);
       user.displayName = admin.displayName || admin.username;
       user.email = admin.email || (/^[^@\s]+@[^@\s]+$/.test(admin.username) ? admin.username : "");
     }
@@ -70,4 +75,11 @@ function requireInternal(req, res, next) {
   next();
 }
 
-module.exports = { attachUser, requireAuth, requireRole, requireInternal };
+/** 주인만 — 관리자를 정하거나 내보내는 일 */
+function requireOwner(req, res, next) {
+  if (!req.user) return res.status(401).json({ error: "unauthenticated" });
+  if (req.user.authType !== "local" || req.user.rank !== "owner") return res.status(403).json({ error: "주인만 할 수 있어요" });
+  next();
+}
+
+module.exports = { attachUser, requireAuth, requireRole, requireInternal, requireOwner };

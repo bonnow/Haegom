@@ -156,8 +156,10 @@ function peopleSummary() {
   const config = authStore.readAuthConfig();
   const providers = (config.providers || []).filter((p) => p.enabled);
   return {
-    adminCount: (config.localAdmins || []).length,
-    admins: (config.localAdmins || []).map((a) => ({ username: a.username, displayName: a.displayName || a.username })),
+    // 설정을 바꿀 수 있는 사람(주인 · 관리자)과 직원을 따로 센다
+    adminCount: (config.localAdmins || []).filter((a) => a.rank !== "member").length,
+    memberCount: (config.localAdmins || []).filter((a) => a.rank === "member").length,
+    admins: (config.localAdmins || []).filter((a) => a.rank !== "member").map((a) => ({ username: a.username, displayName: a.displayName || a.username })),
     loginMethods: providers.map((p) => ({ id: p.id, name: p.name, type: p.type })),
     localLoginEnabled: config.localLoginEnabled !== false,
   };
@@ -193,6 +195,7 @@ async function overview() {
       toolsEnabled: tools.enabled,
       loginMethods: people.loginMethods.length,
       adminCount: people.adminCount,
+      peopleCount: people.adminCount + people.memberCount,
     }),
   };
 }

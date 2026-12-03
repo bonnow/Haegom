@@ -1,0 +1,429 @@
+import { useCallback, useEffect, useState } from 'react';
+import { api, getErrorMessage } from '../../lib/api';
+
+// ==========================================
+// 쉬운 설정 > 직원 — 함께 쓰는 사람
+//   초대 링크 만들기, 역할 바꾸기, 잠그기, 내보내기, 비밀번호 다시 정하게 하기 (backend/auth/peopleRoutes.js)
+//   여기서 보이는 것은 이름 · 메일 · 역할 · 상태뿐이다. 다른 사람의 대화는 주인도 볼 수 없다.
+// ==========================================
+const RANK_LABELS = { owner: '주인', admin: '관리자', member: '직원' };
+const MFA_CHOICES = [
+  { value: 'off', label: '쓰지 않기', hint: '비밀번호만으로 들어와요.' },
+  { value: 'optional', label: '각자 정하기', hint: '쓰고 싶은 사람만 내 계정에서 켜요.' },
+  { value: 'required', label: '모두 쓰기', hint: '아직 안 켠 사람은 다음에 로그인할 때 휴대폰 인증 앱을 등록해요.' },
+];
+
+function daysLeft(iso) {
+  const ms = Date.parse(iso) - Date.now();
+  if (ms <= 0) return '곧 닫혀요';
+  const hours = Math.ceil(ms / 3600000);
+  return hours <= 24 ? `${hours}시간 남음` : `${Math.ceil(hours / 24)}일 남음`;
+}
+
+export default function PeopleCard() {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [form, setForm] = useState({ email: '', displayName: '', rank: 'member' });
+  const [created, setCreated] = useState(null); // 방금 만든 링크 (이 화면에서만 보인다)
+  const [copied, setCopied] = useState(false);
+  const [openRow, setOpenRow] = useState(null); // 관리 단추를 펼친 사람
+  const [confirmRemove, setConfirmRemove] = useState(null);
+  const [notice, setNotice] = useState('');
+
+  const load = useCallback(() => {
+    return api
+      .get('/admin/people')
+      .then((res) => {
+        setData(res.data);
+        setError('');
+      })
+      .catch((err) => setError(getErrorMessage(err, '불러오지 못했어요. 잠시 뒤 다시 열어 주세요.')));
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  // 서버에 일을 시키고, 돌아온 목록으로 화면을 바꾼다
+  async function run(request, fallback, after) {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const res = await request();
+      const { created: link, removed, ...rest } = res.data;
+      if (rest.people) setData(rest);
+      if (after) after({ link, removed });
+    } catch (err) {
+      setError(getErrorMessage(err, fallback));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function invite(e) {
+    e.preventDefault();
+    run(
+      () => api.post('/admin/people/invites', form),
+      '초대 링크를 만들지 못했어요. 다시 시도해 주세요.',
+      ({ link }) => {
+        setCreated(link);
+        setCopied(false);
+        setForm({ email: '', displayName: '', rank: 'member' });
+      }
+    );
+  }
+
+  function resetLink(person) {
+    run(
+      () => api.post(`/admin/people/${encodeURIComponent(person.username)}/reset-link`),
+      '링크를 만들지 못했어요. 다시 시도해 주세요.',
+      ({ link }) => {
+        setCreated(link);
+        setCopied(false);
+        setOpenRow(null);
+      }
+    );
+  }
+
+  function update(person, changes, message) {
+    run(
+      () => api.put(`/admin/people/${encodeURIComponent(person.username)}`, changes),
+      '바꾸지 못했어요. 다시 시도해 주세요.',
+      () => {
+        setNotice(message);
+        setOpenRow(null);
+      }
+    );
+  }
+
+  function resetMfa(person) {
+    run(
+      () => api.delete(`/admin/people/${encodeURIComponent(person.username)}/mfa`),
+      '초기화하지 못했어요. 다시 시도해 주세요.',
+      () => {
+        setNotice(`${person.displayName} 님의 2단계 인증을 초기화했어요.`);
+        setOpenRow(null);
+      }
+    );
+  }
+
+  function remove(person) {
+    run(
+      () => api.delete(`/admin/people/${encodeURIComponent(person.username)}`),
+      '내보내지 못했어요. 다시 시도해 주세요.',
+      () => {
+        setNotice(`${person.displayName} 님을 내보냈어요. 계정과 대화를 지웠어요.`);
+        setConfirmRemove(null);
+        setOpenRow(null);
+      }
+    );
+  }
+
+  function revoke(invite) {
+    run(() => api.delete(`/admin/people/invites/${invite.id}`), '지우지 못했어요. 다시 시도해 주세요.', () => {
+      if (created && created.id === invite.id) setCreated(null);
+    });
+  }
+
+  function setMfaMode(mode) {
+    setBusy(true);
+    setError('');
+    api
+      .put('/admin/auth/mfa', { local: { mode } })
+      .then(() => load())
+      .catch((err) => setError(getErrorMessage(err, '바꾸지 못했어요. 다시 시도해 주세요.')))
+      .finally(() => setBusy(false));
+  }
+
+  async function copy(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  if (!data) {
+    return (
+      <section className="adm-card">
+        <h2 className="adm-card-title">함께 쓰는 사람</h2>
+        {error ? (
+          <div className="adm-alert error" role="alert">
+            {error}
+          </div>
+        ) : (
+          <p className="adm-card-desc">불러오는 중…</p>
+        )}
+      </section>
+    );
+  }
+
+  const isOwner = data.me.rank === 'owner';
+  const pendingInvites = data.invites.filter((i) => i.kind === 'invite');
+  const pendingResets = data.invites.filter((i) => i.kind === 'reset');
+
+  return (
+    <>
+      <section className="adm-card easy-people">
+        <h2 className="adm-card-title">함께 쓰는 사람 {data.people.length}명</h2>
+        <p className="adm-card-desc">
+          주인과 관리자는 설정을 바꿀 수 있어요. 직원은 해곰에게 일을 맡기기만 해요. 다른 사람의 대화는 주인도 볼 수 없어요.
+        </p>
+
+        {error && (
+          <div className="adm-alert error" role="alert">
+            {error}
+          </div>
+        )}
+        {notice && (
+          <div className="adm-alert success" role="status">
+            {notice}
+          </div>
+        )}
+
+        <ul className="easy-person-list">
+          {data.people.map((p) => {
+            const open = openRow === p.username;
+            const pendingReset = pendingResets.find((i) => i.username.toLowerCase() === p.username.toLowerCase());
+            return (
+              <li key={p.username} className={p.disabled ? 'easy-person disabled' : 'easy-person'}>
+                <div className="easy-person-main">
+                  <div className="easy-person-who">
+                    <strong>
+                      {p.displayName}
+                      {p.self && <span className="easy-person-me"> (나)</span>}
+                    </strong>
+                    <span>{p.email || p.username}</span>
+                  </div>
+                  <div className="easy-person-tags">
+                    <span className={p.rank === 'member' ? 'adm-badge muted' : 'adm-badge neutral'}>{RANK_LABELS[p.rank]}</span>
+                    {p.disabled && <span className="adm-badge warning">잠김</span>}
+                    {p.mfaEnrolled && <span className="adm-badge success">2단계 인증</span>}
+                    {pendingReset && <span className="adm-badge muted">비밀번호 링크 {daysLeft(pendingReset.expiresAt)}</span>}
+                  </div>
+                  {p.canManage && (
+                    <button
+                      type="button"
+                      className="adm-btn secondary small"
+                      aria-expanded={open}
+                      onClick={() => {
+                        setOpenRow(open ? null : p.username);
+                        setConfirmRemove(null);
+                      }}
+                    >
+                      {open ? '닫기' : '관리'}
+                    </button>
+                  )}
+                </div>
+
+                {open && confirmRemove !== p.username && (
+                  <div className="easy-person-actions">
+                    {!p.disabled && (
+                      <button type="button" className="adm-btn secondary small" disabled={busy} onClick={() => resetLink(p)}>
+                        비밀번호 다시 정하게 하기
+                      </button>
+                    )}
+                    {isOwner && p.rank === 'member' && (
+                      <button
+                        type="button"
+                        className="adm-btn secondary small"
+                        disabled={busy}
+                        onClick={() => update(p, { rank: 'admin' }, `${p.displayName} 님을 관리자로 바꿨어요.`)}
+                      >
+                        관리자로 바꾸기
+                      </button>
+                    )}
+                    {isOwner && p.rank === 'admin' && (
+                      <button
+                        type="button"
+                        className="adm-btn secondary small"
+                        disabled={busy}
+                        onClick={() => update(p, { rank: 'member' }, `${p.displayName} 님을 직원으로 바꿨어요.`)}
+                      >
+                        직원으로 바꾸기
+                      </button>
+                    )}
+                    {p.mfaEnrolled && (
+                      <button type="button" className="adm-btn secondary small" disabled={busy} onClick={() => resetMfa(p)}>
+                        2단계 인증 초기화
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="adm-btn secondary small"
+                      disabled={busy}
+                      onClick={() =>
+                        update(
+                          p,
+                          { disabled: !p.disabled },
+                          p.disabled ? `${p.displayName} 님의 잠금을 풀었어요.` : `${p.displayName} 님을 잠갔어요. 지금 열어 둔 화면도 닫혀요.`
+                        )
+                      }
+                    >
+                      {p.disabled ? '잠금 풀기' : '잠그기'}
+                    </button>
+                    <button type="button" className="adm-btn danger small" disabled={busy} onClick={() => setConfirmRemove(p.username)}>
+                      내보내기
+                    </button>
+                  </div>
+                )}
+
+                {open && confirmRemove === p.username && (
+                  <div className="easy-person-confirm" role="alertdialog" aria-label={`${p.displayName} 님 내보내기`}>
+                    <p>
+                      {p.displayName} 님의 계정과 대화를 지워요. 되돌릴 수 없어요. 잠깐 못 들어오게만 하려면 잠그기를 쓰세요.
+                    </p>
+                    <div className="easy-actions">
+                      <button type="button" className="adm-btn danger" disabled={busy} onClick={() => remove(p)}>
+                        {busy ? '내보내는 중…' : '내보내기'}
+                      </button>
+                      <button type="button" className="adm-btn secondary" disabled={busy} onClick={() => setConfirmRemove(null)}>
+                        그만두기
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+
+      <section className="adm-card easy-invite">
+        <h2 className="adm-card-title">사람 초대하기</h2>
+        {data.localLoginEnabled ? (
+          <>
+            <p className="adm-card-desc">메일 주소를 넣으면 초대 링크가 나와요. 받은 사람이 링크를 열어 이름과 비밀번호를 직접 정해요.</p>
+            <form className="easy-invite-form" onSubmit={invite}>
+              <label className="easy-field">
+                <span>메일 주소</span>
+                <input
+                  className="adm-input"
+                  type="email"
+                  inputMode="email"
+                  autoComplete="off"
+                  placeholder="kim@company.com"
+                  value={form.email}
+                  onChange={(e) => setForm({ ...form, email: e.target.value })}
+                  required
+                />
+              </label>
+              <label className="easy-field">
+                <span>이름 (안 넣어도 돼요)</span>
+                <input
+                  className="adm-input"
+                  autoComplete="off"
+                  placeholder="김민수"
+                  value={form.displayName}
+                  onChange={(e) => setForm({ ...form, displayName: e.target.value })}
+                />
+              </label>
+              {data.me.canInviteAdmin && (
+                <label className="easy-field">
+                  <span>역할</span>
+                  <select className="adm-input" value={form.rank} onChange={(e) => setForm({ ...form, rank: e.target.value })}>
+                    <option value="member">직원 (해곰에게 일을 맡겨요)</option>
+                    <option value="admin">관리자 (설정을 바꾸고 직원을 초대해요)</option>
+                  </select>
+                </label>
+              )}
+              <div className="easy-actions">
+                <button type="submit" className="adm-btn primary" disabled={busy || !form.email.trim()}>
+                  {busy ? '만드는 중…' : '초대 링크 만들기'}
+                </button>
+              </div>
+            </form>
+          </>
+        ) : (
+          <div className="adm-alert info">해곰 계정 로그인이 꺼져 있어서 초대할 수 없어요. 세부 설정의 로그인 화면에서 켤 수 있어요.</div>
+        )}
+
+        {created && (
+          <div className="easy-invite-link" role="status">
+            <h3>
+              {created.kind === 'reset' ? `${created.username} 님에게 이 링크를 전해 주세요` : `${created.username} 님에게 이 링크를 보내 주세요`}
+            </h3>
+            <div className="easy-lan-open">
+              {created.qr && <img className="easy-lan-qr" src={created.qr} alt="링크로 가는 QR 코드" width="168" height="168" />}
+              <div className="easy-lan-how">
+                <p className="easy-invite-url">{created.link}</p>
+                <div className="easy-actions">
+                  <button type="button" className="adm-btn primary" onClick={() => copy(created.link)}>
+                    {copied ? '복사했어요' : '링크 복사'}
+                  </button>
+                  <button type="button" className="adm-btn secondary" onClick={() => setCreated(null)}>
+                    전했어요
+                  </button>
+                </div>
+              </div>
+            </div>
+            {created.reach === 'this_pc' && (
+              <div className="adm-alert warning">
+                이 링크는 지금 이 컴퓨터에서만 열려요. 다른 PC 나 휴대폰에서 열게 하려면 아래 “사무실 다른 기기에서도 쓰기” 를 켠 뒤 링크를 다시 만들어 주세요.
+              </div>
+            )}
+            <ul className="easy-lan-notes">
+              {created.reach === 'office' && <li>이 PC 와 같은 와이파이 · 랜에 있는 기기에서 열려요.</li>}
+              <li>
+                한 번만 쓸 수 있고, {created.kind === 'reset' ? '24시간' : '7일'} 뒤에 닫혀요.
+              </li>
+              <li>이 화면을 닫으면 링크를 다시 볼 수 없어요. 잃어버리면 새로 만들면 돼요 (예전 링크는 닫혀요).</li>
+              {created.kind === 'reset' && <li>새 비밀번호를 정하면 그 사람이 열어 둔 다른 화면은 모두 닫혀요.</li>}
+            </ul>
+          </div>
+        )}
+
+        {pendingInvites.length > 0 && (
+          <>
+            <h3 className="easy-subtitle">아직 안 들어온 초대 {pendingInvites.length}건</h3>
+            <ul className="easy-person-list">
+              {pendingInvites.map((i) => (
+                <li key={i.id} className="easy-person">
+                  <div className="easy-person-main">
+                    <div className="easy-person-who">
+                      <strong>{i.displayName || i.username}</strong>
+                      <span>
+                        {i.displayName ? `${i.username} · ` : ''}
+                        {daysLeft(i.expiresAt)}
+                      </span>
+                    </div>
+                    <div className="easy-person-tags">
+                      <span className={i.rank === 'member' ? 'adm-badge muted' : 'adm-badge neutral'}>{RANK_LABELS[i.rank]}</span>
+                    </div>
+                    {i.canManage && (
+                      <button type="button" className="adm-btn secondary small" disabled={busy} onClick={() => revoke(i)}>
+                        초대 지우기
+                      </button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </section>
+
+      <section className="adm-card">
+        <h2 className="adm-card-title">2단계 인증</h2>
+        <p className="adm-card-desc">
+          비밀번호를 넣은 뒤 휴대폰 인증 앱의 숫자 6자리를 한 번 더 넣는 방식이에요. 비밀번호가 새어도 다른 사람이 못 들어와요.
+        </p>
+        <div className="easy-choice-list" role="radiogroup" aria-label="2단계 인증">
+          {MFA_CHOICES.map((c) => (
+            <label key={c.value} className={data.mfa.mode === c.value ? 'easy-choice selected' : 'easy-choice'}>
+              <input type="radio" name="mfa-mode" value={c.value} checked={data.mfa.mode === c.value} disabled={busy} onChange={() => setMfaMode(c.value)} />
+              <span>
+                <strong>{c.label}</strong>
+                <small>{c.hint}</small>
+              </span>
+            </label>
+          ))}
+        </div>
+      </section>
+    </>
+  );
+}

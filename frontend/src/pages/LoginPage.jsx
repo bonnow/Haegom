@@ -194,7 +194,7 @@ export default function LoginPage() {
           <h1 className="auth-title">{enrolling ? '2단계 인증 설정' : '2단계 인증'}</h1>
           <p className="auth-subtitle">
             {enrolling
-              ? `회사에서 관리자 계정에 2단계 인증을 요구해요. ${challenge.username} 계정에 한 번만 설정하면 돼요.`
+              ? `이 회사는 2단계 인증을 써요. ${challenge.username} 계정에 한 번만 설정하면 돼요.`
               : `${challenge.username} 계정의 인증 앱 코드를 입력하세요.`}
           </p>
 
@@ -269,25 +269,19 @@ export default function LoginPage() {
           </div>
         )}
 
-        {info && !hasSso && (
-          <div className="auth-alert info">
-            관리자 계정으로 로그인해 주세요.
-          </div>
-        )}
-
         {info && info.localLoginEnabled && (
           <>
             {hasSso && !localFormOpen && (
               <button type="button" className="auth-text-btn" onClick={() => setShowLocalForm(true)}>
-                관리자 계정으로 로그인
+                메일 주소와 비밀번호로 로그인
               </button>
             )}
 
             {localFormOpen && (
               <form className="auth-form" onSubmit={handleLocalLogin}>
-                {hasSso && <div className="auth-divider">관리자 계정</div>}
+                {hasSso && <div className="auth-divider">해곰 계정</div>}
                 <label className="auth-label" htmlFor="login-username">
-                  아이디
+                메일 주소 또는 아이디
                 </label>
                 <input
                   id="login-username"
@@ -323,7 +317,7 @@ export default function LoginPage() {
         )}
       </div>
 
-      <p className="auth-footnote">로그인이 안 되면 회사 관리자에게 문의해 주세요.</p>
+      <p className="auth-footnote">비밀번호를 잊었으면 회사 관리자에게 새로 정할 링크를 부탁하세요.</p>
     </div>
   );
 }

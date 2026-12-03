@@ -29,6 +29,7 @@ const PATHS = {
   menu: 'M4.5 7h15M4.5 12h15M4.5 17h15',
   send: 'M12 19V5.5M6 11l6-6 6 6',
   plus: 'M12 5.5v13M5.5 12h13',
+  user: 'M12 12a3.75 3.75 0 1 0 0-7.5 3.75 3.75 0 0 0 0 7.5zM5 19.5c.6-3.2 3.4-5 7-5s6.4 1.8 7 5',
 };
 
 export function Icon({ name, size = 20 }) {

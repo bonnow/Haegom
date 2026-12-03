@@ -4,6 +4,7 @@
 
 const MAX_GROUPS = 200;
 const external = require("./external");
+const accounts = require("./accounts");
 
 function firstScalar(value) {
   if (Array.isArray(value)) return value.length > 0 ? firstScalar(value[0]) : "";
@@ -65,10 +66,12 @@ function buildLocalAdminUser(admin) {
     email: admin.email || (/^[^@\s]+@[^@\s]+$/.test(admin.username) ? admin.username : ""),
     groups: [],
     kind: "employee",
-    role: "admin",
+    // role 은 설정 화면에 들어갈 수 있는지(admin / user), rank 는 해곰 계정의 역할(owner / admin / member)
+    role: accounts.roleFor(admin.rank),
+    rank: accounts.RANKS.includes(admin.rank) ? admin.rank : "admin",
     authType: "local",
     providerId: "local",
-    providerName: "Local administrator",
+    providerName: "해곰 계정",
     mfa: { verified: false, method: null },
     loginAt: Date.now(),
   };
@@ -85,8 +88,8 @@ function sanitizeReturnTo(value) {
 
 function toPublicUser(user) {
   if (!user) return null;
-  const { id, username, displayName, email, groups, role, authType, providerId, providerName, loginAt, mfa } = user;
-  return { id, username, displayName, email, groups, role, kind: external.kindOf(user), authType, providerId, providerName, loginAt, mfa: mfa || { verified: false, method: null } };
+  const { id, username, displayName, email, groups, role, rank, authType, providerId, providerName, loginAt, mfa } = user;
+  return { id, username, displayName, email, groups, role, rank: rank || null, kind: external.kindOf(user), authType, providerId, providerName, loginAt, mfa: mfa || { verified: false, method: null } };
 }
 
 module.exports = { buildSsoUser, buildLocalAdminUser, resolveRole, sanitizeReturnTo, toPublicUser, firstScalar, toList };

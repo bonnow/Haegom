@@ -9,6 +9,7 @@ const envelope = require("../security/envelope");
 const { encryptSecret, decryptSecret, isEncrypted } = require("../lib/secrets");
 const mfa = require("./mfa");
 const external = require("./external");
+const accounts = require("./accounts");
 
 // 문서 안의 민감한 필드: 로컬 관리자 이메일(PII)과 OIDC client secret 은 암호화해서 저장하고,
 // 읽을 때 복호화한 사본을 돌려준다 (코드의 나머지는 평문 값으로 동작)
@@ -71,7 +72,10 @@ function defaultAuthConfig() {
     localLoginEnabled: true,
     // 2단계 인증 정책 — 로컬 로그인과 SSO 로그인을 따로 설정한다 (auth/mfa.js)
     mfa: mfa.defaultPolicy(),
+    // 해곰 계정 전부 (주인 · 관리자 · 직원). 이름은 예전 것이다 — auth/accounts.js
     localAdmins: [],
+    // 아직 쓰지 않은 초대 · 비밀번호 재설정 링크 (값은 없고 해시만)
+    invites: [],
     providers: [],
   };
 }
@@ -79,6 +83,7 @@ function defaultAuthConfig() {
 function readAuthConfig() {
   const config = decryptSensitive({ ...defaultAuthConfig(), ...documents.get(DOC_KEY, {}) });
   config.mfa = mfa.normalizeStoredPolicy(config.mfa);
+  accounts.normalizeRanks(config);
   return config;
 }
 
@@ -93,7 +98,10 @@ async function updateAuthConfig(fn, updatedBy) {
     async (draft) => {
       const config = decryptSensitive({ ...defaultAuthConfig(), ...structuredClone(draft) });
       config.mfa = mfa.normalizeStoredPolicy(config.mfa);
+      accounts.normalizeRanks(config);
+      accounts.pruneInvites(config);
       const value = await fn(config);
+      accounts.normalizeRanks(config);
       saved = structuredClone(config);
       Object.keys(draft).forEach((k) => delete draft[k]);
       Object.assign(draft, encryptSensitive(structuredClone(config)));

@@ -96,7 +96,7 @@ export default function AdminLayout() {
         <div className="admin-sidebar-footer">
           <div className="admin-sidebar-user">
             <strong>{user.displayName}</strong>
-            <span>{user.authType === 'local' ? '관리자' : user.providerName}</span>
+            <span>{user.authType === 'local' ? (user.rank === 'owner' ? '주인' : '관리자') : user.providerName}</span>
           </div>
           {mode && (
             <button type="button" className="admin-sidebar-link easy-mode-switch" disabled={switching} onClick={() => switchMode(easy ? 'expert' : 'easy')}>
