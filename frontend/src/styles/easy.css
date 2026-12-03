@@ -906,3 +906,46 @@
     padding: 24px 16px 64px;
   }
 }
+
+/* ---------- 업무 도구: 인터넷 검색 ---------- */
+.easy-search-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  margin-top: 12px;
+  font-size: 16px;
+  color: var(--ds-ink, #171a21);
+}
+
+.easy-search-now .easy-actions {
+  margin: 0 0 0 auto;
+}
+
+.easy-search-steps {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 15px;
+  line-height: 1.8;
+  color: var(--ds-ink-2, #4a5263);
+}
+
+.easy-search-steps a {
+  color: var(--ds-accent-ink, #1f3bd6);
+  font-weight: 600;
+}
+
+.easy-search-form {
+  max-width: 520px;
+}
+
+.easy-search .adm-alert {
+  margin-top: 14px;
+}
+
+@media (max-width: 760px) {
+  .easy-search-now .easy-actions {
+    margin-left: 0;
+    width: 100%;
+  }
+}

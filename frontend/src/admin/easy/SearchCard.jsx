@@ -1,0 +1,153 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { api, getErrorMessage } from '../../lib/api';
+
+// ==========================================
+// 쉬운 설정 > 업무 도구 — 인터넷 검색
+//   검색 서비스의 키 하나만 붙여 넣으면 된다. 저장하기 전에 서버가 그 키로 실제로 한 번 찾아본다
+//   (backend/easy/index.js 의 /search). 주소 · 허용 사이트 같은 것은 세부 설정에서.
+// ==========================================
+export default function SearchCard({ onChanged }) {
+  const [status, setStatus] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState('');
+  const [apiKey, setApiKey] = useState('');
+  const [open, setOpen] = useState(false);
+  const [result, setResult] = useState(null); // { ok, text }
+
+  const load = useCallback(() => {
+    return api
+      .get('/admin/easy/search')
+      .then((res) => setStatus(res.data))
+      .catch((err) => setError(getErrorMessage(err, '불러오지 못했어요. 잠시 뒤 다시 열어 주세요.')));
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function connect(e) {
+    e.preventDefault();
+    setBusy('connect');
+    setError('');
+    setResult(null);
+    try {
+      const res = await api.post('/admin/easy/search', { provider: 'tavily', apiKey });
+      setStatus(res.data);
+      setApiKey('');
+      setOpen(false);
+      setResult({ ok: true, text: '연결했어요. 방금 실제로 한 번 찾아봤고 잘 돼요.' });
+      if (onChanged) onChanged();
+    } catch (err) {
+      setError(getErrorMessage(err, '연결하지 못했어요. 다시 시도해 주세요.'));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function test() {
+    setBusy('test');
+    setError('');
+    setResult(null);
+    try {
+      await api.post('/admin/easy/search/test');
+      setResult({ ok: true, text: '방금 실제로 한 번 찾아봤어요. 잘 돼요.' });
+    } catch (err) {
+      setResult({ ok: false, text: getErrorMessage(err, '검색이 되지 않았어요.') });
+      setOpen(true);
+    } finally {
+      setBusy('');
+    }
+  }
+
+  const provider = status && status.providers && status.providers[0];
+  const showForm = status && (!status.connected || open);
+
+  return (
+    <section className="adm-card easy-search">
+      <h2 className="adm-card-title">인터넷 검색</h2>
+      <p className="adm-card-desc">
+        날씨, 뉴스, 법이 바뀐 것처럼 지금 일어나는 일은 AI 가 혼자서는 몰라요. 검색을 연결하면 해곰이 인터넷에서 찾아보고, 어디서 봤는지와 함께 답해요.
+      </p>
+
+      {!status && !error && <p className="adm-card-desc">불러오는 중…</p>}
+
+      {status && status.connected && (
+        <div className="easy-search-now">
+          <span className={status.enabled ? 'adm-badge success' : 'adm-badge muted'}>{status.enabled ? '연결됨' : '꺼짐'}</span>
+          <span>{status.providerLabel}</span>
+          <div className="easy-actions">
+            <button type="button" className="adm-btn secondary" onClick={test} disabled={Boolean(busy)}>
+              {busy === 'test' ? '찾아보는 중…' : '잘 되는지 확인'}
+            </button>
+            {!open && (
+              <button type="button" className="adm-btn secondary" onClick={() => setOpen(true)} disabled={Boolean(busy)}>
+                다시 연결
+              </button>
+            )}
+            <Link to={`/admin/integrations/${encodeURIComponent(status.id)}`} className="adm-btn ghost">
+              세부 설정
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {result && (
+        <div className={result.ok ? 'adm-alert success' : 'adm-alert error'} role="status">
+          {result.text}
+        </div>
+      )}
+
+      {showForm && provider && (
+        <form className="easy-invite-form easy-search-form" onSubmit={connect}>
+          <ol className="easy-search-steps">
+            <li>
+              <a href={provider.signupUrl} target="_blank" rel="noopener noreferrer">
+                {provider.label} 사이트
+              </a>
+              에서 가입해요. {provider.free}.
+            </li>
+            <li>가입하면 나오는 API 키를 복사해요 ({provider.keyHint}).</li>
+            <li>아래에 붙여 넣어요.</li>
+          </ol>
+          <label className="easy-field">
+            <span>API 키</span>
+            <input
+              className="adm-input"
+              type="password"
+              autoComplete="off"
+              placeholder="tvly-…"
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+              required
+            />
+          </label>
+          {error && (
+            <div className="adm-alert error" role="alert">
+              {error}
+            </div>
+          )}
+          <div className="easy-actions">
+            <button type="submit" className="adm-btn primary" disabled={Boolean(busy) || !apiKey.trim()}>
+              {busy === 'connect' ? '확인하는 중…' : '확인하고 연결'}
+            </button>
+            {status.connected && (
+              <button type="button" className="adm-btn secondary" onClick={() => setOpen(false)} disabled={Boolean(busy)}>
+                그만두기
+              </button>
+            )}
+          </div>
+          <p className="adm-card-desc easy-gap">
+            밖으로 나가는 것은 검색어뿐이에요. 회사 자료는 나가지 않고, 메일 주소나 긴 번호가 섞인 검색어는 보내지 않아요. 키는 이 PC 에 암호화해서 보관해요.
+          </p>
+        </form>
+      )}
+
+      {!showForm && error && (
+        <div className="adm-alert error" role="alert">
+          {error}
+        </div>
+      )}
+    </section>
+  );
+}

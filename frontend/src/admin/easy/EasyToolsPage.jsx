@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, getErrorMessage } from '../../lib/api';
 import { useEasyOverview } from './useEasyOverview';
+import SearchCard from './SearchCard';
 
 // 연결 종류를 쉬운 말로 (없으면 서버가 준 설명을 그대로 쓴다)
 const PLAIN = {
@@ -72,6 +73,8 @@ export default function EasyToolsPage() {
         </div>
       )}
 
+      <SearchCard onChanged={reload} />
+
       <section className="adm-card">
         <h2 className="adm-card-title">연결된 도구</h2>
         {tools.items.length === 0 ? (
@@ -115,7 +118,7 @@ export default function EasyToolsPage() {
         <h2 className="adm-card-title">새로 연결하기</h2>
         <p className="adm-card-desc">고르면 연결 화면이 열려요. 주소와 로그인 정보만 넣으면 되고, 나머지 항목은 그대로 두셔도 돼요.</p>
         <div className="easy-tool-grid">
-          {tools.available.map((c) =>
+          {tools.available.filter((c) => c.type !== 'websearch').map((c) =>
             c.oauthSignIn ? (
               // 로그인 버튼으로 연결하는 도구 — 주소·토큰을 넣는 화면으로 보내지 않는다
               <a key={c.type} href={`/api/admin/easy/${encodeURIComponent(c.type)}/start?returnTo=${encodeURIComponent('/admin/easy/tools')}`} className="easy-tool-tile">

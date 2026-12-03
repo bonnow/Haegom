@@ -22,6 +22,24 @@ const PROVIDERS = {
   tavily: { label: "Tavily", needsKey: true, defaultEndpoint: "https://api.tavily.com/search" },
 };
 
+// 검색 서비스가 실패했을 때 사람이 읽을 말 — 이 문장이 그대로 답변("돌아온 내용")과 설정 화면에 나온다.
+// 무엇이 잘못됐고 누가 어디서 고치는지까지 말한다.
+function plainFailure(err, provider) {
+  const status = Number(err && err.status) || 0;
+  const name = (PROVIDERS[provider] && PROVIDERS[provider].label) || "검색 서비스";
+  const where = "관리자가 설정 › 업무 도구 › 인터넷 검색에서 다시 연결해 주세요.";
+  if (status >= 300 && status < 400) return `검색 서비스 주소가 맞지 않아요 (검색 결과 대신 다른 페이지로 넘겨졌어요). ${where}`;
+  if (status === 401 || status === 403) return `${name} 의 키가 맞지 않거나 더는 쓸 수 없어요. ${where}`;
+  if (status === 429) return `${name} 에 잠깐 너무 많이 물었어요. 조금 뒤에 다시 해 보세요.`;
+  if (status === 432 || status === 433 || status === 402) return `${name} 의 이번 달 검색 횟수를 다 썼어요. 다음 달에 다시 채워지거나, 관리자가 요금제를 올려야 해요.`;
+  if (status === 404) return `검색 서비스 주소가 맞지 않아요 (그 주소에 검색 기능이 없어요). ${where}`;
+  if (status >= 500) return `${name} 쪽에 문제가 있어요 (${status}). 조금 뒤에 다시 해 보세요.`;
+  const text = String((err && err.message) || "");
+  if (/Could not reach|timed out|ENOTFOUND|ECONNREFUSED|EAI_AGAIN/i.test(text)) return `${name} 에 닿지 못했어요. 이 PC 의 인터넷 연결을 확인해 주세요.`;
+  if (/no address/i.test(text)) return `검색 서비스가 아직 연결되지 않았어요. ${where}`;
+  return text || "검색이 되지 않았어요.";
+}
+
 const MAX_RESULTS = 10;
 
 // ------------------------------------------
@@ -125,7 +143,9 @@ async function callProvider(ctx, query, limit) {
     const { data } = await callJson(url, {
       ...common,
       method: "POST",
-      body: { api_key: ctx.secrets.apiKey, query, max_results: limit, search_depth: "basic" },
+      // 키는 주소나 본문이 아니라 헤더로 보낸다 (Tavily 의 지금 방식)
+      headers: { Authorization: `Bearer ${ctx.secrets.apiKey}` },
+      body: { query, max_results: limit, search_depth: "basic" },
     });
     return (data.results || []).slice(0, limit).map((r) => ({ title: r.title, url: r.url, snippet: r.content }));
   }
@@ -144,7 +164,14 @@ const UNTRUSTED =
 async function webSearch(ctx, args) {
   const gate = checkedQuery(ctx, args.query);
   const limit = Math.max(1, Math.min(Number(args.limit) || 5, MAX_RESULTS));
-  const results = (await callProvider(ctx, gate.query, limit))
+  let found;
+  try {
+    found = await callProvider(ctx, gate.query, limit);
+  } catch (err) {
+    if (!(err instanceof ConnectorError)) throw err;
+    throw new ConnectorError(plainFailure(err, ctx.config.provider), { status: err.status, retryable: err.retryable });
+  }
+  const results = found
     .filter((r) => r && r.url && domainAllowed(ctx, r.url))
     .map((r) => ({ title: clip(r.title, 160), url: r.url, snippet: clip(r.snippet, 400), site: hostOf(r.url) }));
 
@@ -174,6 +201,10 @@ async function webFetch(ctx, args) {
     throw new ConnectorError("This connection may search the web but not open pages. Answer from the search results, and give the link.");
   }
   const page = await callText(url, { timeoutMs: ctx.timeoutMs, label: `the page at ${hostOf(url)}` });
+  // 다른 주소로 넘겨졌으면 도착한 곳에도 같은 사이트 제한을 건다
+  if (page.finalUrl && page.finalUrl !== url && !domainAllowed(ctx, page.finalUrl)) {
+    throw new ConnectorError(`${hostOf(page.finalUrl)} is not on the list of sites this connection may read (an administrator sets it in Integrations).`);
+  }
   const text = htmlToText(page.text, Math.max(1000, Math.min(Number(ctx.config.maxPageChars) || 6000, 20000)));
   if (!text) throw new ConnectorError("That page had nothing readable on it.");
   return { url, site: hostOf(url), title: pageTitle(page.text) || undefined, truncated: page.truncated || undefined, text, note: UNTRUSTED };
@@ -305,5 +336,5 @@ module.exports = {
       run: webFetch,
     },
   ],
-  internals: { domainAllowed, checkedQuery, pageTitle, PROVIDERS },
+  internals: { domainAllowed, checkedQuery, pageTitle, PROVIDERS, plainFailure, callProvider },
 };

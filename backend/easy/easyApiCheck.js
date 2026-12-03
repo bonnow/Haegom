@@ -284,7 +284,76 @@ async function main() {
     assert.strictEqual(data.routes.chat.modelId, ext.body.modelId, "가져온 AI 가 기본으로 남는다");
     assert.ok(data.models.some((x) => x.model === profile.LOCAL_MODELS.medium.model), "받은 모델은 등록되어 있다");
   });
+  // ---- 인터넷 검색: 키 하나로 연결
+  const websearch = require("../integrations/connectors/websearch");
+  const integrationStore = require("../integrations/store");
+  const { ConnectorError } = require("../integrations/http");
+  const realCallProvider = websearch.internals.callProvider;
+  let searchCalls = [];
+  let searchBehaviour = () => [{ title: "t", url: "https://example.com", snippet: "s" }];
+  websearch.internals.callProvider = async (ctx, query, limit) => {
+    searchCalls.push({ provider: ctx.config.provider, key: ctx.secrets.apiKey, query, limit });
+    return searchBehaviour(ctx);
+  };
+  await check("검색: 처음에는 연결되지 않았다고 알려 준다", async () => {
+    const res = await call("GET", "/search");
+    assert.strictEqual(res.body.connected, false);
+    assert.ok(res.body.providers.some((x) => x.id === "tavily" && x.signupUrl));
+  });
+  await check("검색: 틀린 키는 저장하지 않고 쉬운 말로 알려 준다", async () => {
+    searchBehaviour = () => {
+      throw new ConnectorError("Tavily search failed (401): Unauthorized", { status: 401 });
+    };
+    const res = await call("POST", "/search", { provider: "tavily", apiKey: "tvly-wrong" });
+    assert.strictEqual(res.status, 400, JSON.stringify(res.body));
+    assert.ok(/키가 맞지 않/.test(res.body.error), res.body.error);
+    assert.strictEqual(integrationStore.listIntegrations().filter((i) => i.type === "websearch").length, 0);
+  });
+  await check("검색: 맞는 키면 실제로 한 번 찾아본 뒤 연결을 만든다", async () => {
+    searchBehaviour = () => [{ title: "t", url: "https://example.com", snippet: "s" }];
+    searchCalls = [];
+    const res = await call("POST", "/search", { provider: "tavily", apiKey: "  tvly-good  " });
+    assert.strictEqual(res.status, 200, JSON.stringify(res.body));
+    assert.strictEqual(res.body.connected, true);
+    assert.strictEqual(res.body.provider, "tavily");
+    assert.strictEqual(searchCalls[0].key, "tvly-good");
+    const saved = integrationStore.listIntegrations().filter((i) => i.type === "websearch");
+    assert.strictEqual(saved.length, 1);
+    assert.strictEqual(saved[0].config.provider, "tavily");
+    assert.ok(!JSON.stringify(res.body).includes("tvly-good"), "응답에 키가 있으면 안 된다");
+    assert.strictEqual(integrationStore.toRuntime(saved[0]).secrets.apiKey, "tvly-good");
+  });
+  await check("검색: 주소가 틀린 예전 연결은 새로 만들지 않고 그 연결을 고친다", async () => {
+    const before = integrationStore.listIntegrations().find((i) => i.type === "websearch");
+    await integrationStore.updateIntegration(before.id, { name: before.name, config: { provider: "searxng", endpoint: "https://www.google.com/search" } });
+    searchBehaviour = (ctx) => {
+      if (ctx.config.provider === "searxng") throw new ConnectorError("redirected", { status: 301 });
+      return [];
+    };
+    const broken = await call("POST", "/search/test");
+    assert.strictEqual(broken.status, 400);
+    assert.ok(/주소가 맞지 않/.test(broken.body.error), broken.body.error);
+    const res = await call("POST", "/search", { provider: "tavily", apiKey: "tvly-second" });
+    assert.strictEqual(res.status, 200, JSON.stringify(res.body));
+    const after = integrationStore.listIntegrations().filter((i) => i.type === "websearch");
+    assert.strictEqual(after.length, 1);
+    assert.strictEqual(after[0].id, before.id);
+    assert.strictEqual(after[0].config.provider, "tavily");
+    assert.ok(!after[0].config.endpoint, "예전 주소가 남으면 안 된다");
+    assert.strictEqual((await call("POST", "/search/test")).status, 200);
+  });
+  await check("검색: 실패한 까닭을 사람이 읽을 말로 바꾼다", async () => {
+    const say = (status, message) => websearch.internals.plainFailure(new ConnectorError(message || "x", { status }), "tavily");
+    assert.ok(/주소가 맞지 않/.test(say(301)));
+    assert.ok(/키가 맞지 않/.test(say(401)));
+    assert.ok(/횟수를 다 썼/.test(say(432)));
+    assert.ok(/조금 뒤에/.test(say(429)));
+    assert.ok(/인터넷 연결/.test(say(undefined, "Could not reach Tavily at https://api.tavily.com (ENOTFOUND)")));
+  });
+  websearch.internals.callProvider = realCallProvider;
+
   await check("감사 로그에 남는다", async () => {
+    assert.ok(events.includes("easy.search.connected"));
     assert.ok(events.includes("easy.ai.external"));
     assert.ok(events.includes("easy.ai.local"));
   });

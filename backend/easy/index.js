@@ -397,6 +397,88 @@ async function connectExternal(req, body) {
 }
 
 // ------------------------------------------
+// 인터넷 검색 — 키 하나만 붙여 넣으면 되게
+//   세부 설정의 Integrations › 인터넷 검색 과 같은 연결을 채운다 (새 저장소를 만들지 않는다).
+//   저장하기 전에 그 키로 실제로 한 번 찾아본다. 안 되면 아무것도 저장하지 않는다.
+// ------------------------------------------
+const websearch = require("../integrations/connectors/websearch");
+const outboundContext = require("../security/outboundContext");
+
+// 쉬운 설정에서 고를 수 있는 검색 서비스. 키 없이 되는 곳은 넣지 않았다 —
+// DuckDuckGo 는 프로그램이 물으면 사람인지 확인하는 문제를 내서 믿고 쓸 수 없다 (2026-12 확인).
+const EASY_SEARCH = {
+  tavily: {
+    label: "Tavily",
+    signupUrl: "https://app.tavily.com",
+    free: "한 달에 1,000번까지 무료 (카드 등록 없음)",
+    keyHint: "tvly- 로 시작해요",
+  },
+};
+
+function searchIntegration() {
+  return integrationStore.listIntegrations().find((i) => i.type === "websearch") || null;
+}
+
+function searchStatus() {
+  const found = searchIntegration();
+  const providers = Object.entries(EASY_SEARCH).map(([id, p]) => ({ id, ...p }));
+  if (!found) return { connected: false, providers };
+  const provider = (found.config && found.config.provider) || "";
+  return {
+    connected: true,
+    id: found.id,
+    name: found.name,
+    enabled: found.enabled !== false,
+    provider,
+    providerLabel: (websearch.internals.PROVIDERS[provider] || {}).label || provider,
+    easy: Boolean(EASY_SEARCH[provider]),
+    providers,
+  };
+}
+
+/** 이 설정으로 실제로 한 번 찾아본다. 실패하면 사람이 읽을 말로 던진다 */
+async function probeSearch(config, secrets) {
+  const ctx = { integration: { name: "인터넷 검색", type: "websearch", config }, config, secrets, user: null, timeoutMs: 15000 };
+  try {
+    const results = await outboundContext.run({ publicOnly: true }, () => websearch.internals.callProvider(ctx, "오늘 서울 날씨", 3));
+    return { results: results.length };
+  } catch (err) {
+    throw Object.assign(new Error(websearch.internals.plainFailure(err, config.provider)), { status: 400 });
+  }
+}
+
+async function connectSearch(req, body) {
+  const provider = String(body.provider || "tavily");
+  if (!EASY_SEARCH[provider]) throw Object.assign(new Error("고를 수 없는 검색 서비스예요"), { status: 400 });
+  const apiKey = String(body.apiKey || "").trim();
+  if (!apiKey) throw Object.assign(new Error("키를 붙여 넣어 주세요"), { status: 400 });
+  if (apiKey.length > 300 || /\s/.test(apiKey)) throw Object.assign(new Error("키가 맞지 않아 보여요. 처음부터 끝까지 그대로 복사했는지 확인해 주세요."), { status: 400 });
+
+  const probe = await probeSearch({ provider }, { apiKey });
+
+  const existing = searchIntegration();
+  const saved = await (existing
+    ? integrationStore.updateIntegration(existing.id, { name: existing.name, enabled: true, config: { provider, endpoint: "" }, secrets: { apiKey } })
+    : integrationStore.createIntegration({
+        type: "websearch",
+        name: "인터넷 검색",
+        // 작은 사무실에는 먼저 찾아볼 사내 지식이 없다 — 세부 설정에서 다시 켤 수 있다
+        config: { provider, language: "", fetchPages: true, internalFirst: false },
+        secrets: { apiKey },
+      }));
+  record(req, "easy.search.connected", { provider, integration: saved.id, replaced: Boolean(existing) });
+  return { ...searchStatus(), tested: probe };
+}
+
+async function testSearch() {
+  const found = searchIntegration();
+  if (!found) throw Object.assign(new Error("인터넷 검색이 아직 연결되지 않았어요"), { status: 404 });
+  const runtime = integrationStore.toRuntime(found);
+  const probe = await probeSearch(runtime.config, runtime.secrets);
+  return { ok: true, ...probe };
+}
+
+// ------------------------------------------
 // 라우터
 // ------------------------------------------
 function fail(res, err) {
@@ -524,6 +606,25 @@ function createRouter() {
   router.post("/ai/external", async (req, res) => {
     try {
       res.json(await connectExternal(req, req.body || {}));
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+
+  // 인터넷 검색: 지금 상태 / 키로 연결 / 지금 연결로 한 번 찾아보기
+  router.get("/search", (req, res) => {
+    res.json(searchStatus());
+  });
+  router.post("/search", async (req, res) => {
+    try {
+      res.json(await connectSearch(req, req.body || {}));
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+  router.post("/search/test", async (req, res) => {
+    try {
+      res.json(await testSearch());
     } catch (err) {
       fail(res, err);
     }

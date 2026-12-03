@@ -139,42 +139,56 @@ async function callJson(url, { method = "GET", headers = {}, query, body, form, 
  *   같은 나가기 검사(outbound.check)를 거치고, 리다이렉트는 따라가지 않으며,
  *   받는 양에 상한을 둔다 (커다란 파일 하나로 메모리를 밀지 못하게).
  */
-async function callText(url, { timeoutMs, label = "The page", maxBytes = 512 * 1024, accept = "text/html,text/plain;q=0.9,*/*;q=0.5" } = {}) {
+async function callText(url, { timeoutMs, label = "The page", maxBytes = 512 * 1024, accept = "text/html,text/plain;q=0.9,*/*;q=0.5", maxRedirects = 3 } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new Error("timeout")), timeoutMs || DEFAULT_TIMEOUT_MS);
-  let dispatcher;
   try {
-    const ctx = outboundContext.current();
-    ({ dispatcher } = await outbound.check(url, { label, tls: ctx.tls, publicOnly: ctx.publicOnly === true }));
-  } catch (err) {
-    clearTimeout(timer);
-    throw new ConnectorError(err.message, { status: err.status || 403 });
-  }
+    let current = url;
+    for (let hop = 0; ; hop++) {
+      // 리다이렉트를 그냥 따라가면 검사하지 않은 주소로 간다 — 넘어갈 때마다 새 주소를 같은 검사에 다시 넣는다
+      let dispatcher;
+      try {
+        const ctx = outboundContext.current();
+        ({ dispatcher } = await outbound.check(current, { label, tls: ctx.tls, publicOnly: ctx.publicOnly === true }));
+      } catch (err) {
+        throw new ConnectorError(err.message, { status: err.status || 403 });
+      }
 
-  let res;
-  try {
-    res = await fetch(url, { method: "GET", headers: { Accept: accept }, signal: controller.signal, redirect: "manual", dispatcher });
-  } catch (err) {
-    const reason = controller.signal.aborted ? "timed out" : (err.cause && (err.cause.code || err.cause.message)) || err.message;
-    clearTimeout(timer);
-    throw new ConnectorError(`Could not reach ${label} at ${safeUrl(url)} (${reason})`, { retryable: true });
-  }
+      let res;
+      try {
+        res = await fetch(current, { method: "GET", headers: { Accept: accept }, signal: controller.signal, redirect: "manual", dispatcher });
+      } catch (err) {
+        const reason = controller.signal.aborted ? "timed out" : (err.cause && (err.cause.code || err.cause.message)) || err.message;
+        throw new ConnectorError(`Could not reach ${label} at ${safeUrl(current)} (${reason})`, { retryable: true });
+      }
 
-  try {
-    if (res.status >= 300 && res.status < 400) {
-      // 리다이렉트를 따라가면 검사한 주소가 아닌 곳으로 간다 — 새 주소를 다시 검사해야 하므로 여기서 멈춘다
-      throw new ConnectorError(`${label} redirected (${res.status}). Ask for the final address instead.`, { status: res.status });
+      if (res.status >= 300 && res.status < 400) {
+        const location = res.headers.get("location");
+        let next = null;
+        try {
+          next = location ? new URL(location, current).toString() : null;
+        } catch {
+          next = null;
+        }
+        if (res.body) await res.body.cancel().catch(() => {});
+        // https 로 시작한 읽기가 http 로 내려가지 않게 한다
+        if (!next || hop >= maxRedirects || (/^https:/i.test(url) && !/^https:/i.test(next))) {
+          throw new ConnectorError(`${label} redirected (${res.status}) and could not be followed.`, { status: res.status });
+        }
+        current = next;
+        continue;
+      }
+      if (res.status < 200 || res.status >= 300) {
+        throw new ConnectorError(`${label} could not be read (${res.status}).`, { status: res.status, retryable: res.status >= 500 });
+      }
+      const type = String(res.headers.get("content-type") || "");
+      if (!/text\/|json|xml/i.test(type)) {
+        throw new ConnectorError(`${label} is not a readable page (${type.split(";")[0] || "unknown type"}).`);
+      }
+      const buffer = await res.arrayBuffer();
+      const bytes = Buffer.from(buffer);
+      return { status: res.status, contentType: type, truncated: bytes.length > maxBytes, text: bytes.subarray(0, maxBytes).toString("utf8"), finalUrl: current };
     }
-    if (res.status < 200 || res.status >= 300) {
-      throw new ConnectorError(`${label} could not be read (${res.status}).`, { status: res.status, retryable: res.status >= 500 });
-    }
-    const type = String(res.headers.get("content-type") || "");
-    if (!/text\/|json|xml/i.test(type)) {
-      throw new ConnectorError(`${label} is not a readable page (${type.split(";")[0] || "unknown type"}).`);
-    }
-    const buffer = await res.arrayBuffer();
-    const bytes = Buffer.from(buffer);
-    return { status: res.status, contentType: type, truncated: bytes.length > maxBytes, text: bytes.subarray(0, maxBytes).toString("utf8") };
   } finally {
     clearTimeout(timer);
   }
