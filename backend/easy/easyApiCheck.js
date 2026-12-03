@@ -393,7 +393,31 @@ async function main() {
   llmGateway.webSearchSupport = realSupport;
   websearch.internals.callProvider = realCallProvider;
 
+  await check("AI 화면: 연결된 바깥 AI 를 급과 함께 보여 준다", async () => {
+    const { body } = await call("GET", "/ai");
+    assert.ok(Array.isArray(body.connected));
+    const openai = body.connected.find((c) => c.providerId === "openai");
+    assert.ok(openai, JSON.stringify(body.connected));
+    assert.strictEqual(openai.name, "ChatGPT");
+    assert.ok(openai.models.length >= 1);
+    assert.ok(!JSON.stringify(body.connected).includes("sk-live"), "키는 내려보내지 않는다");
+  });
+  await check("바깥 AI 연결을 끊으면 키 · 모델이 지워지고, 지정돼 있던 자리는 풀린다", async () => {
+    const before = registry.readRegistry();
+    const conn = before.connections.find((c) => c.type === "openai" && !c.baseUrl.includes("x.ai"));
+    const ids = before.models.filter((m) => m.connectionId === conn.id).map((m) => m.id);
+    await registry.updateRoutes({ chat: { modelId: ids[0], fallbackModelId: null } });
+    const res = await call("DELETE", `/ai/external/${conn.id}`);
+    assert.strictEqual(res.status, 200, JSON.stringify(res.body));
+    const after = registry.readRegistry();
+    assert.ok(!after.connections.some((c) => c.id === conn.id));
+    assert.ok(!after.models.some((m) => ids.includes(m.id)));
+    assert.ok(!ids.includes(after.routes.chat.modelId));
+    assert.strictEqual((await call("DELETE", `/ai/external/${conn.id}`)).status, 404);
+    assert.strictEqual((await call("DELETE", "/ai/external/builtin-ollama")).status, 404, "이 PC 의 AI 는 여기서 지우지 않는다");
+  });
   await check("감사 로그에 남는다", async () => {
+    assert.ok(events.includes("easy.ai.disconnected"));
     assert.ok(events.includes("easy.search.connected"));
     assert.ok(events.includes("easy.ai.external"));
     assert.ok(events.includes("easy.ai.local"));

@@ -452,6 +452,60 @@ async function connectExternal(req, body) {
 }
 
 // ------------------------------------------
+// 연결한 바깥 AI 목록 · 연결 끊기 (쉬운 설정 › AI 의 "연결된 AI")
+// ------------------------------------------
+function providerIdOf(connection) {
+  for (const [id, meta] of Object.entries(profile.EXTERNAL_PROVIDERS)) {
+    if (meta.custom || meta.type !== connection.type) continue;
+    const base = (meta.baseUrl || getProvider(meta.type).defaultBaseUrl || "").replace(/\/+$/, "");
+    if (String(connection.baseUrl || "").replace(/\/+$/, "") === base) return id;
+  }
+  return "custom";
+}
+
+function connectedAis() {
+  if (!registry.registryExists()) return [];
+  const data = registry.readRegistry();
+  return data.connections
+    .filter((c) => registry.isExternal(c))
+    .map((c) => {
+      const models = data.models.filter((m) => m.connectionId === c.id && m.capabilities.includes("chat"));
+      return {
+        id: c.id,
+        providerId: providerIdOf(c),
+        name: String(c.name || "").replace(/\s*\(.*\)\s*$/, "") || c.name,
+        title: c.name,
+        // 사람에게는 모델 이름 대신 급으로 — 간단한 일용 / 어려운 일용
+        models: models.map((m) => ({ model: m.model, grade: /haiku|mini|flash|nano|lite|fast/i.test(m.model) ? "fast" : "smart" })),
+        searches: typeof getProvider(c.type).webSearch === "function",
+      };
+    })
+    .filter((c) => c.models.length);
+}
+
+async function disconnectExternal(req, connectionId) {
+  const data = registry.readRegistry();
+  const connection = data.connections.find((c) => c.id === connectionId);
+  if (!connection || !registry.isExternal(connection)) throw Object.assign(new Error("그 연결을 찾을 수 없어요"), { status: 404 });
+  const ids = data.models.filter((m) => m.connectionId === connectionId).map((m) => m.id);
+  // 지울 모델이 기본 · 예비로 지정되어 있으면 먼저 풀어 준다 (해곰이 고르는 설치에서는 다른 AI 가 이어받는다)
+  const routes = {};
+  for (const [purpose, route] of Object.entries(data.routes)) {
+    if (!registry.PURPOSES[purpose]) continue;
+    const modelId = ids.includes(route.modelId) ? null : route.modelId || null;
+    const fallbackModelId = ids.includes(route.fallbackModelId) ? null : route.fallbackModelId || null;
+    if (modelId !== (route.modelId || null) || fallbackModelId !== (route.fallbackModelId || null)) {
+      routes[purpose] = modelId || !fallbackModelId ? { modelId, fallbackModelId } : { modelId: fallbackModelId, fallbackModelId: null };
+    }
+  }
+  if (Object.keys(routes).length) await registry.updateRoutes(routes);
+  for (const id of ids) await registry.deleteModel(id);
+  await registry.deleteConnection(connectionId);
+  record(req, "easy.ai.disconnected", { connection: connectionId, provider: connection.type, models: ids.length });
+  return { removed: connectionId };
+}
+
+// ------------------------------------------
 // 인터넷 검색 — 키 하나만 붙여 넣으면 되게
 //   세부 설정의 Integrations › 인터넷 검색 과 같은 연결을 채운다 (새 저장소를 만들지 않는다).
 //   저장하기 전에 그 키로 실제로 한 번 찾아본다. 안 되면 아무것도 저장하지 않는다.
@@ -620,6 +674,8 @@ function createRouter() {
         current: ai,
         engine,
         job: running,
+        // 지금 연결되어 있는 바깥 AI
+        connected: connectedAis(),
         external: Object.entries(profile.EXTERNAL_PROVIDERS).map(([id, p]) => ({ id, title: p.title, keyHint: p.keyHint, keyUrl: p.keyUrl, custom: Boolean(p.custom) })),
       });
     } catch (err) {
@@ -673,6 +729,15 @@ function createRouter() {
   router.post("/ai/external", async (req, res) => {
     try {
       res.json(await connectExternal(req, req.body || {}));
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+
+  // 바깥 AI 연결 끊기 — 키와 모델을 지운다
+  router.delete("/ai/external/:id", async (req, res) => {
+    try {
+      res.json(await disconnectExternal(req, req.params.id));
     } catch (err) {
       fail(res, err);
     }

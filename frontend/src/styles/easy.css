@@ -969,3 +969,89 @@
   line-height: 1.6;
   color: var(--ds-ink-2, #4a5263);
 }
+
+/* ---------- 설정 메뉴: 위는 간단 설정, 아래는 세부 설정 ---------- */
+.sidebar .nav-group-label {
+  margin: 22px 12px 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ds-ink-3, #6b7385);
+}
+
+.app-container.easy .sidebar .nav-item.sub {
+  font-size: 14px;
+  padding-top: 7px;
+  padding-bottom: 7px;
+  color: var(--ds-ink-2, #4a5263);
+}
+
+.app-container.easy .sidebar .nav-item.sub.active {
+  color: var(--ds-accent-ink, #1f3bd6);
+}
+
+/* ---------- AI: 연결된 AI ---------- */
+.easy-ai-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+
+.easy-ai-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 14px 0;
+  border-top: 1px solid var(--ds-line, #dde2ea);
+}
+
+.easy-ai-row:first-child {
+  border-top: none;
+}
+
+.easy-ai-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.easy-ai-dot.inside {
+  background: #22a06b;
+}
+
+.easy-ai-dot.outside {
+  background: var(--ds-accent, #2b4eff);
+}
+
+.easy-ai-main {
+  flex: 1;
+  min-width: 200px;
+  display: grid;
+  gap: 2px;
+  font-size: 14px;
+  color: var(--ds-ink-3, #6b7385);
+}
+
+.easy-ai-main strong {
+  font-size: 16px;
+  color: var(--ds-ink, #171a21);
+}
+
+.easy-ai-actions,
+.easy-ai-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--ds-ink-2, #4a5263);
+}
+
+.easy-provider-on {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #15803d;
+}

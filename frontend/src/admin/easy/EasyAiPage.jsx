@@ -41,6 +41,79 @@ function currentText(ai) {
   return { tone: 'warning', title: '아직 AI 가 없어요', body: '아래 두 가지 중 하나, 또는 둘 다 해 주세요.' };
 }
 
+const LOCAL_STATE = {
+  ready: { tone: 'success', text: '쓰는 중' },
+  engine_offline: { tone: 'warning', text: '엔진이 꺼져 있어요' },
+  model_missing: { tone: 'muted', text: '아직 받지 않았어요' },
+};
+const ABILITY_TEXT = ['다른 AI 가 없을 때만 맡아요', '간단한 일을 맡아요', '간단한 일과 보통 일을 맡아요', '대부분의 일을 맡아요'];
+
+// 지금 연결되어 있는 AI — 이 PC 의 AI 와 바깥 AI 를 한 줄씩
+function ConnectedAi({ current, connected, running, onChangeKey, onDisconnect, busyId }) {
+  const [confirmId, setConfirmId] = useState(null);
+  const local = current.local;
+  const localState = running ? { tone: 'warning', text: '받는 중이에요' } : local ? LOCAL_STATE[local.state] || LOCAL_STATE.model_missing : null;
+  const nothing = !local && !connected.length && !running;
+
+  return (
+    <section className="adm-card easy-connected">
+      <h2 className="adm-card-title">연결된 AI</h2>
+      <p className="adm-card-desc">간단한 일은 이 PC 에서, 어려운 일은 바깥 AI 에게 맡겨요. 누가 답했는지는 답 밑에 보여 드려요.</p>
+      {nothing && <div className="adm-alert warning">아직 연결된 AI 가 없어요. 아래 ① 이나 ② 중 하나, 또는 둘 다 해 주세요.</div>}
+      <ul className="easy-ai-list">
+        {(local || running) && (
+          <li className="easy-ai-row">
+            <span className="easy-ai-dot inside" aria-hidden="true" />
+            <span className="easy-ai-main">
+              <strong>이 PC 의 AI</strong>
+              <span>
+                {local && local.ready ? `${local.name} · ${ABILITY_TEXT[local.ability] || ABILITY_TEXT[0]}` : '아래 ① 에서 받을 수 있어요'}
+                {local && local.ready ? ' · 내용이 밖으로 나가지 않아요' : ''}
+              </span>
+            </span>
+            {localState && <span className={`adm-badge ${localState.tone}`}>{localState.text}</span>}
+          </li>
+        )}
+        {connected.map((c) => (
+          <li key={c.id} className="easy-ai-row">
+            <span className="easy-ai-dot outside" aria-hidden="true" />
+            <span className="easy-ai-main">
+              <strong>{c.name}</strong>
+              <span>
+                {c.models.some((m) => m.grade === 'fast') && c.models.some((m) => m.grade === 'smart')
+                  ? '간단한 일용 · 어려운 일용 모델 둘 다'
+                  : c.models.map((m) => m.model).join(', ')}
+                {c.searches ? ' · 인터넷 검색도 할 수 있어요' : ''} · 회사 밖으로 보내요
+              </span>
+            </span>
+            <span className="adm-badge success">연결됨</span>
+            {confirmId === c.id ? (
+              <span className="easy-ai-confirm">
+                <span>{c.name} 키를 지울까요?</span>
+                <button type="button" className="adm-btn danger small" disabled={busyId === c.id} onClick={() => onDisconnect(c).then(() => setConfirmId(null))}>
+                  {busyId === c.id ? '끊는 중…' : '끊기'}
+                </button>
+                <button type="button" className="adm-btn secondary small" onClick={() => setConfirmId(null)}>
+                  그만두기
+                </button>
+              </span>
+            ) : (
+              <span className="easy-ai-actions">
+                <button type="button" className="adm-btn secondary small" onClick={() => onChangeKey(c)}>
+                  키 바꾸기
+                </button>
+                <button type="button" className="adm-btn ghost small" onClick={() => setConfirmId(c.id)}>
+                  연결 끊기
+                </button>
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function percent(job) {
   if (!job || !job.total) return null;
   return Math.min(100, Math.round((job.completed / job.total) * 100));
@@ -68,6 +141,8 @@ export default function EasyAiPage() {
   const [connecting, setConnecting] = useState(false);
   const [externalError, setExternalError] = useState('');
   const [externalDone, setExternalDone] = useState('');
+  const [disconnecting, setDisconnecting] = useState('');
+  const formRef = useRef(null);
 
   const load = useCallback(() => {
     return api
@@ -133,12 +208,34 @@ export default function EasyAiPage() {
     try {
       const res = await api.post('/admin/easy/ai/external', { provider, apiKey });
       setApiKey('');
-      setExternalDone(`연결됐어요. 이제 어려운 일은 ${res.data.connectionName.replace(/\s*\(.*\)\s*$/, '')} 에게 맡겨요.`);
+      setExternalDone(`${res.data.connectionName.replace(/\s*\(.*\)\s*$/, '')} 을(를) 연결했어요. 위 “연결된 AI” 에 보여요.`);
       load();
     } catch (err) {
       setExternalError(getErrorMessage(err, '연결하지 못했어요. 다시 시도해 주세요.'));
     } finally {
       setConnecting(false);
+    }
+  }
+
+  function changeKey(c) {
+    setProvider(c.providerId);
+    setApiKey('');
+    setExternalError('');
+    setExternalDone('');
+    if (formRef.current) formRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  async function disconnect(c) {
+    setDisconnecting(c.id);
+    setExternalError('');
+    setExternalDone('');
+    try {
+      await api.delete(`/admin/easy/ai/external/${encodeURIComponent(c.id)}`);
+      await load();
+    } catch (err) {
+      setExternalError(getErrorMessage(err, '끊지 못했어요. 다시 시도해 주세요.'));
+    } finally {
+      setDisconnecting('');
     }
   }
 
@@ -154,6 +251,8 @@ export default function EasyAiPage() {
   if (!view) return <div className="adm-page easy-page easy-loading">불러오는 중…</div>;
 
   const { hardware, current, engine, external } = view;
+  const connected = view.connected || [];
+  const connectedIds = new Set(connected.map((c) => c.providerId));
   const choices = [hardware.recommended, ...hardware.alternatives].filter(Boolean);
   const selected = localModel || (hardware.recommended ? hardware.recommended.model : '');
   const running = Boolean(job && job.status === 'running');
@@ -168,10 +267,13 @@ export default function EasyAiPage() {
         <p className="adm-page-desc">가진 AI 를 연결만 해 두세요. 어느 AI 에게 맡길지는 해곰이 질문마다 골라요.</p>
       </header>
 
-      <div className={`adm-alert ${now.tone}`} role="status">
-        <strong>{now.title}</strong>
-        <p className="adm-alert-note">{now.body}</p>
-      </div>
+      <ConnectedAi current={current} connected={connected} running={running} onChangeKey={changeKey} onDisconnect={disconnect} busyId={disconnecting} />
+      {now.tone === 'error' && (
+        <div className="adm-alert error" role="status">
+          <strong>{now.title}</strong>
+          <p className="adm-alert-note">{now.body}</p>
+        </div>
+      )}
 
       <section className="adm-card">
         <h2 className="adm-card-title">① 이 PC 에서 돌리기</h2>
@@ -253,8 +355,8 @@ export default function EasyAiPage() {
         )}
       </section>
 
-      <section className="adm-card">
-        <h2 className="adm-card-title">② 쓰고 있는 AI 연결하기</h2>
+      <section className="adm-card" ref={formRef}>
+        <h2 className="adm-card-title">② 바깥 AI 연결하기</h2>
         <p className="adm-card-desc">PC 사양과 상관없이 똑똑한 AI 를 쓸 수 있어요. 해곰은 이 PC 가 하기 어려운 일만 맡겨서, 쓴 만큼만 그 회사에 요금을 내요.</p>
 
         <form className="easy-form" onSubmit={connectExternal}>
@@ -269,9 +371,11 @@ export default function EasyAiPage() {
                 onClick={() => {
                   setProvider(p.id);
                   setExternalError('');
+                  setExternalDone('');
                 }}
               >
                 {p.title}
+                {connectedIds.has(p.id) && <span className="easy-provider-on">연결됨</span>}
               </button>
             ))}
           </div>
@@ -323,7 +427,7 @@ export default function EasyAiPage() {
 
           <div className="easy-actions">
             <button type="submit" className="adm-btn primary easy-big-btn" disabled={connecting || !apiKey.trim()}>
-              {connecting ? '키를 확인하는 중…' : '연결하기'}
+              {connecting ? '키를 확인하는 중…' : connectedIds.has(provider) ? '새 키로 바꾸기' : '연결하기'}
             </button>
           </div>
         </form>
