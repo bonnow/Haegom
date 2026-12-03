@@ -17,10 +17,10 @@ function externalAccess(integration) {
   const states = integration.tools || {};
   // 확인을 물어야 하는 것은 "회사 정보가 실려 나가는" 동작이다 —
   // 검색어는 사람이 쓴 문장이라 묻고, 결과 링크를 여는 것은 우리가 보낼 것이 없으므로 묻지 않는다.
-  const outbound = (connector.actions || []).filter((a) => a.confirmByDefault === true);
+  const outbound = (connector.actions || []).filter((a) => a.carriesText === true || a.confirmByDefault === true);
   const confirmed = outbound.filter((a) => {
     const state = states[a.name];
-    return state ? state.confirm === true : true;
+    return state ? state.confirm === true : a.confirmByDefault === true;
   });
   return {
     allowedDomains: list(config.allowedDomains).length,

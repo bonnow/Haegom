@@ -245,10 +245,14 @@ function normalizeToolStates(integration, states) {
   const result = {};
   for (const action of actionsOf(integration)) {
     const current = (states && states[action.name]) || {};
+    const byDefault = action.risk === "write" || action.confirmByDefault === true;
+    // 기본값이 바뀐 동작: 관리자가 직접 고른 적이 없으면 새 기본값을 따른다 (예: 인터넷 검색, 2026-12-03 에 확인을 뺐다)
+    const stale = action.followDefaultUnlessChosen === true && !current.chosen;
     result[action.name] = {
       enabled: current.enabled === undefined ? true : Boolean(current.enabled),
       // 쓰기는 늘 확인을 받고, 읽기라도 회사 밖으로 나가는 동작은 스스로 확인을 요구할 수 있다
-      confirm: current.confirm === undefined ? action.risk === "write" || action.confirmByDefault === true : Boolean(current.confirm),
+      confirm: current.confirm === undefined || stale ? byDefault : Boolean(current.confirm),
+      ...(current.chosen ? { chosen: true } : {}),
     };
   }
   return result;
@@ -356,7 +360,8 @@ function updateTools(id, input) {
     const incoming = body.tools && typeof body.tools === "object" ? body.tools : {};
     const merged = { ...integration.tools };
     for (const [name, state] of Object.entries(incoming)) {
-      merged[name] = { ...(merged[name] || {}), ...(state || {}) };
+      // 관리자가 확인 여부를 직접 고른 것은 기억해 둔다 (기본값이 바뀌어도 그 선택을 지킨다)
+      merged[name] = { ...(merged[name] || {}), ...(state || {}), ...(state && state.confirm !== undefined ? { chosen: true } : {}) };
     }
     integration.tools = normalizeToolStates(integration, merged);
     integration.updatedAt = new Date().toISOString();

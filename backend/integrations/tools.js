@@ -62,8 +62,10 @@ function buildToolset(user, { integrations } = {}) {
       continue; // 알 수 없는 유형 (코드에서 커넥터를 뺀 경우)
     }
     const connector = getConnector(integration.type);
+    // 저장된 상태를 지금의 기본값 규칙으로 다시 읽는다 (기본값이 바뀐 동작이 예전 값에 묶이지 않게)
+    const states = store.normalizeToolStates(integration, integration.tools || {});
     for (const action of actions) {
-      const state = (integration.tools && integration.tools[action.name]) || { enabled: true, confirm: action.risk === "write" };
+      const state = states[action.name] || { enabled: true, confirm: action.risk === "write" };
       if (!state.enabled) continue;
       // 직원 / 외부 경계 — 외부 사용자에게는 고객용 액션만
       if (!allowedForKind(action, user)) continue;

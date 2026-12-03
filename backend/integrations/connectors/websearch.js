@@ -304,8 +304,12 @@ module.exports = {
       name: "web_search",
       label: "인터넷에서 찾기",
       risk: "read",
-      // 검색어가 회사 밖으로 나간다 — 기본으로 사람에게 한 번 묻는다 (Flow & Action 에서 끌 수 있다)
-      confirmByDefault: true,
+      // 검색어가 회사 밖으로 나간다. 예전에는 기본으로 사람에게 한 번 물었는데, 날씨 하나 묻는 데도 버튼을 눌러야 해서 뺐다 (2026-12-03).
+      //   대신 회사 정보가 섞인 검색어는 나가기 전에 막는다 (checkedQuery). 관리자는 Flow & Action 에서 다시 켤 수 있다
+      confirmByDefault: false,
+      followDefaultUnlessChosen: true,
+      // 사람이 쓴 문장이 회사 밖으로 실려 나가는 동작 (보호 상태 요약에 쓴다)
+      carriesText: true,
       leavesNetwork: true,
       description:
         "Search the PUBLIC internet for things that are not in company systems — vendor documentation, error messages, product specifications, public standards. " +

@@ -208,9 +208,14 @@ async function run() {
   });
 
   // ---------- 확인 카드 ----------
-  await check("검색은 기본으로 사람에게 한 번 묻는다", async () => {
+  await check("검색은 기본으로 묻지 않는다 (회사 정보가 섞인 검색어는 위에서 막는다)", async () => {
     const states = store.normalizeToolStates({ type: "websearch", config: {} }, {});
-    return (states.web_search.confirm === true && states.web_fetch.confirm === false) || JSON.stringify(states);
+    return (states.web_search.confirm === false && states.web_fetch.confirm === false) || JSON.stringify(states);
+  });
+  await check("예전 기본값(묻기)이 남은 설치도 새 기본값을 따른다 — 관리자가 직접 고른 것은 지킨다", async () => {
+    const old = store.normalizeToolStates({ type: "websearch", config: {} }, { web_search: { enabled: true, confirm: true } });
+    const chosen = store.normalizeToolStates({ type: "websearch", config: {} }, { web_search: { enabled: true, confirm: true, chosen: true } });
+    return (old.web_search.confirm === false && chosen.web_search.confirm === true && chosen.web_search.chosen === true) || JSON.stringify({ old, chosen });
   });
 
   // ---------- 사내 먼저 ----------
@@ -269,7 +274,7 @@ async function run() {
     return (
       (fresh.internalFirst === true &&
         fresh.onSensitive === "block" &&
-        fresh.confirmBeforeLeaving === true &&
+        fresh.confirmBeforeLeaving === false &&
         fresh.fetchPages === true &&
         fresh.allowedDomains === 0 &&
         fresh.restrictedToGroups === false) ||
