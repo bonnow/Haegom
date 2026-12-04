@@ -387,9 +387,23 @@ const ACTIONS = [
         confirmLabel: "등록하기",
       };
     },
-    async run({ user }, args) {
+    async run({ user, mailReady }, args) {
       const saved = await create(user, args);
-      return { registered: true, id: saved.id, title: saved.title, when: saved.when, to: saved.to.map((p) => p.name), cc: saved.cc.map((p) => p.name), manage: "내 계정 › 반복 작업" };
+      const byMail = Boolean(mailReady && saved.to.length);
+      return {
+        registered: true,
+        id: saved.id,
+        title: saved.title,
+        when: saved.when,
+        to: saved.to.map((p) => p.name),
+        cc: saved.cc.map((p) => p.name),
+        // 어떻게 전달되는지 사실대로 — 메일이 연결되어 있지 않은데 "메일로 보낼게요" 라고 답하지 않게 (2026-12-04 주인님 Mac 에서 그렇게 답했다)
+        delivery: byMail ? "email" : "haegom_conversation_list",
+        tell_the_person: byMail
+          ? "Scheduled. The result will be emailed to the recipients above and also kept in their Haegom conversation list."
+          : "Scheduled, but NO EMAIL WILL BE SENT: mail is not connected to Haegom on this computer. The result will appear in the person's Haegom conversation list (대화 기록) as '[반복 작업] …'. Say this plainly — do not say it will be emailed or tell them to check their inbox. To get it by email, an administrator has to connect mail first (설정 › 업무 도구); after that this same task will also be emailed.",
+        manage: "내 계정 › 반복 작업",
+      };
     },
   },
   {

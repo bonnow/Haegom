@@ -171,14 +171,22 @@ async function check(name, fn) {
   });
   let saved;
   await check("등록하면 내 목록에 생긴다 — 남의 목록에는 안 보인다", async () => {
-    const out = await createTool.action.run({ user: ME }, { ...NEWS, cc: "사장님" });
+    const out = await createTool.action.run({ user: ME, mailReady: false }, { ...NEWS, cc: "사장님" });
     assert.strictEqual(out.registered, true);
+    // 메일이 연결되어 있지 않으면 "메일로 보낼게요" 라고 답하지 못하게 사실을 돌려준다
+    assert.strictEqual(out.delivery, "haegom_conversation_list");
+    assert.ok(/NO EMAIL WILL BE SENT/.test(out.tell_the_person) && /대화 기록/.test(out.tell_the_person));
     assert.strictEqual(out.when, "매주 월요일 오전 9시");
     saved = routines.mine("kim@acme.kr")[0];
     assert.deepStrictEqual([saved.title, saved.enabled, saved.cc[0].email], ["경제 뉴스 요약", true, "boss@acme.kr"]);
     assert.strictEqual(routines.mine("owner").length, 0);
     const listed = await tools.byName.list_routines.action.run({ user: ME });
     assert.strictEqual(listed.count, 1);
+  });
+  await check("메일이 연결되어 있으면 메일로 간다고 알려 준다", async () => {
+    const out = await createTool.action.run({ user: ME, mailReady: true }, { ...NEWS, title: "메일로 받는 일" });
+    assert.strictEqual(out.delivery, "email");
+    await routines.remove("kim@acme.kr", out.id);
   });
   await check("남의 것은 멈추지도 지우지도 못한다", async () => {
     await assert.rejects(() => routines.setEnabled("owner", saved.id, false), /찾지 못했어요/);

@@ -450,10 +450,10 @@ async function runSkillCall(conversation, calls, index, entry, context, turn, ma
 }
 
 // 해곰 자체 도구(반복 작업) 실행 — 연동이 아니라서 자격 · 바깥 통신 규칙을 거치지 않는다
-async function runBuiltin(entry, args, context) {
+async function runBuiltin(entry, args, context, extra = {}) {
   const started = Date.now();
   try {
-    const result = await entry.action.run({ user: context.user }, args);
+    const result = await entry.action.run({ user: context.user, ...extra }, args);
     return { ok: true, result, latencyMs: Date.now() - started };
   } catch (err) {
     if (!err.status || err.status >= 500) console.error(`[Haegom][agent] ${entry.name} 실행 오류:`, err);
@@ -584,7 +584,7 @@ async function processCalls(conversation, calls, context, turn, approvedIndex = 
     }
 
     const outcome = entry.builtin
-      ? await runBuiltin(entry, checked.value, context)
+      ? await runBuiltin(entry, checked.value, context, { mailReady: Object.values(toolset.byName).some((e) => e.action && e.action.name === "send_mail") })
       : await toolsLib.execute(entry, checked.value, {
           user: context.user,
           source: context.source,
