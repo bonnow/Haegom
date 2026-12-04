@@ -88,6 +88,37 @@ async function check(name, fn) {
     assert.strictEqual(routines.dueSlot(daily, at("2026-12-08T09:00:00Z"), TZ), "2026-12-08");
   });
 
+  console.log("한 번만");
+  await check("'오늘 오후 2시에' → 한 번만. 날짜를 말하지 않았으면 오늘", () => {
+    const now = at("2026-12-04T03:00:00Z");
+    assert.deepStrictEqual(routines.normalizeSchedule({ every: "once", hour: 14 }, now, TZ), { every: "once", date: "2026-12-04", weekday: null, day: null, hour: 14, minute: 0 });
+    assert.strictEqual(routines.normalizeSchedule({ every: "once", date: "2026-12-05", hour: 8, minute: 30 }, now, TZ).date, "2026-12-05");
+    assert.strictEqual(routines.normalizeSchedule({ every: "once", date: "내일", hour: 8 }, now, TZ).date, "2026-12-04");
+    assert.strictEqual(routines.describeSchedule({ every: "once", date: "2027-03-02", hour: 14, minute: 0 }), "3월 2일 오후 2시 (한 번만)");
+  });
+  await check("그날 그 시각이 지나면 한 번 — 전에는 아니고, 다른 날도 아니고, 한 뒤에는 다시 안 한다", () => {
+    const once = { enabled: true, schedule: { every: "once", date: "2026-12-04", hour: 14, minute: 0 }, lastSlot: null, createdAt: "2026-12-04T03:00:00Z" };
+    assert.strictEqual(routines.dueSlot(once, at("2026-12-04T13:59:00Z"), TZ), null);
+    assert.strictEqual(routines.dueSlot(once, at("2026-12-04T14:00:00Z"), TZ), "2026-12-04");
+    assert.strictEqual(routines.dueSlot(once, at("2026-12-04T23:30:00Z"), TZ), "2026-12-04"); // PC 가 늦게 켜졌어도 그날 안이면
+    assert.strictEqual(routines.dueSlot(once, at("2026-12-05T14:00:00Z"), TZ), null);
+    assert.strictEqual(routines.dueSlot({ ...once, lastSlot: "2026-12-04" }, at("2026-12-04T14:01:00Z"), TZ), null);
+    assert.strictEqual(routines.missedOnce(once, at("2026-12-05T09:00:00Z"), TZ), true);
+    assert.strictEqual(routines.missedOnce(once, at("2026-12-04T23:00:00Z"), TZ), false);
+  });
+  await check("이미 지난 시각으로는 등록하지 않는다 — 다시 묻게 한다", () => {
+    assert.strictEqual(routines.alreadyPast({ every: "once", date: "2026-12-04", hour: 14, minute: 0 }, at("2026-12-04T14:00:00Z"), TZ), true);
+    assert.strictEqual(routines.alreadyPast({ every: "once", date: "2026-12-04", hour: 14, minute: 0 }, at("2026-12-04T13:59:00Z"), TZ), false);
+    assert.strictEqual(routines.alreadyPast({ every: "once", date: "2026-12-03", hour: 23, minute: 0 }, at("2026-12-04T00:10:00Z"), TZ), true);
+    assert.strictEqual(routines.alreadyPast({ every: "week", weekday: 1, hour: 9, minute: 0 }, at("2026-12-04T14:00:00Z"), TZ), false);
+    const p = routines.prepare({ ...NEWS, every: "once", date: "2020-01-01", hour: 9 }, ME);
+    assert.ok(/이미 지났어요/.test(p.problems.join(" ")));
+  });
+  await check("나중의 어느 때에 해 달라는 말도 알아본다 — 지금 해 달라는 말은 아니다", () => {
+    for (const q of ["오늘 오후 2시에 경제 뉴스 정리해서 메일로 보내줘", "내일 아침에 일정 정리해서 알려줘", "3시 반에 환율 알려줘", "이따가 5시쯤 날씨 알려줘"]) assert.strictEqual(routines.looksRecurring(q), true, q);
+    for (const q of ["오늘 경제 뉴스 요약해줘", "오후 2시 회의 자료 정리해줘", "내일 일정 알려줘", "어제 3시에 온 메일 찾아줘"]) assert.strictEqual(routines.looksRecurring(q), false, q);
+  });
+
   console.log("누구에게");
   await check("누구에게 보내라는 말이 없으면 본인", () => {
     const p = routines.prepare(NEWS, ME);
@@ -264,6 +295,31 @@ async function check(name, fn) {
     assert.strictEqual(mem.get("agent.routines").routines[0].enabled, false);
     assert.strictEqual(await routines.removeAllOf("kim@acme.kr"), 1);
     assert.strictEqual(mem.get("agent.routines").routines.length, 0);
+  });
+
+  await check("한 번만 하는 일: 하고 나면 끝난 것으로 남고 다시 돌지 않는다. 끝난 것은 10개 한도에 세지 않는다", async () => {
+    staff = staff.map((a) => (a.username === "kim@acme.kr" ? { ...a, disabled: false } : a));
+    mem.set("agent.routines", {
+      routines: [{ id: "rt_once", owner: "kim@acme.kr", title: "오후 뉴스", instruction: "경제 뉴스를 정리해 줘", schedule: { every: "once", date: "2026-12-04", hour: 14, minute: 0 }, to: [{ name: "김과장", email: "kim@acme.kr" }], cc: [], enabled: true, createdAt: "2026-12-04T01:00:00Z", lastSlot: null, runs: 0 }],
+    });
+    asked.length = 0;
+    assert.strictEqual(await routines.tick({ ...deps(), now: new Date(2026, 11, 4, 13, 59, 0) }), 0);
+    assert.strictEqual(await routines.tick({ ...deps(), now: new Date(2026, 11, 4, 14, 0, 30) }), 1);
+    assert.strictEqual(await routines.tick({ ...deps(), now: new Date(2026, 11, 4, 14, 1, 0) }), 0);
+    const done = routines.mine("kim@acme.kr")[0];
+    assert.deepStrictEqual([done.once, done.done, done.enabled, done.lastOk, asked.length], [true, true, false, true, 1]);
+    for (let i = 0; i < 10; i++) await routines.create(ME, { ...NEWS, title: `일 ${i}` });
+    assert.strictEqual(routines.mine("kim@acme.kr").filter((r) => !r.done).length, 10);
+  });
+  await check("그날 PC 가 내내 꺼져 있었으면 뒤늦게 하지 않고 그렇게 적는다", async () => {
+    mem.set("agent.routines", {
+      routines: [{ id: "rt_missed", owner: "kim@acme.kr", title: "놓친 일", instruction: "정리해 줘", schedule: { every: "once", date: "2026-12-04", hour: 14, minute: 0 }, to: [], cc: [], enabled: true, createdAt: "2026-12-04T01:00:00Z", lastSlot: null, runs: 0 }],
+    });
+    asked.length = 0;
+    assert.strictEqual(await routines.tick({ ...deps(), now: new Date(2026, 11, 5, 9, 0, 0) }), 0);
+    const missed = routines.mine("kim@acme.kr")[0];
+    assert.deepStrictEqual([asked.length, missed.done, missed.lastOk], [0, true, false]);
+    assert.ok(/꺼져 있어서/.test(missed.lastError));
   });
 
   console.log(`\n반복 작업 점검 ${passed}건 통과`);

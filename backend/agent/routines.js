@@ -1,5 +1,5 @@
 // ==========================================
-// 반복 작업 — "매주 월요일마다 경제 뉴스 요약해서 메일로 보내 줘"
+// 반복 · 예약 작업 — "매주 월요일마다 경제 뉴스 요약해서 메일로 보내 줘", "오늘 오후 2시에 정리해서 보내 줘" (한 번만)
 //
 //   직원이 말로 등록하고, 해곰이 정해진 때마다 그 사람의 권한으로 혼자 한다.
 //     1. 등록: 대화에서 create_routine 도구 → 확인 카드(언제 · 무엇을 · 누구에게) → 한 번 승인
@@ -28,7 +28,8 @@ const TICK_MS = 30 * 1000;
 const CATCH_UP_MS = 6 * 60 * 60 * 1000;
 const TIME_ZONE = process.env.HAEGOM_TIMEZONE || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
-const EVERY = ["day", "weekday", "week", "month"];
+// once = 한 번만 ("오늘 오후 2시에 …", "내일 아침에 …"). 나머지는 되풀이
+const EVERY = ["once", "day", "weekday", "week", "month"];
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 const WEEKDAY_KO = ["일요일", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일"];
 
@@ -72,9 +73,14 @@ function clampInt(value, min, max, fallback) {
   return Number.isInteger(n) && n >= min && n <= max ? n : fallback;
 }
 
-function normalizeSchedule(input = {}) {
+function normalizeSchedule(input = {}, now = new Date(), timeZone = TIME_ZONE) {
   const every = EVERY.includes(input.every) ? input.every : "week";
   const weekdayIndex = WEEKDAYS.indexOf(String(input.weekday || "").toLowerCase());
+  if (every === "once") {
+    // 날짜를 말하지 않았으면 오늘
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(String(input.date || "")) && !Number.isNaN(Date.parse(`${input.date}T00:00:00Z`)) ? input.date : localParts(now, timeZone).date;
+    return { every, date, weekday: null, day: null, hour: clampInt(input.hour, 0, 23, 9), minute: clampInt(input.minute, 0, 59, 0) };
+  }
   return {
     every,
     weekday: every === "week" ? (weekdayIndex >= 0 ? weekdayIndex : 1) : null,
@@ -87,10 +93,28 @@ function normalizeSchedule(input = {}) {
 
 function describeSchedule(s) {
   const at = `${s.hour < 12 ? "오전" : "오후"} ${s.hour % 12 === 0 ? 12 : s.hour % 12}시${s.minute ? ` ${s.minute}분` : ""}`;
+  if (s.every === "once") {
+    const [, m, d] = s.date.split("-").map(Number);
+    const today = localParts(new Date()).date;
+    return `${s.date === today ? "오늘" : `${m}월 ${d}일`} ${at} (한 번만)`;
+  }
   if (s.every === "day") return `매일 ${at}`;
   if (s.every === "weekday") return `평일(월~금)마다 ${at}`;
   if (s.every === "month") return `매달 ${s.day}일 ${at}`;
   return `매주 ${WEEKDAY_KO[s.weekday]} ${at}`;
+}
+
+/** 한 번만 하는 일이 때를 놓쳤는가 (그날 PC 가 내내 꺼져 있었다) */
+function missedOnce(routine, now = new Date(), timeZone = TIME_ZONE) {
+  const s = routine.schedule;
+  return Boolean(routine.enabled && s.every === "once" && !routine.lastSlot && localParts(now, timeZone).date > s.date);
+}
+
+/** 한 번만 하는 일의 시각이 이미 지났는가 (등록할 때 본다) */
+function alreadyPast(schedule, now = new Date(), timeZone = TIME_ZONE) {
+  if (schedule.every !== "once") return false;
+  const t = localParts(now, timeZone);
+  return schedule.date < t.date || (schedule.date === t.date && schedule.hour * 60 + schedule.minute <= t.minutes);
 }
 
 /** 지금 시각을 사무실 시간대의 달력 값으로 */
@@ -116,6 +140,11 @@ function dueSlot(routine, now = new Date(), timeZone = TIME_ZONE) {
   if (!routine.enabled) return null;
   const s = routine.schedule;
   const t = localParts(now, timeZone);
+  if (s.every === "once") {
+    // 그날, 그 시각이 지난 뒤 한 번 (PC 가 늦게 켜졌어도 그날 안이면 한다)
+    if (routine.lastSlot || t.date !== s.date) return null;
+    return t.minutes >= s.hour * 60 + s.minute ? t.date : null;
+  }
   if (s.every === "weekday" && (t.weekday === 0 || t.weekday === 6)) return null;
   if (s.every === "week" && t.weekday !== s.weekday) return null;
   if (s.every === "month" && t.day !== s.day) return null;
@@ -196,6 +225,7 @@ function prepare(args, user) {
   if (!title) problems.push("title 이 비어 있어요");
   if (instruction.length < 5) problems.push("instruction 에 매번 무엇을 할지 적어 주세요");
   const schedule = normalizeSchedule(args);
+  if (alreadyPast(schedule)) problems.push("그 시각은 이미 지났어요 — 언제 할지 다시 알려 주세요 (지금 바로 해 달라는 뜻이면 등록하지 말고 그냥 하세요)");
   const named = resolvePeople(args.to, user);
   const copied = resolvePeople(args.cc, user);
   problems.push(...named.problems, ...copied.problems);
@@ -219,6 +249,8 @@ function view(r) {
     to: r.to,
     cc: r.cc,
     enabled: r.enabled,
+    once: r.schedule.every === "once",
+    done: Boolean(r.done),
     createdAt: r.createdAt,
     lastRunAt: r.lastRunAt || null,
     lastOk: r.lastOk ?? null,
@@ -233,7 +265,10 @@ async function create(user, args) {
   const prepared = prepare(args, user);
   if (prepared.problems.length) throw new RoutineError(prepared.problems.join(" / "));
   return update((routines) => {
-    if (routines.filter((r) => sameUser(r.owner, user.username)).length >= MAX_PER_PERSON) {
+    // 끝난 "한 번만" 은 세지 않고, 오래된 것은 치운다 (목록이 쌓이지 않게 가장 최근 5개만 남긴다)
+    const finished = routines.filter((r) => sameUser(r.owner, user.username) && r.done).sort((a, b) => String(b.lastRunAt).localeCompare(String(a.lastRunAt)));
+    for (const old of finished.slice(5)) routines.splice(routines.indexOf(old), 1);
+    if (routines.filter((r) => sameUser(r.owner, user.username) && !r.done).length >= MAX_PER_PERSON) {
       throw new RoutineError(`반복 작업은 한 사람에 ${MAX_PER_PERSON}개까지 둘 수 있어요. 안 쓰는 것을 지우고 다시 해 주세요.`);
     }
     const routine = {
@@ -298,8 +333,9 @@ const ACTIONS = [
     risk: "write",
     confirm: true,
     description:
-      "Register a repeating task that Haegom will then do BY ITSELF on a schedule and deliver to the person. " +
-      "Use this — and do NOT do the task now — whenever the person asks for something to happen repeatedly: '매주 월요일마다 …', '매일 아침 …', '매달 1일에 …', 'every Monday …'. " +
+      "Schedule a task that Haegom will then do BY ITSELF at the given time and deliver to the person — either repeatedly or ONCE at a later time. " +
+      "Use this — and do NOT do the task now — whenever the person asks for something to happen repeatedly ('매주 월요일마다 …', '매일 아침 …', '매달 1일에 …', 'every Monday …') " +
+      "or once later ('오늘 오후 2시에 … 보내 줘', '내일 아침에 …', '금요일 3시에 …' → every = once, with date and hour). You CAN schedule one-time tasks; never tell the person you cannot. " +
       "instruction: what to do each time, written so it can be done later with no further questions (keep the person's own words and language; include the topic, the form of the result, the length). " +
       "to / cc: leave BOTH empty unless the person named someone — with no recipient the result goes to the person themself. " +
       "If they said e.g. '사장님도 참조 넣어 줘', put 사장님 in cc. Use the names or email addresses exactly as the person said them; never invent an address. " +
@@ -309,7 +345,8 @@ const ACTIONS = [
       properties: {
         title: { type: "string", description: "Short name for the task in the person's language, e.g. '경제 뉴스 요약'" },
         instruction: { type: "string", description: "What to do each time" },
-        every: { type: "string", enum: EVERY, description: "day = every day, weekday = Monday to Friday, week = once a week, month = once a month" },
+        every: { type: "string", enum: EVERY, description: "once = one time only at date + hour, day = every day, weekday = Monday to Friday, week = once a week, month = once a month" },
+        date: { type: "string", description: "The day to do it, YYYY-MM-DD in the office's local time, when every = once (default: today)" },
         weekday: { type: "string", enum: WEEKDAYS, description: "Which day, when every = week" },
         day_of_month: { type: "integer", description: "Which day (1-28), when every = month" },
         hour: { type: "integer", description: "Hour, 0-23 (default 9)" },
@@ -322,11 +359,11 @@ const ACTIONS = [
     precheck(args, { user }) {
       const prepared = prepare(args, user);
       if (prepared.problems.length) return `Not registered: ${prepared.problems.join(" / ")}. Ask the person for what is missing, then call this again.`;
-      if (mine(user.username).length >= MAX_PER_PERSON) return `Not registered: this person already has ${MAX_PER_PERSON} repeating tasks. Tell them to remove one first (My account › 반복 작업).`;
+      if (mine(user.username).filter((r) => !r.done).length >= MAX_PER_PERSON) return `Not registered: this person already has ${MAX_PER_PERSON} repeating tasks. Tell them to remove one first (My account › 반복 작업).`;
       return null;
     },
     summarize(args) {
-      return `반복 작업 등록: ${String(args.title || "").slice(0, 60)}`;
+      return `${args.every === "once" ? "예약" : "반복 작업"} 등록: ${String(args.title || "").slice(0, 60)}`;
     },
     confirmView(args, { user, mailReady }) {
       const p = prepare(args, user);
@@ -343,7 +380,10 @@ const ACTIONS = [
       });
       return {
         fields,
-        note: "등록하면 다음부터는 묻지 않고 해곰이 알아서 해요. 받는 사람은 여기 적힌 대로만 보내요. 내 계정 › 반복 작업에서 멈추거나 지울 수 있어요.",
+        note:
+          p.schedule.every === "once"
+            ? "등록하면 그때 해곰이 묻지 않고 알아서 해요. 받는 사람은 여기 적힌 대로만 보내요. 그 전에는 내 계정 › 반복 작업에서 취소할 수 있어요."
+            : "등록하면 다음부터는 묻지 않고 해곰이 알아서 해요. 받는 사람은 여기 적힌 대로만 보내요. 내 계정 › 반복 작업에서 멈추거나 지울 수 있어요.",
         confirmLabel: "등록하기",
       };
     },
@@ -404,9 +444,12 @@ function buildToolset(user) {
   return { tools, byName };
 }
 
-/** "매주 … 마다" 같은 말인가 — 반장이 없을 때도 등록 도구가 목록에서 빠지지 않게 (agent/runner.js) */
+/** "매주 … 마다" 나 "오후 2시에 … 보내 줘" 같은 말인가 — 반장이 없을 때도 등록 도구가 목록에서 빠지지 않게 (agent/runner.js) */
 function looksRecurring(text) {
-  return /(매일|매주|매달|매월|마다|주마다|평일마다|every (day|week|month|morning|monday|tuesday|wednesday|thursday|friday)|weekly|daily|monthly)/i.test(String(text || ""));
+  const q = String(text || "");
+  if (/(매일|매주|매달|매월|마다|주마다|평일마다|every (day|week|month|morning|monday|tuesday|wednesday|thursday|friday)|weekly|daily|monthly)/i.test(q)) return true;
+  // 나중의 어느 때에 해 달라는 말: "오늘 오후 2시에 …", "내일 아침에 …", "3시에 … 보내 줘"
+  return /((오전|오후|아침|저녁|밤)?\s?\d{1,2}\s?시(\s?\d{1,2}\s?분|\s?반)?\s?(에|쯤|까지)|(내일|모레|이따|이따가|나중에|다음\s?주)[^.?!]{0,20}(에|쯤)\s)[^.?!]*(보내|알려|정리해|요약해|해\s?줘|해\s?주|예약)/.test(q) || /\b(at \d{1,2}(:\d{2})?\s?(am|pm)|tomorrow (morning|at)|later today)\b/i.test(q);
 }
 
 // ------------------------------------------
@@ -490,6 +533,11 @@ async function record(id, outcome, slot) {
     routine.runs = (routine.runs || 0) + 1;
     if (slot) routine.lastSlot = slot;
     if (outcome.disable) routine.enabled = false;
+    // 한 번만 하는 일은 하고 나면 끝이다 (잘 안 됐어도 다시 하지 않는다 — 본인이 "지금 한 번 해 보기" 로 다시 할 수 있다)
+    if (routine.schedule.every === "once" && slot) {
+      routine.enabled = false;
+      routine.done = true;
+    }
   });
 }
 
@@ -512,6 +560,15 @@ async function tick(deps = {}) {
   try {
     const now = deps.now || new Date();
     for (const routine of readAll()) {
+      if (missedOnce(routine, now)) {
+        // 그날 PC 가 내내 꺼져 있었다 — 뒤늦게 하지 않고 그렇게 적어 둔다
+        await update((routines) => {
+          const r = routines.find((x) => x.id === routine.id);
+          if (!r) return;
+          Object.assign(r, { enabled: false, done: true, lastSlot: r.schedule.date, lastRunAt: new Date().toISOString(), lastOk: false, lastError: "그 시각에 이 PC 가 꺼져 있어서 하지 못했어요" });
+        });
+        continue;
+      }
       const slot = dueSlot(routine, now);
       if (!slot) continue;
       // 먼저 "오늘 것은 맡았다" 고 적는다 — 도는 중에 다시 집히지 않게
@@ -565,6 +622,8 @@ module.exports = {
   normalizeSchedule,
   describeSchedule,
   dueSlot,
+  missedOnce,
+  alreadyPast,
   localParts,
   create,
   RoutineError,

@@ -49,7 +49,7 @@ const KINDS = [
   { id: "message_send", desc: "회사 메신저(팀즈 · 슬랙)에 글을 올리거나 보낸다 (사람이 확인한 뒤 실행)", match: (n) => /^(post_message|send_dm)$/.test(n) },
   {
     id: "routine",
-    desc: "정해진 때마다 해곰이 혼자 반복할 일을 등록하거나, 등록한 것을 보거나 지운다 ('매주 월요일마다 …', '매일 아침 …')",
+    desc: "나중에 해곰이 혼자 할 일을 맡겨 둔다 — 되풀이('매주 월요일마다 …', '매일 아침 …')도, 한 번만('오늘 오후 2시에 …', '내일 아침에 …')도. 맡겨 둔 것을 보거나 지울 때도 쓴다",
     match: (n) => /^(create_routine|list_routines|delete_routine)$/.test(n),
   },
   {
@@ -98,7 +98,7 @@ function systemPrompt(menu, now = new Date()) {
     "4. 보내기 · 일정 넣기처럼 밖으로 나가거나 남는 행동은, 사람이 그렇게 해 달라고 했을 때만 넣는다. '초안' 은 보내지 않는다.",
     "5. 인사처럼 도구가 필요 없으면 answer 하나만 쓴다.",
     `6. 꼭 필요한 단계만, 최대 ${MAX_STEPS}단계. 도구 목록에 있는 이름만 쓴다.`,
-    ...(has("routine") ? ["7. '매일 · 매주 · 매달 …마다' 처럼 되풀이해 달라는 일은 지금 하지 않는다. routine 하나만 쓴다 (검색 · 정리 · 보내기는 그때 가서 한다)."] : []),
+    ...(has("routine") ? ["7. '매일 · 매주 …마다' 처럼 되풀이해 달라는 일, '오후 2시에 · 내일 아침에' 처럼 나중의 어느 때에 해 달라는 일은 지금 하지 않는다. routine 하나만 쓴다 (검색 · 정리 · 보내기는 그때 가서 한다)."] : []),
     "",
     'JSON 으로만 답한다: {"steps":[{"tool":"도구 이름","input":"그 도구에 넘길 말"}]}',
   ].join("\n");
@@ -363,7 +363,7 @@ function noteFor(plan) {
     const kind = plan.menu.find((m) => m.id === step.tool);
     const input = step.input ? ` — ${step.input}` : "";
     if (step.tool === "think") return `${i + 1}. Then work it out and write the result yourself${input}`;
-    if (step.tool === "routine") return `${i + 1}. This is about a repeating task: register it with create_routine (or use list_routines / delete_routine) — do not carry the task out now${input}`;
+    if (step.tool === "routine") return `${i + 1}. This is about a task to be done later (repeating, or once at a given time): schedule it with create_routine (or use list_routines / delete_routine) — do not carry the task out now, and do not say it cannot be scheduled${input}`;
     const tools = kind && kind.tools.length ? kind.tools.map(base).filter((n, idx, all) => all.indexOf(n) === idx).join(" / ") : step.tool;
     return `${i + 1}. Use ${tools}${input}`;
   });

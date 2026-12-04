@@ -85,7 +85,7 @@ export default function RoutinesCard() {
   return (
     <section className="adm-card">
       <h2 className="adm-card-title">반복 작업</h2>
-      <p className="adm-card-desc">해곰에게 맡겨 둔 되풀이하는 일이에요. 대화에서 “매주 월요일마다 경제 뉴스 요약해서 보내 줘” 처럼 말하면 등록돼요.</p>
+      <p className="adm-card-desc">해곰에게 맡겨 둔 일이에요. 대화에서 “매주 월요일마다 경제 뉴스 요약해서 보내 줘” 나 “오늘 오후 2시에 정리해서 보내 줘” 처럼 말하면 등록돼요.</p>
       {error && (
         <div className="adm-alert error" role="alert">
           {error}
@@ -110,7 +110,7 @@ export default function RoutinesCard() {
                 <span className="routine-what">{r.instruction}</span>
                 <span className={r.lastRunAt && !r.lastOk ? 'routine-last failed' : 'routine-last'}>{lastText(r)}</span>
               </div>
-              <span className={`adm-badge ${r.enabled ? 'success' : 'neutral'}`}>{r.enabled ? '하는 중' : '멈춤'}</span>
+              <span className={`adm-badge ${r.done ? 'neutral' : r.enabled ? 'success' : 'neutral'}`}>{r.done ? '끝남' : r.enabled ? (r.once ? '예약됨' : '하는 중') : '멈춤'}</span>
               {confirmId === r.id ? (
                 <span className="routine-actions">
                   <span>지울까요?</span>
@@ -126,9 +126,11 @@ export default function RoutinesCard() {
                   <button type="button" className="adm-btn secondary small" disabled={busyId === r.id} onClick={() => runNow(r)}>
                     {busyId === r.id ? '하는 중…' : '지금 한 번 해 보기'}
                   </button>
-                  <button type="button" className="adm-btn secondary small" disabled={busyId === r.id} onClick={() => toggle(r)}>
-                    {r.enabled ? '멈추기' : '다시 하기'}
-                  </button>
+                  {!r.done && (
+                    <button type="button" className="adm-btn secondary small" disabled={busyId === r.id} onClick={() => toggle(r)}>
+                      {r.enabled ? (r.once ? '취소하기' : '멈추기') : '다시 하기'}
+                    </button>
+                  )}
                   <button type="button" className="adm-btn ghost small" disabled={busyId === r.id} onClick={() => setConfirmId(r.id)}>
                     지우기
                   </button>
