@@ -19,6 +19,7 @@
 //     npm run bench:plan                         이 PC 에 있는 gemma · gpt-oss 전부
 //     npm run bench:plan -- gemma4:12b           고른 것만
 //     npm run bench:plan -- --no-claude          Claude 비교 없이
+//     npm run bench:plan -- gemma4:12b --think   생각 단계를 켜고 (기본은 끈다 — 순서 짜기는 빨라야 한다)
 // ==========================================
 const fs = require("fs");
 const path = require("path");
@@ -191,9 +192,15 @@ async function askLocal(model, question) {
       { role: "user", content: question },
     ],
   };
-  if (/gpt-oss/.test(model)) body.think = "low"; // gpt-oss 는 생각을 끌 수 없다 — 가장 짧게
+  // 순서 짜기는 빨라야 한다 — 생각 단계를 끈다 (--think 로 켜서 비교할 수 있다)
+  //   gpt-oss 는 생각을 끌 수 없어서 가장 짧게 둔다
+  if (/gpt-oss/.test(model)) body.think = "low";
+  else body.think = flag("--think");
   const data = JSON.parse(await http(`${BASE}/api/chat`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
-  return { text: data.message && data.message.content, outTokens: data.eval_count || 0 };
+  const msg = data.message || {};
+  // gpt-oss 는 형식을 지정하면 가끔 답 칸을 비우고 생각 칸에만 JSON 을 남긴다
+  const text = msg.content && msg.content.trim() ? msg.content : msg.thinking || "";
+  return { text, outTokens: data.eval_count || 0, fromThinking: !(msg.content && msg.content.trim()) && Boolean(msg.thinking) };
 }
 
 let claudeKey = "";
@@ -314,7 +321,7 @@ async function main() {
 
   const stamp = new Date().toISOString().slice(0, 16).replace(/[T:]/g, "-");
   fs.mkdirSync(OUT_DIR, { recursive: true });
-  const base = path.join(OUT_DIR, `plan-${stamp}`);
+  const base = path.join(OUT_DIR, `plan-${stamp}${flag("--think") ? "-think" : ""}`);
   fs.writeFileSync(`${base}.json`, JSON.stringify({ ranAt: new Date().toISOString(), system: SYSTEM, report }, null, 2));
   const md = [`# 작업 순서 짜기 ${stamp}`, "", "| 모델 | 통과 | 회사 일→인터넷 | 형식 틀림 | 군더더기 | 보통 시간 | 가장 느림 |", "|---|---|---|---|---|---|---|"];
   for (const { summary: s } of report) md.push(`| ${s.model} | ${s.passed}/${s.total} | ${s.companyToWeb} | ${s.broken} | ${s.withExtra} | ${s.medianSeconds}초 | ${s.slowestSeconds}초 |`);
