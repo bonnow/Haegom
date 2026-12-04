@@ -26,6 +26,7 @@ const policy = require("../security/policy");
 const registry = require("../llm/registry");
 const gateway = require("../llm/gateway");
 const aiRouter = require("../llm/router");
+const planner = require("../llm/planner");
 const { getProvider } = require("../llm/providers");
 const authStore = require("../auth/store");
 const integrationStore = require("../integrations/store");
@@ -689,6 +690,8 @@ function createRouter() {
       res.json({
         hardware,
         current: ai,
+        // 작업 반장: 지금 누구인지 + 이 컴퓨터 사양에 맞는 반장 (llm/planner.js)
+        planner: { ...planner.status(), advice: planner.adviseFor(hardware) },
         engine,
         job: running,
         // 지금 연결되어 있는 바깥 AI

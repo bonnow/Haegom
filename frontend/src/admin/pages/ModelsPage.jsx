@@ -139,7 +139,7 @@ export default function ModelsPage() {
         </div>
       )}
 
-      <RoutingModeCard routing={data.routing} onSaved={(routing) => setData({ ...data, routing })} />
+      <RoutingModeCard routing={data.routing} planner={data.planner} onSaved={(routing, planner) => setData({ ...data, routing, planner: planner || data.planner })} />
 
       <RoutingCard
         routes={data.routes}

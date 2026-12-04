@@ -435,12 +435,22 @@ function updateRoutes(input) {
   });
 }
 
-/** 답변을 누가 할지 — 해곰이 고르기(auto) / 직접 정하기(fixed) */
+/**
+ * 답변을 누가 할지 — 해곰이 고르기(auto) / 직접 정하기(fixed)
+ * 작업 반장 자리(planner) — "auto" (재 본 모델 중에서 해곰이 고른다) / "off" / 대화 모델 id (llm/planner.js)
+ * 준 것만 바꾼다.
+ */
 function updateRouting(input) {
   const mode = input && input.mode;
-  if (mode !== "auto" && mode !== "fixed") throw new RegistryError("mode 는 'auto' 또는 'fixed' 여야 해요");
+  const planner = input && input.planner;
+  if (mode === undefined && planner === undefined) throw new RegistryError("바꿀 것이 없어요");
+  if (mode !== undefined && mode !== "auto" && mode !== "fixed") throw new RegistryError("mode 는 'auto' 또는 'fixed' 여야 해요");
   return updateRegistry((registry) => {
-    registry.routing = { ...registry.routing, mode, changedAt: new Date().toISOString() };
+    if (planner !== undefined && planner !== "auto" && planner !== "off") {
+      const model = registry.models.find((m) => m.id === planner);
+      if (!model || !model.capabilities.includes("chat")) throw new RegistryError("작업 반장은 등록된 대화 모델 중에서 골라 주세요");
+    }
+    registry.routing = { ...registry.routing, ...(mode !== undefined ? { mode } : {}), ...(planner !== undefined ? { planner } : {}), changedAt: new Date().toISOString() };
     return registry.routing;
   });
 }

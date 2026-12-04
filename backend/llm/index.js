@@ -116,6 +116,8 @@ function overview() {
     models: data.models,
     routes: data.routes,
     routing: data.routing,
+    // 작업 반장 자리: 지금 누구인지, 누구를 앉힐 수 있는지 (llm/planner.js)
+    planner: require("./planner").status(),
     legacy: exists ? null : { provider: legacy.llmProvider || "ollama", model: legacy.llmModel || null },
   };
 }
@@ -244,8 +246,8 @@ function createAdminRouter() {
   // 답변을 누가 할지: 해곰이 고르기(auto) / 직접 정하기(fixed)
   router.put("/routing", async (req, res) => {
     const routing = await registry.updateRouting(req.body);
-    audit(req, "llm.routing.updated", { mode: routing.mode });
-    res.json({ routing });
+    audit(req, "llm.routing.updated", { mode: routing.mode, planner: routing.planner || "auto" });
+    res.json({ routing, planner: require("./planner").status() });
   });
 
   // ---------- 사용량 ----------

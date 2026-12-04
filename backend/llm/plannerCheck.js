@@ -100,6 +100,71 @@ async function check(name, fn) {
     assert.strictEqual(planner.available(), null);
   });
 
+  console.log("반장 자리는 갈아 끼울 수 있다");
+  const registry = require("./registry");
+  await check("직접 앉히기: 재 본 표에 없는 모델도, 바깥 AI 도 된다 — 무엇인지 알려 준다", async () => {
+    setRegistry({ locals: ["gpt-oss:20b", "gemma4:12b", "mystery:7b"] });
+    await registry.updateRouting({ planner: "mystery-7b" });
+    let now = planner.available();
+    assert.deepStrictEqual([now.model, now.chosen, now.measured, now.note], ["mystery:7b", "manual", false, "재 보지 않은 모델"]);
+    await registry.updateRouting({ planner: "gpt-oss-20b" });
+    now = planner.available();
+    assert.strictEqual(now.measured, true);
+    assert.ok(/17\/30/.test(now.note));
+    await registry.updateRouting({ planner: "claude-haiku-5-5" });
+    now = planner.available();
+    assert.deepStrictEqual([now.model, now.external], ["claude-haiku-5-5", true]);
+  });
+  await check("바깥 AI 를 앉혀도 순서를 받아 온다 (그 AI 는 format 을 모르므로 지시문의 JSON 을 읽는다)", async () => {
+    sent.length = 0;
+    reply = () => '```json\n{"steps":[{"tool":"mail_search","input":"세금계산서"},{"tool":"think","input":"표"}]}\n```';
+    const made = await planner.make({ question: "세금계산서 메일 표로 정리", toolNames: TOOLS, chat: gateway.chat });
+    assert.deepStrictEqual(made.steps.map((s) => s.tool), ["mail_search", "think"]);
+    assert.strictEqual(sent[0].model, "claude-haiku-5-5");
+  });
+  await check("두지 않기 / 다시 자동 / 앉혀 둔 모델이 지워지면 자동으로", async () => {
+    await registry.updateRouting({ planner: "off" });
+    assert.strictEqual(planner.available(), null);
+    assert.strictEqual(planner.status().why, "off");
+    await registry.updateRouting({ planner: "auto" });
+    assert.strictEqual(planner.available().model, "gemma4:12b");
+    await registry.updateRouting({ planner: "mystery-7b" });
+    await registry.deleteModel("mystery-7b");
+    assert.deepStrictEqual([planner.available().model, planner.available().chosen], ["gemma4:12b", "auto"]);
+  });
+  await check("없는 모델은 앉힐 수 없고, 반장만 바꿔도 '해곰이 고르기' 설정은 그대로다", async () => {
+    await assert.rejects(() => registry.updateRouting({ planner: "nope" }), /대화 모델/);
+    assert.throws(() => registry.updateRouting({}), /바꿀 것이 없어요/);
+    await registry.updateRouting({ mode: "auto" });
+    const r = await registry.updateRouting({ planner: "off" });
+    assert.deepStrictEqual([r.mode, r.planner], ["auto", "off"]);
+    const r2 = await registry.updateRouting({ mode: "fixed" });
+    assert.deepStrictEqual([r2.mode, r2.planner], ["fixed", "off"]);
+  });
+  await check("설정 화면에 줄 것: 고를 수 있는 모델마다 재 본 점수, 없으면 왜 없는지", () => {
+    setRegistry({ locals: ["gpt-oss:20b"] });
+    const st = planner.status();
+    assert.deepStrictEqual([st.setting, st.active, st.why, st.total], ["auto", null, "no_fit_model", 30]);
+    assert.deepStrictEqual(st.recommended, ["gemma4:12b"]);
+    const oss = st.options.find((o) => o.modelId === "gpt-oss-20b");
+    assert.deepStrictEqual([oss.score, oss.usable, oss.external], [17, false, false]);
+    assert.strictEqual(st.options.find((o) => o.external).score, null);
+    setRegistry({ claude: false });
+    assert.strictEqual(planner.status().why, "no_external");
+  });
+
+  console.log("이 컴퓨터 사양에 맞는 반장");
+  await check("가속이 되는 PC → 반장을 권한다 / 그래픽카드 없는 16GB → 느릴 수 있다고 말한다 (추정이라고도) / 부족한 PC → 두지 않는다", () => {
+    const good = planner.adviseFor({ tier: "medium", accelerated: true });
+    assert.deepStrictEqual([good.model, good.fit], ["gemma4:12b", "good"]);
+    const slow = planner.adviseFor({ tier: "small", accelerated: false });
+    assert.deepStrictEqual([slow.model, slow.fit], ["gemma4:12b", "slow"]);
+    assert.ok(/추정/.test(slow.summary));
+    const none = planner.adviseFor({ tier: "none", accelerated: false });
+    assert.deepStrictEqual([none.model, none.fit], [null, "none"]);
+    assert.ok(/답은 똑같이 잘 나오고/.test(none.summary));
+  });
+
   console.log("뻔한 것은 묻지 않는다");
   await check("인사 · 고맙다는 말은 규칙으로 바로 — 모델을 부르지 않는다", async () => {
     setRegistry();

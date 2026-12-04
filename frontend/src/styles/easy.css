@@ -1066,6 +1066,10 @@
   background: #22a06b;
 }
 
+.easy-ai-dot.planner {
+  background: #b7791f;
+}
+
 .easy-ai-dot.outside {
   background: var(--ds-accent, #2b4eff);
 }

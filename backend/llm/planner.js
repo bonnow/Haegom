@@ -15,8 +15,23 @@
 // ==========================================
 const registry = require("./registry");
 
-// 반장을 맡겨도 되는 모델 — 재 본 것만 올린다
-const PLANNERS = [{ match: /^gemma4:12b/i, note: "30/30 · 보통 7초 (생각 단계 끔)" }];
+// 반장 후보를 재 본 표 (npm run bench:plan · 질문 30개 · M3 Pro 18GB · 생각 단계 끔)
+//   usable — 맡겨도 되는가 (27/30 이상이고, 회사 일을 인터넷으로 내보내지 않고, 멈추지 않는다)
+//   "자동" 은 usable 한 것만 고른다. 표에 없는 모델도 세부 설정에서 직접 앉힐 수 있다 (재 보지 않은 모델이라고 알려 준다).
+//   새 모델이 나오면: 재고 → 여기에 한 줄 → 끝. 다른 코드는 모델 이름을 모른다
+const PLANNERS = [
+  { match: /^gemma4:12b/i, model: "gemma4:12b", score: 30, seconds: 7.1, usable: true, sizeGb: 8, note: "30/30 · 보통 7초" },
+  { match: /^gemma4:(e4b|latest)/i, model: "gemma4:e4b", score: 23, seconds: 1.1, usable: false, sizeGb: 6.6, note: "23/30 · 여러 단계 일을 자주 놓친다" },
+  { match: /^gemma4:e2b/i, model: "gemma4:e2b", score: 19, seconds: 0.6, usable: false, sizeGb: 4.6, note: "19/30 · 여러 단계 일은 첫 단계만 한다" },
+  { match: /^gpt-oss:20b/i, model: "gpt-oss:20b", score: 17, seconds: 2.2, usable: false, sizeGb: 14, note: "17/30 · 첫 단계만 하고 멈춘다" },
+  { match: /^llama3\.2/i, model: "llama3.2:3b", score: 18, seconds: 0.5, usable: false, sizeGb: 2, note: "18/30 · 3분씩 멈추는 일이 있다" },
+  { match: /^phi4-mini/i, model: "phi4-mini", score: 16, seconds: 0.8, usable: false, sizeGb: 2.5, note: "16/30 · 회사 일을 인터넷 검색으로 내보낸다" },
+];
+const TOTAL = 30;
+
+function measured(modelName) {
+  return PLANNERS.find((p) => p.match.test(String(modelName || ""))) || null;
+}
 
 const TIMEOUT_MS = 20000;
 const MAX_STEPS = 6;
@@ -161,37 +176,107 @@ function enabled() {
   return String(process.env.HAEGOM_PLANNER || "").toLowerCase() !== "off";
 }
 
-/** 등록된 이 PC 의 대화 모델 중에서 반장을 맡겨도 되는 것 */
+function chatModels(data) {
+  return ((data && data.models) || [])
+    .filter((m) => m.capabilities && m.capabilities.includes("chat"))
+    .map((model) => {
+      const connection = data.connections.find((c) => c.id === model.connectionId);
+      return connection ? { model, connection, external: registry.isExternal(connection) } : null;
+    })
+    .filter(Boolean);
+}
+
+/** 등록된 이 PC 의 대화 모델 중에서 반장을 맡겨도 되는 것 — 재 본 점수가 가장 높은 것 */
 function pickPlanner(data) {
-  if (!data || !Array.isArray(data.models)) return null;
-  for (const model of data.models) {
-    if (!model.capabilities || !model.capabilities.includes("chat")) continue;
-    const connection = data.connections.find((c) => c.id === model.connectionId);
-    if (!connection || registry.isExternal(connection)) continue;
-    const row = PLANNERS.find((p) => p.match.test(String(model.model || "")));
-    if (row) return { modelId: model.id, model: model.model, note: row.note };
-  }
-  return null;
+  const fit = chatModels(data)
+    .filter((c) => !c.external)
+    .map((c) => ({ c, row: measured(c.model.model) }))
+    .filter((x) => x.row && x.row.usable)
+    .sort((a, b) => b.row.score - a.row.score || a.row.seconds - b.row.seconds)[0];
+  return fit ? { modelId: fit.c.model.id, model: fit.c.model.model, note: fit.row.note, chosen: "auto" } : null;
 }
 
 function hasExternalChat(data) {
-  return data.models.some((m) => {
-    if (!m.capabilities || !m.capabilities.includes("chat")) return false;
-    const connection = data.connections.find((c) => c.id === m.connectionId);
-    return Boolean(connection && registry.isExternal(connection));
-  });
+  return chatModels(data).some((c) => c.external);
+}
+
+/** 반장 자리 설정: "auto" (재 본 것 중에서 해곰이 고른다) · "off" (두지 않는다) · 모델 id (직접 앉힌다) */
+function seatSetting(data) {
+  const value = data && data.routing && data.routing.planner;
+  return typeof value === "string" && value ? value : "auto";
 }
 
 /**
- * 반장을 쓸 수 있는 설치인가. 고를 것이 있을 때만 쓴다 — 바깥 AI 가 없으면 어차피 전부 이 PC 가 한다.
- * @returns {{ modelId, model } | null}
+ * 지금 누가 반장인가.
+ *   자동: 고를 것이 있을 때만 (바깥 AI 가 없으면 어차피 전부 이 PC 가 한다), 재 봐서 맡겨도 되는 이 PC 의 모델
+ *   직접: 등록된 대화 모델이면 무엇이든 — 바깥 AI 도 된다 (질문이 그 AI 로 나가고 그 AI 의 요금이 든다)
+ * @returns {{ modelId, model, note, chosen: "auto"|"manual", external?: boolean, measured?: boolean } | null}
  */
 function available() {
   if (!enabled() || !registry.registryExists()) return null;
   const data = registry.readRegistry();
   if (data.routing && data.routing.mode === "fixed") return null;
+  const seat = seatSetting(data);
+  if (seat === "off") return null;
+  if (seat !== "auto") {
+    const hit = chatModels(data).find((c) => c.model.id === seat);
+    if (hit) {
+      const row = measured(hit.model.model);
+      return { modelId: hit.model.id, model: hit.model.model, note: row ? row.note : "재 보지 않은 모델", chosen: "manual", external: hit.external, measured: Boolean(row) };
+    }
+    // 앉혀 둔 모델이 지워졌다 — 자동으로 돌아간다
+  }
   if (!hasExternalChat(data)) return null;
   return pickPlanner(data);
+}
+
+/** 설정 화면용: 지금 반장, 고를 수 있는 모델과 재 본 결과 */
+function status() {
+  if (!registry.registryExists()) return { setting: "auto", active: null, options: [], total: TOTAL };
+  const data = registry.readRegistry();
+  const options = chatModels(data).map((c) => {
+    const row = c.external ? null : measured(c.model.model);
+    return {
+      modelId: c.model.id,
+      name: c.model.displayName || c.model.model,
+      external: c.external,
+      score: row ? row.score : null,
+      usable: row ? row.usable : null,
+      note: c.external ? "질문이 이 AI 로 나가고, 이 AI 의 요금이 들어요" : row ? row.note : "재 보지 않은 모델",
+    };
+  });
+  let why = null;
+  const active = available();
+  if (!active) {
+    if (!enabled()) why = "env_off";
+    else if (data.routing && data.routing.mode === "fixed") why = "fixed_mode";
+    else if (seatSetting(data) === "off") why = "off";
+    else if (!hasExternalChat(data)) why = "no_external";
+    else why = "no_fit_model";
+  }
+  return { setting: seatSetting(data), active, why, options, total: TOTAL, recommended: PLANNERS.filter((p) => p.usable).map((p) => p.model) };
+}
+
+/**
+ * 이 PC 사양에 맞는 반장 (쉬운 설정의 사양 판단과 같이 쓴다 — easy/profile.js 의 hardwareTier).
+ *   재 본 것은 M3 Pro 18GB 한 대뿐이다. 그래픽 가속이 없는 PC 의 시간은 추정이라 그렇게 말한다.
+ * @param {{ tier: string, accelerated: boolean }} hw
+ */
+function adviseFor(hw) {
+  const best = PLANNERS.filter((p) => p.usable).sort((a, b) => b.score - a.score)[0];
+  if (!best || !hw || hw.tier === "none") {
+    return { model: null, fit: "none", label: "이 컴퓨터에는 작업 반장을 두기 어려워요", summary: "연결한 AI 가 일의 순서도 직접 정해요. 답은 똑같이 잘 나오고, 간단한 질문까지 연결한 AI 로 가는 점만 달라요." };
+  }
+  if (!hw.accelerated) {
+    return {
+      model: best.model,
+      sizeGb: best.sizeGb,
+      fit: "slow",
+      label: "작업 반장을 둘 수 있지만 느릴 수 있어요",
+      summary: "그래픽카드가 없어서 일을 나누는 데 10~20초쯤 걸릴 수 있어요 (아직 이런 컴퓨터에서 재 보지 못한 추정이에요). 느리면 반장을 끄고 연결한 AI 에게 전부 맡길 수 있어요.",
+    };
+  }
+  return { model: best.model, sizeGb: best.sizeGb, fit: "good", label: "작업 반장을 둘 수 있어요", summary: `간단한 일은 이 컴퓨터가, 나머지는 연결한 AI 가 하도록 해곰이 나눠요 (재 본 값: 질문 ${TOTAL}개 중 ${best.score}개, 보통 ${Math.round(best.seconds)}초).` };
 }
 
 function withTimeout(promise, ms) {
@@ -234,7 +319,8 @@ async function make({ question, previous = [], toolNames = [], needsWeb = false,
           { role: "user", content: user.slice(0, 2000) },
         ],
         tools: [],
-        // think:false — 생각 단계를 켜면 같은 답에 80초가 걸렸다 (2026-12-03 측정)
+        // think:false — 생각 단계를 켜면 같은 답에 80초가 걸렸다 (2026-12-03 측정).
+        //   format · think 는 이 PC 의 엔진만 알아듣는다. 바깥 AI 를 반장에 앉혔으면 지시문의 "JSON 으로만" 을 따른다 (parse 가 읽는다)
         options: { temperature: 0, maxTokens: 500, think: false, format: schemaFor(menu) },
       }),
       timeoutMs
@@ -286,4 +372,4 @@ function describe(plan) {
   return plan && plan.steps ? plan.steps.map((s) => s.tool).join(" → ") : "";
 }
 
-module.exports = { make, available, pickPlanner, menuFor, systemPrompt, schemaFor, quick, parse, tidy, toolsNeeded, noteFor, describe, PLANNERS, COMPANY_KINDS };
+module.exports = { make, available, status, adviseFor, measured, seatSetting, pickPlanner, menuFor, systemPrompt, schemaFor, quick, parse, tidy, toolsNeeded, noteFor, describe, PLANNERS, COMPANY_KINDS };

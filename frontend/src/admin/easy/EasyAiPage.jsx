@@ -49,7 +49,28 @@ const LOCAL_STATE = {
 const ABILITY_TEXT = ['다른 AI 가 없을 때만 맡아요', '간단한 일을 맡아요', '간단한 일과 보통 일을 맡아요', '대부분의 일을 맡아요'];
 
 // 지금 연결되어 있는 AI — 이 PC 의 AI 와 바깥 AI 를 한 줄씩
-function ConnectedAi({ current, connected, running, onChangeKey, onDisconnect, busyId }) {
+// 작업 반장 한 줄: 지금 누가 일을 나누는지, 없으면 왜 없는지 (backend/llm/planner.js)
+function plannerLine(planner) {
+  if (!planner) return null;
+  const { active, why, advice } = planner;
+  if (active) {
+    return {
+      tone: 'success',
+      badge: '나누는 중',
+      text: `${active.external ? '연결한 AI' : '이 PC 의'} ${active.model} 이(가) 질문마다 누구에게 맡길지 정해요${active.measured === false ? ' · 아직 재 보지 않은 모델이에요' : ''}`,
+    };
+  }
+  if (why === 'no_external') return null; // 바깥 AI 가 없으면 나눌 것이 없다 — 줄을 보이지 않는다
+  if (why === 'off' || why === 'fixed_mode' || why === 'env_off') return { tone: 'neutral', badge: '꺼짐', text: '꺼 두었어요. 연결한 AI 가 일의 순서도 직접 정해요.' };
+  // 맡길 만한 모델이 이 PC 에 없다 — 사양에 맞춰 안내한다
+  if (advice && advice.model) {
+    return { tone: 'warning', badge: '없음', text: `${advice.label}. 아래 ① 에서 ${advice.model} 을(를) 받으면 돼요. ${advice.summary}` };
+  }
+  return { tone: 'neutral', badge: '없음', text: advice ? `${advice.label}. ${advice.summary}` : '연결한 AI 가 일의 순서도 직접 정해요.' };
+}
+
+function ConnectedAi({ current, connected, running, onChangeKey, onDisconnect, busyId, planner }) {
+  const head = plannerLine(planner);
   const [confirmId, setConfirmId] = useState(null);
   const local = current.local;
   const localState = running ? { tone: 'warning', text: '받는 중이에요' } : local ? LOCAL_STATE[local.state] || LOCAL_STATE.model_missing : null;
@@ -72,6 +93,16 @@ function ConnectedAi({ current, connected, running, onChangeKey, onDisconnect, b
               </span>
             </span>
             {localState && <span className={`adm-badge ${localState.tone}`}>{localState.text}</span>}
+          </li>
+        )}
+        {head && (
+          <li className="easy-ai-row">
+            <span className="easy-ai-dot planner" aria-hidden="true" />
+            <span className="easy-ai-main">
+              <strong>일 나누기 (작업 반장)</strong>
+              <span>{head.text}</span>
+            </span>
+            <span className={`adm-badge ${head.tone}`}>{head.badge}</span>
           </li>
         )}
         {connected.map((c) => (
@@ -250,7 +281,7 @@ export default function EasyAiPage() {
   }
   if (!view) return <div className="adm-page easy-page easy-loading">불러오는 중…</div>;
 
-  const { hardware, current, engine, external } = view;
+  const { hardware, current, engine, external, planner } = view;
   const connected = view.connected || [];
   const connectedIds = new Set(connected.map((c) => c.providerId));
   const choices = [hardware.recommended, ...hardware.alternatives].filter(Boolean);
@@ -267,7 +298,7 @@ export default function EasyAiPage() {
         <p className="adm-page-desc">가진 AI 를 연결만 해 두세요. 어느 AI 에게 맡길지는 해곰이 질문마다 골라요.</p>
       </header>
 
-      <ConnectedAi current={current} connected={connected} running={running} onChangeKey={changeKey} onDisconnect={disconnect} busyId={disconnecting} />
+      <ConnectedAi current={current} connected={connected} running={running} onChangeKey={changeKey} onDisconnect={disconnect} busyId={disconnecting} planner={planner} />
       {now.tone === 'error' && (
         <div className="adm-alert error" role="status">
           <strong>{now.title}</strong>
