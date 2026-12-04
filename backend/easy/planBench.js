@@ -18,6 +18,8 @@
 //   사용
 //     npm run bench:plan                         이 PC 에 있는 gemma · gpt-oss 전부
 //     npm run bench:plan -- gemma4:12b           고른 것만
+//     npm run bench:plan -- --small              작은 모델 후보를 받아서 잰다 (메모리 8~12GB PC 에서도 반장을 둘 수 있는지)
+//                                                gemma4:e2b 4.6GB · gemma4:e4b 6.6GB · phi4-mini 2.5GB · llama3.2:3b 2GB — 합쳐 약 16GB 를 받는다
 //     npm run bench:plan -- --no-claude          Claude 비교 없이
 //     npm run bench:plan -- gemma4:12b --think   생각 단계를 켜고 (기본은 끈다 — 순서 짜기는 빨라야 한다)
 // ==========================================
@@ -194,8 +196,9 @@ async function askLocal(model, question) {
   };
   // 순서 짜기는 빨라야 한다 — 생각 단계를 끈다 (--think 로 켜서 비교할 수 있다)
   //   gpt-oss 는 생각을 끌 수 없어서 가장 짧게 둔다
+  //   생각 단계가 없는 모델(phi · llama)은 think 값을 보내면 오류를 낸다 — 아예 보내지 않는다
   if (/gpt-oss/.test(model)) body.think = "low";
-  else body.think = flag("--think");
+  else if (/gemma4|qwen3|deepseek/.test(model)) body.think = flag("--think");
   const data = JSON.parse(await http(`${BASE}/api/chat`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
   const msg = data.message || {};
   // gpt-oss 는 형식을 지정하면 가끔 답 칸을 비우고 생각 칸에만 JSON 을 남긴다
@@ -245,6 +248,39 @@ function askHidden(question) {
   });
 }
 
+// 작은 반장 후보 — 중국산 모델 제외 (보안 방침). 크기는 받는 파일 기준 (2026-12 ollama.com)
+const SMALL = ["gemma4:e2b", "gemma4:e4b", "phi4-mini", "llama3.2:3b"];
+
+async function pull(model) {
+  const res = await fetch(`${BASE}/api/pull`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model, stream: true }) });
+  if (!res.ok || !res.body) throw new Error(`받기 실패 (${res.status})`);
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let shown = -1;
+  for await (const chunk of res.body) {
+    buffer += decoder.decode(chunk, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop();
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      let event;
+      try {
+        event = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (event.error) throw new Error(event.error);
+      if (event.total && event.completed) {
+        const percent = Math.floor((event.completed / event.total) * 100);
+        if (percent >= shown + 20) {
+          shown = percent - (percent % 20);
+          process.stdout.write(`    받는 중 ${shown}% (${(event.total / 1e9).toFixed(1)}GB)\n`);
+        }
+      }
+    }
+  }
+}
+
 // ------------------------------------------
 // 실행
 // ------------------------------------------
@@ -257,8 +293,21 @@ async function main() {
     process.exitCode = 1;
     return;
   }
-  const models = ASKED.length ? ASKED.filter((m) => installed.includes(m)) : installed.filter((m) => /gemma|gpt-oss/.test(m));
-  for (const m of ASKED.filter((m) => !installed.includes(m))) console.log(`${m} 은(는) 이 PC 에 없어서 건너뛰어요.`);
+  const has = (m) => installed.includes(m) || installed.includes(`${m}:latest`);
+  if (flag("--small")) {
+    for (const m of SMALL.filter((m) => !has(m))) {
+      console.log(`${m} 받는 중…`);
+      try {
+        await pull(m);
+        installed.push(m);
+      } catch (err) {
+        console.log(`  ${m} 을(를) 받지 못해 건너뛰어요 (${err.message})`);
+      }
+    }
+  }
+  const wanted = flag("--small") ? [...SMALL, ...ASKED] : ASKED;
+  const models = wanted.length ? wanted.filter(has) : installed.filter((m) => /gemma|gpt-oss/.test(m));
+  for (const m of ASKED.filter((m) => !has(m))) console.log(`${m} 은(는) 이 PC 에 없어서 건너뛰어요.`);
   if (!flag("--no-claude")) claudeKey = await askHidden("비교 기준용 Claude API 키 (없으면 Enter): ");
 
   const runners = models.map((m) => ({ name: m, ask: askLocal }));
