@@ -17,6 +17,8 @@ require.cache[storePath] = {
   exports: {
     listIntegrations: () => integrations,
     toRuntime: (integration) => ({ ...integration, secrets: {} }),
+    // 가짜 저장소 — 도구 상태는 저장된 그대로 쓴다 (실제 규칙은 websearchCheck 가 본다)
+    normalizeToolStates: (integration, states) => states || {},
   },
 };
 

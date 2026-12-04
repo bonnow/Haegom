@@ -138,7 +138,7 @@ function describe(candidate) {
  * @param {{ question: string, messages?: object[], localOnly?: boolean }} input
  * @returns {{ mode, order: string[], first, level, label, reasons, why }}
  */
-function plan({ question, messages = [], localOnly = false } = {}) {
+function plan({ question, messages = [], localOnly = false, steps = null, plannerId = null } = {}) {
   if (!registry.registryExists()) return { mode: "auto", order: [], first: null, level: 0, label: LEVEL_NAMES[0], reasons: [], why: "no_registry" };
   const data = registry.readRegistry();
   const mode = routingMode(data);
@@ -156,7 +156,8 @@ function plan({ question, messages = [], localOnly = false } = {}) {
   const locals = all
     .filter((c) => !c.external)
     .sort((a, b) => b.ability - a.ability || Number(b.model.id === preferredId) - Number(a.model.id === preferredId));
-  const local = locals[0] || null;
+  // 작업 반장이 있는 설치에서는 이 PC 의 답도 반장 모델이 한다 (반장이 이번에 실패했어도) — 모델 두 개를 번갈아 올리면 그때마다 수십 초가 든다
+  const local = (plannerId && locals.find((c) => c.model.id === plannerId)) || locals[0] || null;
   const externals = all.filter((c) => c.external).sort((a, b) => externalRank(b, judged.level, preferredId) - externalRank(a, judged.level, preferredId));
 
   let ordered;
@@ -170,6 +171,14 @@ function plan({ question, messages = [], localOnly = false } = {}) {
   } else if (!externals.length) {
     ordered = [local];
     why = "no_external";
+  } else if (Array.isArray(steps) && steps.length) {
+    // 작업 반장이 짠 순서 (llm/planner.js) — 필요한 것이 어디에 있는지로 나눈다.
+    //   생각 · 글쓰기, 인터넷, 여러 단계 → 바깥 AI 먼저. 인사나 회사 도구 하나 보고 전하는 일 → 이 PC 먼저
+    const kinds = steps.map((s) => s.tool);
+    if (kinds.includes("web_search")) judged.needsWeb = true;
+    const outside = kinds.includes("think") || kinds.includes("web_search") || judged.needsWeb || steps.length >= 3;
+    ordered = outside ? [...externals, local] : [local, ...externals];
+    why = outside ? "plan_outside" : "plan_local";
   } else if (judged.needsWeb && local.ability < 3) {
     // 인터넷에서 찾아봐야 하는 질문 — 작은 AI 는 검색을 부르지 않고 외워 둔 것으로 답해 버리는 일이 잦다 (실제: 퍼스 날씨에 계절을 틀린 평년 기온).
     // 검색을 확실히 부르는 바깥 AI 먼저

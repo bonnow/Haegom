@@ -8,6 +8,7 @@
 // ==========================================
 const crypto = require("crypto");
 const router = require("../llm/router");
+const planner = require("../llm/planner");
 const gateway = require("../llm/gateway");
 const store = require("../integrations/store");
 const toolsLib = require("../integrations/tools");
@@ -70,7 +71,7 @@ function hasWebSearch(toolset) {
   return Boolean(toolset && toolset.tools && toolset.tools.some((t) => /(^|__)web_search$/.test(t.name)));
 }
 
-function buildSystemPrompt({ user, settings, toolset, exhausted, correction }) {
+function buildSystemPrompt({ user, settings, toolset, exhausted, correction, planNote }) {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   const now = new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeStyle: "short", timeZone: tz }).format(new Date());
   const external = toolset.external === true || user.kind === "external";
@@ -132,6 +133,10 @@ function buildSystemPrompt({ user, settings, toolset, exhausted, correction }) {
   }
   if (settings.instructions) {
     lines.push("", "Additional instructions from the administrator:", settings.instructions);
+  }
+  // 작업 반장이 짠 순서 (llm/planner.js). 도구를 다 썼거나 도구 없이 다시 시킬 때는 붙이지 않는다
+  if (planNote && !exhausted && toolset.tools.length) {
+    lines.push("", planNote);
   }
   if (exhausted) {
     lines.push("", "You have used all tool calls allowed for this question. Do not call any more tools — answer now with what you have.");
@@ -239,7 +244,10 @@ async function modelStep(conversation, toolset, context, exhausted, correction, 
   let nudge = plain ? EMPTY_NUDGE : correction;
   // 인터넷이 필요한 질문인데 찾아볼 길이 없다 — 지어내지 말고 그렇게 말하게
   if (!nudge && turn.route && turn.route.needsWeb && !hasWebSearch(toolset)) nudge = NO_WEB_NOTE;
-  const system = buildSystemPrompt({ user: context.user, settings: context.settings, toolset: offered, exhausted, correction: nudge });
+  const system = buildSystemPrompt({ user: context.user, settings: context.settings, toolset: offered, exhausted, correction: nudge, planNote: turn.route && turn.route.planNote });
+  // 반장이 있는 설치에서 이 PC 가 맡는 일은 간단한 일뿐이다 — 생각 단계 없이 바로 답하게 한다 (켜 두면 수십 초가 든다).
+  //   이 PC 의 엔진(Ollama)만 알아듣는 값이라 바깥 AI 에게는 영향이 없다
+  const options = turn.route && turn.route.noThink ? { think: false } : undefined;
 
   // 도구 호출을 못 하는 모델에게 tools 를 주면 Ollama 는 오류 없이 그냥 무시하고 답을 써 버린다.
   // (그래서 "왜 도구를 안 부르지?" 로만 보인다.) 미리 확인해서 JSON 방식으로 돌린다.
@@ -262,6 +270,7 @@ async function modelStep(conversation, toolset, context, exhausted, correction, 
         tools: offered.tools,
         skipPrimary: stage === "fallback_model",
         order: turn.route && turn.route.order,
+        options,
       });
     } catch (err) {
       if (!offered.tools.length || !isToolsUnsupported(err)) throw err;
@@ -902,13 +911,54 @@ function addUsage(turn, response) {
   if (response.modelId) turn.answeredModelId = response.modelId;
 }
 
-// 이번 질문을 어느 AI 에게 맡길지 (llm/router.js). 한 번 정하면 이 질문이 끝날 때까지 같은 순서를 쓴다
-function planRoute(conversation, turn) {
+// 이번 질문을 어느 AI 에게 맡길지 (llm/router.js). 한 번 정하면 이 질문이 끝날 때까지 같은 순서를 쓴다.
+//   고를 것이 있는 설치(이 PC 의 반장 모델 + 바깥 AI)에서는 먼저 작업 반장이 순서를 짠다 (llm/planner.js).
+//   반장이 없거나 실패하면 예전 규칙으로 간다. 확인 카드에 답한 뒤 이어 가는 턴에서는 다시 짜지 않는다 (같은 질문에 7초를 또 쓰지 않게)
+async function planRoute(conversation, turn, toolset, { replan = true } = {}) {
   if (turn.route) return turn.route;
   const lastUser = [...(conversation.messages || [])].reverse().find((m) => m.role === "user");
+  const question = (lastUser && lastUser.content) || "";
+  const messages = conversation.messages || [];
+  let made = null;
+  if (replan && question) {
+    try {
+      const before = messages.slice(0, Math.max(0, messages.lastIndexOf(lastUser)));
+      made = await planner.make({
+        question,
+        previous: before,
+        toolNames: ((toolset && toolset.tools) || []).map((t) => t.name),
+        needsWeb: router.needsFreshInfo(question).needsWeb,
+        chat: gateway.chat,
+      });
+      if (made.steps) {
+        console.log(`[Haegom][planner] ${made.by === "rule" ? "규칙" : `${made.model} ${(made.ms / 1000).toFixed(1)}초`}: ${planner.describe(made)}`);
+        if (made.usage) addUsage(turn, { usage: made.usage });
+      } else if (made.why !== "no_planner") {
+        console.warn(`[Haegom][planner] 순서를 짜지 못해 규칙으로 갑니다 (${made.why})`);
+      }
+    } catch (err) {
+      console.warn("[Haegom][planner] 순서를 짜지 못해 규칙으로 갑니다:", err.message);
+      made = null;
+    }
+  }
+  const steps = made && made.steps ? made.steps : null;
   try {
-    const plan = router.plan({ question: (lastUser && lastUser.content) || "", messages: conversation.messages || [] });
-    turn.route = { order: plan.order, why: plan.why, level: plan.level, reasons: plan.reasons, first: plan.first, mode: plan.mode, needsWeb: Boolean(plan.needsWeb) };
+    const head = planner.available();
+    const plan = router.plan({ question, messages, steps, plannerId: head && head.modelId });
+    const planned = steps && /^plan_/.test(plan.why);
+    turn.route = {
+      order: plan.order,
+      why: plan.why,
+      level: plan.level,
+      reasons: plan.reasons,
+      first: plan.first,
+      mode: plan.mode,
+      needsWeb: Boolean(plan.needsWeb),
+      noThink: Boolean(head),
+      ...(planned ? { steps, planNote: planner.noteFor(made), planMs: made.ms, plannedBy: made.by } : {}),
+    };
+    // 순서에 든 도구는 "질문에 맞는 도구만 보여 주기" 에서 빠지면 안 된다
+    if (planned) for (const name of planner.toolsNeeded(made)) if (!turn.discovered.includes(name)) turn.discovered.push(name);
     if (plan.first) console.log(`[Haegom][router] ${plan.first.name} 먼저 (${plan.label}${plan.reasons.length ? ` — ${plan.reasons.join(", ")}` : ""} · ${plan.why})`);
   } catch (err) {
     console.warn("[Haegom][router] 고르지 못해 기본 순서로 갑니다:", err.message);
@@ -920,7 +970,7 @@ function planRoute(conversation, turn) {
 async function runLoop(conversation, context, turn) {
   const { settings } = context;
   let correction = null;
-  planRoute(conversation, turn);
+  await planRoute(conversation, turn, settings.enabled ? buildToolset(context.user, settings) : { tools: [] }, { replan: !turn.resumed });
   for (;;) {
     const exhausted = turn.toolCalls >= settings.maxSteps;
     const full = settings.enabled ? buildToolset(context.user, settings) : { tools: [], byName: {} };

@@ -227,6 +227,10 @@ async function chat(connection, model, { messages, tools, options = {} }) {
     body.tools = tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }));
   }
   if (modelOptions.keepAlive) body.keep_alive = modelOptions.keepAlive;
+  // 답의 모양을 정해 준다 (JSON 스키마) — 작업 반장이 쓴다 (llm/planner.js)
+  if (options.format) body.format = options.format;
+  // 생각 단계 끄기. gpt-oss 는 끌 수 없어서 가장 짧게 둔다 (false 를 보내면 무시하거나 오류를 낸다)
+  if (options.think === false) body.think = /gpt-oss/i.test(model.model) ? "low" : false;
 
   const res = await call(connection, "/api/chat", { method: "POST", body });
   const data = await readJson(res, "chat", LABEL);
