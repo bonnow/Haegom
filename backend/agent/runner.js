@@ -9,6 +9,7 @@
 const crypto = require("crypto");
 const router = require("../llm/router");
 const planner = require("../llm/planner");
+const routines = require("./routines");
 const gateway = require("../llm/gateway");
 const store = require("../integrations/store");
 const toolsLib = require("../integrations/tools");
@@ -29,14 +30,16 @@ const LIMIT_REPLY =
  *   actions — connector actions only (the old behaviour)
  *   both    — both (the default)
  */
-function buildToolset(user, settings) {
+function buildToolset(user, settings, { unattended = false } = {}) {
   const mode = (settings && settings.toolMode) || "both";
   const actionSet = mode === "skills" ? { tools: [], byName: {} } : toolsLib.buildToolset(user);
   const skillSet = mode === "actions" ? { tools: [], byName: {} } : skillTools.buildSkillToolset(user);
+  // 해곰 자체 도구: 반복 작업 등록 · 보기 · 지우기 (agent/routines.js). 혼자 도는 실행에서는 주지 않는다 — 반복 작업이 반복 작업을 만들지 않게
+  const ownSet = unattended ? { tools: [], byName: {} } : routines.buildToolset(user);
   return {
     // Skills come first, so a matching one is what the model reaches for
-    tools: [...skillSet.tools, ...actionSet.tools],
-    byName: { ...actionSet.byName, ...skillSet.byName },
+    tools: [...skillSet.tools, ...actionSet.tools, ...ownSet.tools],
+    byName: { ...actionSet.byName, ...skillSet.byName, ...ownSet.byName },
     hasSkills: skillSet.tools.length > 0,
     // 외부(고객사) 사용자 — 시스템 지시와 모듈 안내가 달라진다 (auth/external.js)
     external: actionSet.external === true || (user && user.kind === "external"),
@@ -71,7 +74,14 @@ function hasWebSearch(toolset) {
   return Boolean(toolset && toolset.tools && toolset.tools.some((t) => /(^|__)web_search$/.test(t.name)));
 }
 
-function buildSystemPrompt({ user, settings, toolset, exhausted, correction, planNote }) {
+// 반복 작업을 혼자 하는 중 (agent/routines.js) — 물어볼 사람이 없다
+const UNATTENDED_NOTE =
+  "This is a scheduled task running by itself: nobody is reading along, so you cannot ask questions and nothing will be confirmed. " +
+  "Do the task now with the tools you have (look things up for real — never answer from memory about current events) and write the finished result as your reply, in the person's language, ready to be read as it is. " +
+  "Do not send, post, create or change anything yourself: Haegom delivers your reply to the people chosen when the task was registered. " +
+  "Do not offer follow-ups or ask what to do next. If something could not be done, say plainly what and why inside the result.";
+
+function buildSystemPrompt({ user, settings, toolset, exhausted, correction, planNote, unattended }) {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   const now = new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeStyle: "short", timeZone: tz }).format(new Date());
   const external = toolset.external === true || user.kind === "external";
@@ -137,6 +147,9 @@ function buildSystemPrompt({ user, settings, toolset, exhausted, correction, pla
   // 작업 반장이 짠 순서 (llm/planner.js). 도구를 다 썼거나 도구 없이 다시 시킬 때는 붙이지 않는다
   if (planNote && !exhausted && toolset.tools.length) {
     lines.push("", planNote);
+  }
+  if (unattended) {
+    lines.push("", UNATTENDED_NOTE);
   }
   if (exhausted) {
     lines.push("", "You have used all tool calls allowed for this question. Do not call any more tools — answer now with what you have.");
@@ -244,7 +257,7 @@ async function modelStep(conversation, toolset, context, exhausted, correction, 
   let nudge = plain ? EMPTY_NUDGE : correction;
   // 인터넷이 필요한 질문인데 찾아볼 길이 없다 — 지어내지 말고 그렇게 말하게
   if (!nudge && turn.route && turn.route.needsWeb && !hasWebSearch(toolset)) nudge = NO_WEB_NOTE;
-  const system = buildSystemPrompt({ user: context.user, settings: context.settings, toolset: offered, exhausted, correction: nudge, planNote: turn.route && turn.route.planNote });
+  const system = buildSystemPrompt({ user: context.user, settings: context.settings, toolset: offered, exhausted, correction: nudge, planNote: turn.route && turn.route.planNote, unattended: context.unattended === true });
   // 반장이 있는 설치에서 이 PC 가 맡는 일은 간단한 일뿐이다 — 생각 단계 없이 바로 답하게 한다 (켜 두면 수십 초가 든다).
   //   이 PC 의 엔진(Ollama)만 알아듣는 값이라 바깥 AI 에게는 영향이 없다
   const options = turn.route && turn.route.noThink ? { think: false } : undefined;
@@ -436,9 +449,21 @@ async function runSkillCall(conversation, calls, index, entry, context, turn, ma
   return applySkillOutcome(conversation, calls, index, entry, context, turn, maxChars, outcome);
 }
 
+// 해곰 자체 도구(반복 작업) 실행 — 연동이 아니라서 자격 · 바깥 통신 규칙을 거치지 않는다
+async function runBuiltin(entry, args, context) {
+  const started = Date.now();
+  try {
+    const result = await entry.action.run({ user: context.user }, args);
+    return { ok: true, result, latencyMs: Date.now() - started };
+  } catch (err) {
+    if (!err.status || err.status >= 500) console.error(`[Haegom][agent] ${entry.name} 실행 오류:`, err);
+    return { ok: false, error: err.status && err.status < 500 ? err.message : `${entry.action.label} failed unexpectedly`, latencyMs: Date.now() - started };
+  }
+}
+
 // 이번 라운드의 도구 호출 처리. 확인이 필요한 도구를 만나면 멈추고 true 반환
 async function processCalls(conversation, calls, context, turn, approvedIndex = -1, limit = Infinity) {
-  const toolset = buildToolset(context.user, context.settings);
+  const toolset = buildToolset(context.user, context.settings, { unattended: context.unattended === true });
   const maxChars = context.settings.maxResultChars;
   for (let i = 0; i < calls.length; i++) {
     const call = calls[i];
@@ -512,6 +537,25 @@ async function processCalls(conversation, calls, context, turn, approvedIndex = 
       continue;
     }
 
+    // 혼자 도는 반복 작업: 확인해 줄 사람이 없다 → 확인이 필요한 동작은 하지 않는다 (결과 전달은 agent/routines.js 가 한다)
+    if (context.unattended && entry.state.confirm) {
+      const outcome = { ok: false, error: "Not run: this is a scheduled task with nobody to confirm it. Do not send, post or create anything — write the result as your reply and Haegom will deliver it.", latencyMs: 0 };
+      pushToolResult(conversation, call, outcome, maxChars);
+      turn.steps.push(stepRecord(entry, call, checked.value, outcome));
+      continue;
+    }
+
+    // 해곰 자체 도구: 확인 카드를 띄우기 전에 걸러야 할 것 (받는 사람을 못 찾음 등) 은 모델에게 돌려준다
+    if (entry.builtin && entry.action.precheck) {
+      const problem = entry.action.precheck(checked.value, { user: context.user });
+      if (problem) {
+        const outcome = { ok: false, error: problem, latencyMs: 0 };
+        pushToolResult(conversation, call, outcome, maxChars);
+        turn.steps.push(stepRecord(entry, call, checked.value, outcome));
+        continue;
+      }
+    }
+
     // 승인된 것은 "이 목록의 이 자리" 하나다. id 로 맞추면 자체 호스팅 모델 서버가 같은 id 를
     // 두 번 줄 때 카드 한 장으로 두 번 실행될 수 있다.
     if (entry.state.confirm && i !== approvedIndex) {
@@ -530,21 +574,27 @@ async function processCalls(conversation, calls, context, turn, approvedIndex = 
           risk: entry.action.risk,
           summary: toolsLib.summarize(entry, checked.value),
           arguments: checked.value,
+          // 해곰 자체 도구는 사람이 읽을 말로 보여 준다 (언제 · 할 일 · 받는 사람)
+          ...(entry.builtin && entry.action.confirmView
+            ? entry.action.confirmView(checked.value, { user: context.user, mailReady: Object.values(toolset.byName).some((e) => e.action && e.action.name === "send_mail") })
+            : {}),
         },
       };
       return true;
     }
 
-    const outcome = await toolsLib.execute(entry, checked.value, {
-      user: context.user,
-      source: context.source,
-      confirmed: entry.state.confirm ? true : null,
-      conversationId: conversation.id,
-    });
+    const outcome = entry.builtin
+      ? await runBuiltin(entry, checked.value, context)
+      : await toolsLib.execute(entry, checked.value, {
+          user: context.user,
+          source: context.source,
+          confirmed: entry.state.confirm ? true : null,
+          conversationId: conversation.id,
+        });
 
     // 커넥터가 "이렇게 보여 주라" 고 선언한 것만 화면으로 내보낸다 (카드 · 다음 한 걸음)
     let note;
-    if (outcome.ok) {
+    if (outcome.ok && !entry.builtin) {
       const cards = present.cardsFor(entry, outcome.result);
       if (cards.length) {
         turn.cards.push(...cards);
@@ -957,6 +1007,8 @@ async function planRoute(conversation, turn, toolset, { replan = true } = {}) {
       noThink: Boolean(head),
       ...(planned ? { steps, planNote: planner.noteFor(made), planMs: made.ms, plannedBy: made.by } : {}),
     };
+    // "매주 … 마다" 같은 말이면 반복 작업 등록 도구가 목록에서 빠지면 안 된다 (반장이 없을 때도)
+    if (routines.looksRecurring(question) && toolset && toolset.byName && toolset.byName.create_routine && !turn.discovered.includes("create_routine")) turn.discovered.push("create_routine");
     // 순서에 든 도구는 "질문에 맞는 도구만 보여 주기" 에서 빠지면 안 된다
     if (planned) for (const name of planner.toolsNeeded(made)) if (!turn.discovered.includes(name)) turn.discovered.push(name);
     if (plan.first) console.log(`[Haegom][router] ${plan.first.name} 먼저 (${plan.label}${plan.reasons.length ? ` — ${plan.reasons.join(", ")}` : ""} · ${plan.why})`);
@@ -970,10 +1022,11 @@ async function planRoute(conversation, turn, toolset, { replan = true } = {}) {
 async function runLoop(conversation, context, turn) {
   const { settings } = context;
   let correction = null;
-  await planRoute(conversation, turn, settings.enabled ? buildToolset(context.user, settings) : { tools: [] }, { replan: !turn.resumed });
+  const own = { unattended: context.unattended === true };
+  await planRoute(conversation, turn, settings.enabled ? buildToolset(context.user, settings, own) : { tools: [] }, { replan: !turn.resumed });
   for (;;) {
     const exhausted = turn.toolCalls >= settings.maxSteps;
-    const full = settings.enabled ? buildToolset(context.user, settings) : { tools: [], byName: {} };
+    const full = settings.enabled ? buildToolset(context.user, settings, own) : { tools: [], byName: {} };
     const toolset = await offeredToolset(full, conversation, context, turn);
     await conversations.renew(conversation);
     const response = await modelStep(conversation, toolset, context, exhausted, correction, turn);
@@ -1000,7 +1053,9 @@ async function runLoop(conversation, context, turn) {
     //   한 번은 찾아보라고 다시 시키고, 그래도 안 부르면 해곰이 그 질문 그대로 검색을 건다 (확인 카드는 평소대로)
     const webTool = hasWebSearch(toolset) ? toolset.tools.find((t) => /(^|__)web_search$/.test(t.name)) : null;
     const searched = turn.steps.some((s) => s.action === "web_search" || /(^|__)web_search$/.test(s.tool || ""));
-    const skippedSearch = !calls.length && !exhausted && !turn.emptyStages.length && turn.route && turn.route.needsWeb && webTool && !searched;
+    // 반복 작업을 등록 · 조회한 턴은 지금 찾아볼 일이 아니다 ("매주 뉴스 보내 줘" 에 '뉴스' 가 있다고 검색을 걸지 않는다)
+    const routineTurn = turn.steps.some((s) => /^(create|list|delete)_routine$/.test(s.action || "")) || Boolean(conversation.pending);
+    const skippedSearch = !calls.length && !exhausted && !turn.emptyStages.length && turn.route && turn.route.needsWeb && webTool && !searched && !routineTurn;
     if (skippedSearch && turn.correctionKinds.includes("skipped_search") && !turn.searchedForModel) {
       turn.searchedForModel = true;
       console.warn("[Haegom][agent] 다시 시켜도 찾아보지 않았습니다 — 해곰이 질문 그대로 검색합니다");
@@ -1207,7 +1262,8 @@ function result(conversation, context, turn, status, reply) {
 // ------------------------------------------
 // 공개 함수 — conversation 은 conversations.create/open 으로 잠근 상태여야 하고, 끝나면 잠금을 푼다
 // ------------------------------------------
-async function sendMessage({ conversation, text, user, source = "portal", trace = false, hint = null }) {
+/** @param unattended 반복 작업이 혼자 도는 중 (agent/routines.js) — 확인이 필요한 동작을 하지 않고, 결과만 쓰게 한다 */
+async function sendMessage({ conversation, text, user, source = "portal", trace = false, hint = null, unattended = false }) {
   try {
     if (conversation.status === "summarized") {
       throw new AgentError("이 대화는 보관되어 요약만 남아 있어요. 새 대화를 시작해 주세요.", 409);
@@ -1216,7 +1272,7 @@ async function sendMessage({ conversation, text, user, source = "portal", trace 
       throw new AgentError("대화가 너무 길어졌어요. 새 대화를 시작해서 이어 가세요.", 409);
     }
     const settings = store.getAgentSettings();
-    const context = { user, source, trace, settings, hint: typeof hint === "string" && /^[A-Za-z0-9_]{1,64}$/.test(hint) ? hint : null };
+    const context = { user, source, trace, settings, unattended: unattended === true, hint: typeof hint === "string" && /^[A-Za-z0-9_]{1,64}$/.test(hint) ? hint : null };
     if (conversation.pending) {
       declinePending(
         conversation,

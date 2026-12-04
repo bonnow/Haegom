@@ -48,6 +48,11 @@ const KINDS = [
   { id: "files_search", desc: "회사 공유 폴더 · 문서 · 위키에서 파일을 찾고 읽는다", match: (n) => /^(search_files|read_file|search_pages|get_page|search_knowledge)$/.test(n) },
   { id: "message_send", desc: "회사 메신저(팀즈 · 슬랙)에 글을 올리거나 보낸다 (사람이 확인한 뒤 실행)", match: (n) => /^(post_message|send_dm)$/.test(n) },
   {
+    id: "routine",
+    desc: "정해진 때마다 해곰이 혼자 반복할 일을 등록하거나, 등록한 것을 보거나 지운다 ('매주 월요일마다 …', '매일 아침 …')",
+    match: (n) => /^(create_routine|list_routines|delete_routine)$/.test(n),
+  },
+  {
     id: "web_search",
     desc: "인터넷에서 바깥 최신 정보를 찾는다 (날씨, 환율, 주가, 법 · 제도, 뉴스, 가격). 회사 정보는 절대 넣지 않는다",
     match: (n) => /^web_search$/.test(n),
@@ -93,6 +98,7 @@ function systemPrompt(menu, now = new Date()) {
     "4. 보내기 · 일정 넣기처럼 밖으로 나가거나 남는 행동은, 사람이 그렇게 해 달라고 했을 때만 넣는다. '초안' 은 보내지 않는다.",
     "5. 인사처럼 도구가 필요 없으면 answer 하나만 쓴다.",
     `6. 꼭 필요한 단계만, 최대 ${MAX_STEPS}단계. 도구 목록에 있는 이름만 쓴다.`,
+    ...(has("routine") ? ["7. '매일 · 매주 · 매달 …마다' 처럼 되풀이해 달라는 일은 지금 하지 않는다. routine 하나만 쓴다 (검색 · 정리 · 보내기는 그때 가서 한다)."] : []),
     "",
     'JSON 으로만 답한다: {"steps":[{"tool":"도구 이름","input":"그 도구에 넘길 말"}]}',
   ].join("\n");
@@ -146,7 +152,7 @@ function parse(text, menu) {
   return null;
 }
 
-const COMPANY_KINDS = ["mail_search", "send_mail", "calendar_list", "calendar_create", "files_search", "message_send", "work_system"];
+const COMPANY_KINDS = ["routine", "mail_search", "send_mail", "calendar_list", "calendar_create", "files_search", "message_send", "work_system"];
 
 /**
  * 규칙으로 한 번 더 본다. 고칠 수 있는 것은 고치고, 못 믿을 순서는 버린다 (null → 예전 규칙으로 간다).
@@ -357,6 +363,7 @@ function noteFor(plan) {
     const kind = plan.menu.find((m) => m.id === step.tool);
     const input = step.input ? ` — ${step.input}` : "";
     if (step.tool === "think") return `${i + 1}. Then work it out and write the result yourself${input}`;
+    if (step.tool === "routine") return `${i + 1}. This is about a repeating task: register it with create_routine (or use list_routines / delete_routine) — do not carry the task out now${input}`;
     const tools = kind && kind.tools.length ? kind.tools.map(base).filter((n, idx, all) => all.indexOf(n) === idx).join(" / ") : step.tool;
     return `${i + 1}. Use ${tools}${input}`;
   });

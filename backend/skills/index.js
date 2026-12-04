@@ -268,6 +268,8 @@ async function startSkills() {
 
   // 정해진 시각에 도는 flow 의 크론을 건다 (여러 서버여도 실제 실행은 한 곳에서만)
   scheduler.start();
+  // 직원이 말로 등록한 반복 작업 (agent/routines.js)
+  require("../agent/routines").start();
 
   if (!purgeTimer) {
     const purge = () => runs.purgeOlderThan(RUN_RETENTION_DAYS).catch(() => {});
@@ -281,6 +283,7 @@ function stopSkills() {
   if (purgeTimer) clearInterval(purgeTimer);
   purgeTimer = null;
   scheduler.stop();
+  require("../agent/routines").stop();
   store.stop();
 }
 

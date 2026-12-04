@@ -176,7 +176,10 @@ function plan({ question, messages = [], localOnly = false, steps = null, planne
     //   생각 · 글쓰기, 인터넷, 여러 단계 → 바깥 AI 먼저. 인사나 회사 도구 하나 보고 전하는 일 → 이 PC 먼저
     const kinds = steps.map((s) => s.tool);
     if (kinds.includes("web_search")) judged.needsWeb = true;
-    const outside = kinds.includes("think") || kinds.includes("web_search") || judged.needsWeb || steps.length >= 3;
+    // "매주 경제 뉴스 보내 줘" 는 지금 찾아볼 일이 아니다 — 등록만 한다 (찾아보는 것은 그때 가서)
+    if (kinds.length && kinds.every((k) => k === "routine")) judged.needsWeb = false;
+    // 반복 작업 등록(routine)도 바깥 AI 가 한다 — 할 일 · 때 · 받는 사람을 정확히 받아 적어야 한다
+    const outside = kinds.includes("think") || kinds.includes("web_search") || kinds.includes("routine") || judged.needsWeb || steps.length >= 3;
     ordered = outside ? [...externals, local] : [local, ...externals];
     why = outside ? "plan_outside" : "plan_local";
   } else if (judged.needsWeb && local.ability < 3) {

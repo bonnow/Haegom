@@ -10,6 +10,7 @@
 // ==========================================
 const express = require("express");
 const { requireAuth } = require("../auth/index.js");
+const routines = require("./routines");
 const runner = require("./runner");
 const conversations = require("./conversations");
 const retention = require("../db/retention");
@@ -99,7 +100,39 @@ function createRouter() {
   return router;
 }
 
+// 내 반복 작업 (agent/routines.js) — 본인 것만 보고, 멈추고, 지우고, 지금 한 번 해 본다. 관리자도 남의 것은 못 본다
+function createRoutinesRouter() {
+  const router = express.Router();
+  const fail = (res, err) => res.status(err.status && err.status < 500 ? err.status : 500).json({ error: err.status && err.status < 500 ? err.message : "처리하지 못했어요" });
+  router.get("/", (req, res) => res.json({ routines: routines.mine(req.user.username), limit: routines.MAX_PER_PERSON }));
+  router.put("/:id", async (req, res) => {
+    try {
+      res.json({ routine: await routines.setEnabled(req.user.username, req.params.id, Boolean(req.body && req.body.enabled)) });
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+  router.delete("/:id", async (req, res) => {
+    try {
+      await routines.remove(req.user.username, req.params.id);
+      res.json({ routines: routines.mine(req.user.username) });
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+  router.post("/:id/run", async (req, res) => {
+    try {
+      const out = await routines.runNow(req.user.username, req.params.id);
+      res.json({ ok: out.ok, delivery: out.delivery || null, error: out.error || null, conversationId: out.conversationId || null, routine: out.routine });
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+  return router;
+}
+
 function setupAgent(app) {
+  app.use("/api/agent/routines", requireAuth, express.json({ limit: "16kb" }), createRoutinesRouter());
   app.use("/api/agent", requireAuth, express.json({ limit: "256kb" }), createRouter());
 }
 

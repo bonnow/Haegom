@@ -1105,3 +1105,65 @@
   font-weight: 600;
   color: #15803d;
 }
+
+/* 내 계정 › 반복 작업 */
+.routine-empty {
+  margin: 12px 0 0;
+  color: var(--ds-ink-2, #4a5263);
+}
+
+.routine-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+
+.routine-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px 14px;
+  padding: 14px 0;
+  border-top: 1px solid var(--ds-line, #dde1ea);
+}
+
+.routine-row.paused .routine-main {
+  opacity: 0.6;
+}
+
+.routine-main {
+  flex: 1;
+  min-width: 240px;
+  display: grid;
+  gap: 3px;
+}
+
+.routine-main strong {
+  font-size: 16px;
+  color: var(--ds-ink, #171a21);
+}
+
+.routine-when,
+.routine-what,
+.routine-last {
+  font-size: 14px;
+  color: var(--ds-ink-2, #4a5263);
+}
+
+.routine-what {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.routine-last.failed {
+  color: var(--ds-danger, #c0362c);
+}
+
+.routine-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}

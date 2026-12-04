@@ -221,6 +221,8 @@ router.delete("/:username", async (req, res) => {
   } catch (e) {
     console.warn("[Haegom][people] 내보낸 사람의 대화를 지우지 못했어요:", e.message);
   }
+  // 그 사람이 등록해 둔 반복 작업도 지운다 — 나간 사람 이름으로 메일이 계속 나가면 안 된다
+  await require("../agent/routines").removeAllOf(result.username).catch(() => {});
   audit(req, "people.removed", { username: result.username, rank: result.rank, conversations });
   res.json({ ...listView(config, req), removed: { username: result.username, conversations } });
 });

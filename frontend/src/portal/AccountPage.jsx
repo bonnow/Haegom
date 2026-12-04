@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api, getErrorMessage } from '../lib/api';
 import { useAuth } from '../auth/useAuth';
 import MyMfaCard from '../admin/components/MyMfaCard';
+import RoutinesCard from './RoutinesCard';
 
 // ==========================================
 // 내 계정 — 본인이 비밀번호를 바꾸고 2단계 인증을 켜고 끄는 곳
@@ -47,6 +48,8 @@ export default function AccountPage() {
             {user.displayName} · {user.email || user.username} · {rankLabel}
           </p>
         </header>
+
+        <RoutinesCard />
 
         {!local && (
           <section className="adm-card">
