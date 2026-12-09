@@ -1204,3 +1204,92 @@
   font-size: 14px;
   color: var(--ds-ok-ink, #1c7a4a);
 }
+
+/* 해곰이 기억하는 것 (portal/MemoryCard.jsx) */
+.memory-switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.memory-switch input {
+  width: 18px;
+  height: 18px;
+}
+
+.memory-note,
+.memory-empty {
+  margin: 10px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ds-ink-3, #6b7484);
+}
+
+.memory-list {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  border-top: 1px solid var(--ds-line, #dde2ea);
+}
+
+.memory-list li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 12px;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--ds-line, #dde2ea);
+}
+
+.memory-text {
+  font-size: 15px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.memory-meta {
+  grid-column: 1;
+  font-size: 12px;
+  color: var(--ds-ink-3, #7b8494);
+}
+
+.memory-list li button {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+.memory-add {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+  max-width: 560px;
+}
+
+.memory-add .adm-input {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+}
+
+.memory-clear {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 0;
+  font-size: 14px;
+}
+
+.memory-clear-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ds-ink-3, #6b7484);
+  text-decoration: underline;
+  cursor: pointer;
+}

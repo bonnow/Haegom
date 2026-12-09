@@ -12,6 +12,7 @@ const express = require("express");
 const { requireAuth } = require("../auth/index.js");
 const routines = require("./routines");
 const profile = require("./profile");
+const memory = require("./memory");
 const runner = require("./runner");
 const conversations = require("./conversations");
 const retention = require("../db/retention");
@@ -163,7 +164,49 @@ function createProfileRouter() {
   return router;
 }
 
+// 해곰이 기억하는 것 (agent/memory.js) — 본인 것만 보고, 지우고, 직접 적고, 끈다. 남의 것을 보는 길은 없다 (관리자도)
+function createMemoryRouter() {
+  const router = express.Router();
+  const fail = (res, err) => res.status(err.status && err.status < 500 ? err.status : 500).json({ error: err.status && err.status < 500 ? err.message : "처리하지 못했어요" });
+  router.use((req, res, next) => (req.user.kind === "external" ? res.status(403).json({ error: "고객 계정에서는 쓸 수 없어요" }) : next()));
+  router.get("/", (req, res) => res.json(memory.mine(req.user.username)));
+  router.post("/", async (req, res) => {
+    try {
+      await memory.add(req.user.username, req.body && req.body.text, { by: "me" });
+      res.json(memory.mine(req.user.username));
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+  router.put("/paused", async (req, res) => {
+    try {
+      await memory.setPaused(req.user.username, Boolean(req.body && req.body.paused));
+      res.json(memory.mine(req.user.username));
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+  router.delete("/", async (req, res) => {
+    try {
+      await memory.clear(req.user.username);
+      res.json(memory.mine(req.user.username));
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+  router.delete("/:id", async (req, res) => {
+    try {
+      await memory.remove(req.user.username, String(req.params.id));
+      res.json(memory.mine(req.user.username));
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+  return router;
+}
+
 function setupAgent(app) {
+  app.use("/api/agent/memory", requireAuth, express.json({ limit: "16kb" }), createMemoryRouter());
   app.use("/api/agent/profile", requireAuth, express.json({ limit: "16kb" }), createProfileRouter());
   app.use("/api/agent/routines", requireAuth, express.json({ limit: "16kb" }), createRoutinesRouter());
   app.use("/api/agent", requireAuth, express.json({ limit: "256kb" }), createRouter());

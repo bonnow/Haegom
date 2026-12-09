@@ -225,6 +225,8 @@ router.delete("/:username", async (req, res) => {
   await require("../agent/routines").removeAllOf(result.username).catch(() => {});
   // 그 사람이 적어 둔 내 프로필도 지운다
   await require("../agent/profile").removeOf(result.username).catch(() => {});
+  // 해곰이 그 사람에 대해 기억해 둔 것도 지운다
+  await require("../agent/memory").removeAllOf(result.username).catch(() => {});
   audit(req, "people.removed", { username: result.username, rank: result.rank, conversations });
   res.json({ ...listView(config, req), removed: { username: result.username, conversations } });
 });

@@ -11,6 +11,7 @@ const router = require("../llm/router");
 const planner = require("../llm/planner");
 const routines = require("./routines");
 const profile = require("./profile");
+const memory = require("./memory");
 const gateway = require("../llm/gateway");
 const store = require("../integrations/store");
 const toolsLib = require("../integrations/tools");
@@ -37,10 +38,12 @@ function buildToolset(user, settings, { unattended = false } = {}) {
   const skillSet = mode === "actions" ? { tools: [], byName: {} } : skillTools.buildSkillToolset(user);
   // 해곰 자체 도구: 반복 작업 등록 · 보기 · 지우기 (agent/routines.js). 혼자 도는 실행에서는 주지 않는다 — 반복 작업이 반복 작업을 만들지 않게
   const ownSet = unattended ? { tools: [], byName: {} } : routines.buildToolset(user);
+  // 기억해 두기 (agent/memory.js). 혼자 도는 실행에서는 주지 않는다 — 사람이 한 말이 아닌 것을 적으면 안 된다
+  const memorySet = unattended ? { tools: [], byName: {} } : memory.buildToolset(user);
   return {
     // Skills come first, so a matching one is what the model reaches for
-    tools: [...skillSet.tools, ...actionSet.tools, ...ownSet.tools],
-    byName: { ...actionSet.byName, ...skillSet.byName, ...ownSet.byName },
+    tools: [...skillSet.tools, ...actionSet.tools, ...ownSet.tools, ...memorySet.tools],
+    byName: { ...actionSet.byName, ...skillSet.byName, ...ownSet.byName, ...memorySet.byName },
     hasSkills: skillSet.tools.length > 0,
     // 외부(고객사) 사용자 — 시스템 지시와 모듈 안내가 달라진다 (auth/external.js)
     external: actionSet.external === true || (user && user.kind === "external"),
@@ -82,7 +85,7 @@ const UNATTENDED_NOTE =
   "Do not send, post, create or change anything yourself: Haegom delivers your reply to the people chosen when the task was registered. " +
   "Do not offer follow-ups or ask what to do next. If something could not be done, say plainly what and why inside the result.";
 
-function buildSystemPrompt({ user, settings, toolset, exhausted, correction, planNote, unattended }) {
+function buildSystemPrompt({ user, settings, toolset, exhausted, correction, planNote, unattended, question }) {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   const now = new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeStyle: "short", timeZone: tz }).format(new Date());
   const external = toolset.external === true || user.kind === "external";
@@ -149,6 +152,9 @@ function buildSystemPrompt({ user, settings, toolset, exhausted, correction, pla
   if (!external) {
     const about = profile.promptFor(user.username);
     if (about) lines.push("", about);
+    // 기억 (agent/memory.js) — 예전 대화에서 본인이 알려 준 것 중 이번 질문과 가까운 것
+    const notes = memory.promptFor(user.username, question || "");
+    if (notes) lines.push("", notes);
   }
   // 작업 반장이 짠 순서 (llm/planner.js). 도구를 다 썼거나 도구 없이 다시 시킬 때는 붙이지 않는다
   if (planNote && !exhausted && toolset.tools.length) {
@@ -263,7 +269,7 @@ async function modelStep(conversation, toolset, context, exhausted, correction, 
   let nudge = plain ? EMPTY_NUDGE : correction;
   // 인터넷이 필요한 질문인데 찾아볼 길이 없다 — 지어내지 말고 그렇게 말하게
   if (!nudge && turn.route && turn.route.needsWeb && !hasWebSearch(toolset)) nudge = NO_WEB_NOTE;
-  const system = buildSystemPrompt({ user: context.user, settings: context.settings, toolset: offered, exhausted, correction: nudge, planNote: turn.route && turn.route.planNote, unattended: context.unattended === true });
+  const system = buildSystemPrompt({ user: context.user, settings: context.settings, toolset: offered, exhausted, correction: nudge, planNote: turn.route && turn.route.planNote, unattended: context.unattended === true, question: lastUserText(conversation) });
   // 반장이 있는 설치에서 이 PC 가 맡는 일은 간단한 일뿐이다 — 생각 단계 없이 바로 답하게 한다 (켜 두면 수십 초가 든다).
   //   이 PC 의 엔진(Ollama)만 알아듣는 값이라 바깥 AI 에게는 영향이 없다
   const options = turn.route && turn.route.noThink ? { think: false } : undefined;
@@ -325,6 +331,11 @@ function pushToolResult(conversation, call, outcome, maxChars, note) {
     content: toolContent(outcome, maxChars, note),
     isError: !outcome.ok,
   });
+}
+
+function lastUserText(conversation) {
+  const last = [...((conversation && conversation.messages) || [])].reverse().find((m) => m.role === "user");
+  return (last && typeof last.content === "string" && last.content) || "";
 }
 
 function stepRecord(entry, call, args, outcome, extra = {}) {
@@ -590,13 +601,19 @@ async function processCalls(conversation, calls, context, turn, approvedIndex = 
     }
 
     const outcome = entry.builtin
-      ? await runBuiltin(entry, checked.value, context, { mailReady: Object.values(toolset.byName).some((e) => e.action && e.action.name === "send_mail") })
+      ? await runBuiltin(entry, checked.value, context, { conversationId: conversation.id, mailReady: Object.values(toolset.byName).some((e) => e.action && e.action.name === "send_mail") })
       : await toolsLib.execute(entry, checked.value, {
           user: context.user,
           source: context.source,
           confirmed: entry.state.confirm ? true : null,
           conversationId: conversation.id,
         });
+
+    // 방금 기억해 둔 것 — 답 밑에 "기억했어요 · 취소" 로 보여 준다
+    if (entry.builtin && outcome.ok && outcome.result && outcome.result.remembered) {
+      if (!turn.remembered) turn.remembered = [];
+      if (!turn.remembered.some((r) => r.id === outcome.result.remembered.id)) turn.remembered.push(outcome.result.remembered);
+    }
 
     // 커넥터가 "이렇게 보여 주라" 고 선언한 것만 화면으로 내보낸다 (카드 · 다음 한 걸음)
     let note;
@@ -885,6 +902,8 @@ async function offeredToolset(full, conversation, context, turn) {
   if (context.hint && full.byName[context.hint] && !turn.discovered.includes(context.hint)) {
     turn.discovered.push(context.hint);
   }
+  // 기억해 두기는 어떤 질문에서든 쓸 수 있어야 한다 — "질문에 맞는 도구만" 에서 빠지지 않게
+  if (full.byName[memory.TOOL] && !turn.discovered.includes(memory.TOOL)) turn.discovered.push(memory.TOOL);
   if (settings.toolSelection === "all" || !full.tools.length) return full;
   const lastUser = [...(conversation.messages || [])].reverse().find((m) => m.role === "user");
   const question = (lastUser && lastUser.content) || "";
@@ -1195,6 +1214,7 @@ async function runLoop(conversation, context, turn) {
         steps: publicSteps(turn.steps),
         ...(answeredView(turn) ? { answeredBy: answeredView(turn) } : {}),
         ...(processView(turn) ? { process: processView(turn) } : {}),
+        ...(turn.remembered && turn.remembered.length ? { remembered: turn.remembered } : {}),
         ...(turn.cards && turn.cards.length ? { cards: turn.cards.slice(0, present.MAX_CARDS) } : {}),
         ...(present.publicSources(turn) ? { sources: present.publicSources(turn) } : {}),
       });
@@ -1265,6 +1285,8 @@ function result(conversation, context, turn, status, reply) {
     ...(turn.followUps && turn.followUps.length && !conversation.pending ? { followUps: turn.followUps } : {}),
     // 누가 답했는지 — 답 밑에 작게 보여 준다
     ...(answeredView(turn) ? { answeredBy: answeredView(turn) } : {}),
+    // 이번에 기억해 둔 것 — 답 밑에 "기억했어요 · 취소"
+    ...(turn.remembered && turn.remembered.length ? { remembered: turn.remembered } : {}),
     // 어떻게 답했는지 — 답 위의 접힌 줄
     ...(processView(turn) ? { process: processView(turn) } : {}),
     pending: conversation.pending ? { id: conversation.pending.id, ...conversation.pending.view } : null,

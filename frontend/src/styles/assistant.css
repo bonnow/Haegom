@@ -870,3 +870,50 @@
 .agent-sources.embedded {
   margin-top: 14px;
 }
+
+/* 기억했어요 — 답 밑의 한 줄 (chat/AgentMessage.jsx 의 Remembered) */
+.agent-remembered {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.agent-remembered-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  font-size: 13px;
+  color: var(--ds-ink-2, #5b6474);
+}
+
+.agent-remembered-item.removed {
+  color: var(--ds-ink-3, #7b8494);
+}
+
+.agent-remembered-key {
+  font-weight: 600;
+  color: var(--ds-ink, #171a21);
+}
+
+.agent-remembered-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.agent-remembered-undo {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--ds-accent-ink, #1f3bd6);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.agent-remembered-undo:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

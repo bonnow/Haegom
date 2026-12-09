@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import Markdown from '../lib/Markdown';
+import { api } from '../lib/api';
 import { integrationIcon } from './integrationIcons';
 
 // 확인 카드에 보이는 값 이름 — 자주 나오는 것은 한국어로, 나머지는 영어 이름을 읽기 좋게만 바꾼다
@@ -386,7 +387,8 @@ const CORRECTION_KO = {
 // 접힌 줄에 쓸 말: "인터넷 검색 1번 · 출처 5곳 · 8초"
 function howSummary({ steps, sources, process, answeredBy }) {
   const parts = [];
-  const done = steps.filter((st) => !st.declined);
+  // 기억해 두기는 답 밑에 따로 보여 주므로 여기서는 세지 않는다
+  const done = steps.filter((st) => !st.declined && st.label !== '기억해 두기');
   const counts = [];
   for (const st of done) {
     const name = st.integrationType === 'websearch' ? '인터넷 검색' : st.integration || st.label || '도구';
@@ -479,9 +481,46 @@ function HowAnswered({ message, trace }) {
   );
 }
 
+// ------------------------------------------
+// 기억했어요 — 이번 답을 하면서 해곰이 적어 둔 것. 묻지 않고 적는 대신 바로 취소할 수 있게 한다
+//   (backend/agent/memory.js · 전체 목록은 내 계정 › 해곰이 기억하는 것)
+// ------------------------------------------
+function RememberedLine({ item }) {
+  const [state, setState] = useState('kept'); // kept | removing | removed | failed
+  async function undo() {
+    setState('removing');
+    try {
+      await api.delete(`/agent/memory/${encodeURIComponent(item.id)}`);
+      setState('removed');
+    } catch {
+      setState('failed');
+    }
+  }
+  if (state === 'removed') return <li className="agent-remembered-item removed">기억하지 않기로 했어요.</li>;
+  return (
+    <li className="agent-remembered-item">
+      <span className="agent-remembered-key">기억했어요</span>
+      <span className="agent-remembered-text">{item.text}</span>
+      <button type="button" className="agent-remembered-undo" onClick={undo} disabled={state === 'removing'}>
+        {state === 'failed' ? '다시 시도' : '취소'}
+      </button>
+    </li>
+  );
+}
+
+function Remembered({ items }) {
+  if (!items || items.length === 0) return null;
+  return (
+    <ul className="agent-remembered" aria-label="기억해 둔 것">
+      {items.map((item) => (
+        <RememberedLine key={item.id} item={item} />
+      ))}
+    </ul>
+  );
+}
+
 // 어시스턴트 답변 한 개: 어떻게 답했는지(접힘) → 답변 → (필요하면) 실행 확인 카드
 export default function AgentMessage({ message, busy, onConfirm, onAsk, isLast = false, trace = false }) {
-  const steps = message.steps || [];
   const cards = message.cards || [];
   return (
     <div className="agent-message">
@@ -494,6 +533,7 @@ export default function AgentMessage({ message, busy, onConfirm, onAsk, isLast =
         </ul>
       )}
       {message.content && <Markdown text={message.content} className="agent-reply" sources={message.sources && message.sources.items} />}
+      <Remembered items={message.remembered} />
       {message.content && <AnsweredBy who={message.answeredBy} />}
       {message.pending && (
         <ConfirmCard

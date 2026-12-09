@@ -4,6 +4,7 @@ import { useAuth } from '../auth/useAuth';
 import MyMfaCard from '../admin/components/MyMfaCard';
 import RoutinesCard from './RoutinesCard';
 import ProfileCard from './ProfileCard';
+import MemoryCard from './MemoryCard';
 
 // ==========================================
 // 내 계정 — 본인이 비밀번호를 바꾸고 2단계 인증을 켜고 끄는 곳
@@ -51,6 +52,8 @@ export default function AccountPage() {
         </header>
 
         {user.kind !== 'external' && <ProfileCard />}
+
+        {user.kind !== 'external' && <MemoryCard />}
 
         <RoutinesCard />
 

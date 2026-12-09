@@ -350,7 +350,7 @@ async function transcript(id, user, source = "portal") {
     if (m.role === "user") base.messages.push({ id: `m${m.id}`, role: "user", content, createdAt: m.created_at });
     else if (m.role === "assistant" && !m.tool_calls && m.content) {
       const meta = fc.openJsonSafe(C.meta, m.meta);
-      base.messages.push({ id: `m${m.id}`, role: "bot", content, steps: (meta && meta.steps) || [], cards: (meta && meta.cards) || [], ...(meta && meta.sources ? { sources: meta.sources } : {}), ...(meta && meta.answeredBy ? { answeredBy: meta.answeredBy } : {}), ...(meta && meta.process ? { process: meta.process } : {}), createdAt: m.created_at });
+      base.messages.push({ id: `m${m.id}`, role: "bot", content, steps: (meta && meta.steps) || [], cards: (meta && meta.cards) || [], ...(meta && meta.sources ? { sources: meta.sources } : {}), ...(meta && meta.answeredBy ? { answeredBy: meta.answeredBy } : {}), ...(meta && meta.process ? { process: meta.process } : {}), ...(meta && meta.remembered ? { remembered: meta.remembered } : {}), createdAt: m.created_at });
     }
   }
   if (c.pending) {
