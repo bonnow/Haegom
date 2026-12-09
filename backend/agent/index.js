@@ -11,6 +11,7 @@
 const express = require("express");
 const { requireAuth } = require("../auth/index.js");
 const routines = require("./routines");
+const profile = require("./profile");
 const runner = require("./runner");
 const conversations = require("./conversations");
 const retention = require("../db/retention");
@@ -145,7 +146,25 @@ function createRoutinesRouter() {
   return router;
 }
 
+// 내 프로필 (agent/profile.js) — 본인 것만 보고 고친다. 남의 것을 보는 길은 없다 (관리자도)
+function createProfileRouter() {
+  const router = express.Router();
+  const mine = (req) => ({ profile: profile.get(req.user.username), ...profile.choices() });
+  router.get("/", (req, res) => res.json(mine(req)));
+  router.put("/", async (req, res) => {
+    if (req.user.kind === "external") return res.status(403).json({ error: "고객 계정에서는 쓸 수 없어요" });
+    try {
+      await profile.save(req.user.username, req.body && req.body.profile);
+      res.json(mine(req));
+    } catch (err) {
+      res.status(err.status === 400 ? 400 : 500).json({ error: err.status === 400 ? err.message : "저장하지 못했어요" });
+    }
+  });
+  return router;
+}
+
 function setupAgent(app) {
+  app.use("/api/agent/profile", requireAuth, express.json({ limit: "16kb" }), createProfileRouter());
   app.use("/api/agent/routines", requireAuth, express.json({ limit: "16kb" }), createRoutinesRouter());
   app.use("/api/agent", requireAuth, express.json({ limit: "256kb" }), createRouter());
 }

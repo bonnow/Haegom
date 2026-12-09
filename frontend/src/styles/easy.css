@@ -1167,3 +1167,40 @@
   align-items: center;
   gap: 8px;
 }
+
+/* 내 프로필 (portal/ProfileCard.jsx) */
+.profile-form {
+  max-width: 560px;
+}
+
+.profile-form textarea.adm-input {
+  resize: vertical;
+  min-height: 84px;
+  line-height: 1.5;
+  font-family: inherit;
+}
+
+.profile-count {
+  justify-self: end;
+  font-size: 12px;
+  color: var(--ds-ink-3, #7b8494);
+}
+
+.profile-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ds-ink-3, #6b7484);
+}
+
+.profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.profile-done {
+  font-size: 14px;
+  color: var(--ds-ok-ink, #1c7a4a);
+}

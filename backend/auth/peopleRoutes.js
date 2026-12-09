@@ -223,6 +223,8 @@ router.delete("/:username", async (req, res) => {
   }
   // 그 사람이 등록해 둔 반복 작업도 지운다 — 나간 사람 이름으로 메일이 계속 나가면 안 된다
   await require("../agent/routines").removeAllOf(result.username).catch(() => {});
+  // 그 사람이 적어 둔 내 프로필도 지운다
+  await require("../agent/profile").removeOf(result.username).catch(() => {});
   audit(req, "people.removed", { username: result.username, rank: result.rank, conversations });
   res.json({ ...listView(config, req), removed: { username: result.username, conversations } });
 });

@@ -10,6 +10,7 @@ const crypto = require("crypto");
 const router = require("../llm/router");
 const planner = require("../llm/planner");
 const routines = require("./routines");
+const profile = require("./profile");
 const gateway = require("../llm/gateway");
 const store = require("../integrations/store");
 const toolsLib = require("../integrations/tools");
@@ -143,6 +144,11 @@ function buildSystemPrompt({ user, settings, toolset, exhausted, correction, pla
   }
   if (settings.instructions) {
     lines.push("", "Additional instructions from the administrator:", settings.instructions);
+  }
+  // 내 프로필 (agent/profile.js) — 본인이 적은 호칭 · 하는 일 · 말투. 회사 지시문 다음에 둔다: 회사 규칙이 먼저다
+  if (!external) {
+    const about = profile.promptFor(user.username);
+    if (about) lines.push("", about);
   }
   // 작업 반장이 짠 순서 (llm/planner.js). 도구를 다 썼거나 도구 없이 다시 시킬 때는 붙이지 않는다
   if (planNote && !exhausted && toolset.tools.length) {
