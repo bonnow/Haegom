@@ -102,6 +102,9 @@ export default function PortalLayout() {
     <div className="haegom-layout">
       <nav className={isSidebarOpen ? 'haegom-sidebar' : 'haegom-sidebar collapsed'}>
         <div className="haegom-sidebar-header">
+          <Link to="/" className="haegom-brand" style={{ color: 'inherit', textDecoration: 'none' }}>
+            <Brand size={26} />
+          </Link>
           <button
             type="button"
             className="haegom-hamburger"
@@ -112,9 +115,6 @@ export default function PortalLayout() {
           >
             <Icon name="sidebar" size={22} />
           </button>
-          <Link to="/" className="haegom-brand" style={{ color: 'inherit', textDecoration: 'none' }}>
-            <Brand size={26} />
-          </Link>
         </div>
 
         <ul className="haegom-menu">

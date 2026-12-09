@@ -944,3 +944,31 @@ button.haegom-menu-item:disabled {
 .haegom-recent-item.active:hover:not(:disabled) {
   background-color: var(--ds-surface);
 }
+
+/* 머리줄: 로고가 왼쪽, 접기 단추는 오른쪽 끝 (2026-12-09) */
+.haegom-sidebar-header .haegom-brand {
+  margin-left: 6px;
+}
+
+.haegom-sidebar-header .haegom-hamburger {
+  margin: 0 0 0 auto;
+}
+
+.haegom-sidebar.collapsed .haegom-sidebar-header {
+  justify-content: center;
+  padding: 0;
+}
+
+.haegom-sidebar.collapsed .haegom-sidebar-header .haegom-brand {
+  display: none;
+}
+
+.haegom-sidebar.collapsed .haegom-sidebar-header .haegom-hamburger {
+  margin: 0;
+}
+
+@media (max-width: 760px) {
+  .haegom-sidebar.collapsed .haegom-sidebar-header .haegom-brand {
+    display: flex;
+  }
+}
