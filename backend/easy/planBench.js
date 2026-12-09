@@ -20,8 +20,10 @@
 //     npm run bench:plan -- gemma4:12b           고른 것만
 //     npm run bench:plan -- --small              작은 모델 후보를 받아서 잰다 (메모리 8~12GB PC 에서도 반장을 둘 수 있는지)
 //                                                gemma4:e2b 4.6GB · gemma4:e4b 6.6GB · phi4-mini 2.5GB · llama3.2:3b 2GB — 합쳐 약 16GB 를 받는다
-//     npm run bench:plan -- --wide               만든 나라를 가리지 않고 후보를 넓게 잰다 (중국 · 프랑스 · 미국) — 잘되는 것을 골라 목록으로 주려고
+//     npm run bench:plan -- --wide               만든 나라를 가리지 않고 유력한 후보 셋을 잰다 — 잘되는 것을 골라 목록으로 주려고
+//                                                qwen3.5:9b (Alibaba · 중국) · ministral-3:14b · ministral-3:8b (Mistral AI · 프랑스)
 //                                                하나씩 받아서 재고, 이번에 받은 것은 잰 뒤에 지운다 (--keep-models 로 남긴다). 가장 큰 것이 9GB 쯤이다
+//     npm run bench:plan -- --wide-all           후보 일곱을 전부 (qwen3 · mimo · granite 와 작은 것까지)
 //     npm run bench:plan -- --no-claude          Claude 비교 없이
 //     npm run bench:plan -- gemma4:12b --think   생각 단계를 켜고 (기본은 끈다 — 순서 짜기는 빨라야 한다)
 // ==========================================
@@ -262,7 +264,7 @@ function originOf(model) {
 
 // 넓게 잴 후보 — 이 Mac(18GB)에서 돌 수 있는 크기만. [모델, 받는 크기 GB]
 //   qwen4 는 35b(36GB)뿐이라 뺐다. 태그는 2026-12-08 ollama.com 에서 확인한 것 — 없어진 것은 건너뛴다
-const WIDE = [
+const WIDE_ALL = [
   ["qwen3.5:9b", 6.6],
   ["qwen3.5:4b", 3.3],
   ["qwen3:14b", 9.3],
@@ -271,6 +273,13 @@ const WIDE = [
   ["ministral-3:8b", 6.0],
   ["granite4:3b", 2.1],
 ];
+// 먼저 잴 셋 (2026-12-09 주인님: 다 잴 필요는 없다). 고른 까닭:
+//   · 3~4B 급은 이미 재 봤다 — 여러 단계 일을 못 한다 (gemma4:e2b · e4b, phi4-mini, llama3.2). 그래서 qwen3.5:4b · granite4:3b 는 뺐다
+//   · qwen3:14b 는 한 세대 전이고, mimo 는 나온 지 얼마 안 돼 써 본 사람이 적다
+//   · 남은 것: 각 회사의 지금 세대 가운데 8~14B 급 — 반장을 맡은 gemma4:12b 와 같은 체급
+const WIDE_FIRST = ["qwen3.5:9b", "ministral-3:14b", "ministral-3:8b"];
+const WIDE = flag("--wide-all") ? WIDE_ALL : WIDE_ALL.filter(([m]) => WIDE_FIRST.includes(m));
+const wide = flag("--wide") || flag("--wide-all");
 
 async function removeModel(model) {
   await fetch(`${BASE}/api/delete`, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model }) }).catch(() => {});
@@ -332,9 +341,9 @@ async function main() {
   }
   // --wide: 하나씩 받아서 재고 지운다 — 한꺼번에 받으면 40GB 가 넘는다. 그래서 여기서는 받지 않고 아래에서 차례로 받는다
   const pulledNow = new Set();
-  const widePending = flag("--wide") ? WIDE.map(([m]) => m) : [];
+  const widePending = wide ? WIDE.map(([m]) => m) : [];
   const wanted = flag("--small") ? [...SMALL, ...ASKED] : ASKED;
-  const models = flag("--wide") ? [...widePending, ...ASKED.filter(has)] : wanted.length ? wanted.filter(has) : installed.filter((m) => /gemma|gpt-oss/.test(m));
+  const models = wide ? [...widePending, ...ASKED.filter(has)] : wanted.length ? wanted.filter(has) : installed.filter((m) => /gemma|gpt-oss/.test(m));
   for (const m of ASKED.filter((m) => !has(m))) console.log(`${m} 은(는) 이 PC 에 없어서 건너뛰어요.`);
   if (!flag("--no-claude")) claudeKey = await askHidden("비교 기준용 Claude API 키 (없으면 Enter): ");
 
