@@ -4,7 +4,7 @@ import { useAuth } from '../auth/useAuth';
 import { useWidgetLayout } from './widgets/useWidgetLayout';
 import { useAgentChat } from '../chat/useAgentChat';
 import { useDoneInbox } from './useDoneInbox';
-import { Brand, Icon } from '../brand/Brand';
+import { Brand, BrandMark, Icon } from '../brand/Brand';
 import { api } from '../lib/api';
 
 function getInitials(name) {
@@ -103,19 +103,29 @@ export default function PortalLayout() {
     <div className="haegom-layout">
       <nav className={isSidebarOpen ? 'haegom-sidebar' : 'haegom-sidebar collapsed'}>
         <div className="haegom-sidebar-header">
-          <Link to="/" className="haegom-brand" style={{ color: 'inherit', textDecoration: 'none' }}>
-            <Brand size={26} />
-          </Link>
-          <button
-            type="button"
-            className="haegom-hamburger"
-            onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-            aria-label={isSidebarOpen ? '옆 메뉴 접기' : '옆 메뉴 펴기'}
-            aria-expanded={isSidebarOpen}
-            title={isSidebarOpen ? '옆 메뉴 접기' : '옆 메뉴 펴기'}
-          >
-            <Icon name="sidebar" size={22} />
-          </button>
+          {isSidebarOpen ? (
+            <>
+            <Link to="/" className="haegom-brand" style={{ color: 'inherit', textDecoration: 'none' }}>
+              <Brand size={26} />
+            </Link>
+            <button
+              type="button"
+              className="haegom-hamburger"
+              onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+              aria-label="옆 메뉴 접기"
+              aria-expanded={isSidebarOpen}
+              title="옆 메뉴 접기"
+            >
+              <Icon name="sidebar" size={22} />
+            </button>
+            </>
+          ) : (
+            // 접었을 때: 로고만 남고, 로고가 펴는 단추가 된다 (마우스를 올리면 펴기 아이콘으로 바뀐다)
+            <button type="button" className="haegom-expand" onClick={() => setIsSidebarOpen(true)} aria-label="옆 메뉴 펴기" aria-expanded={false} title="옆 메뉴 펴기">
+              <span className="haegom-expand-mark"><BrandMark size={26} /></span>
+              <span className="haegom-expand-icon"><Icon name="sidebar" size={22} /></span>
+            </button>
+          )}
         </div>
 
         <ul className="haegom-menu">

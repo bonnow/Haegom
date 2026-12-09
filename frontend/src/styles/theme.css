@@ -1046,3 +1046,72 @@ button.haegom-menu-item:disabled {
     display: none;
   }
 }
+
+/* 접었을 때 (2026-12-09): 맨 위에 로고만 — 로고가 펴는 단추. 맨 아래는 톱니바퀴 위, 이름표 아래 */
+.haegom-expand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ds-ink-2);
+  cursor: pointer;
+}
+
+.haegom-expand:hover,
+.haegom-expand:focus-visible {
+  background: rgba(255, 255, 255, 0.7);
+}
+
+.haegom-expand:focus-visible {
+  outline: 2px solid var(--ds-accent-ink, #1f3bd6);
+  outline-offset: 1px;
+}
+
+.haegom-expand-mark,
+.haegom-expand-icon {
+  display: flex;
+}
+
+.haegom-expand-icon {
+  display: none;
+}
+
+.haegom-expand:hover .haegom-expand-mark,
+.haegom-expand:focus-visible .haegom-expand-mark {
+  display: none;
+}
+
+.haegom-expand:hover .haegom-expand-icon,
+.haegom-expand:focus-visible .haegom-expand-icon {
+  display: flex;
+}
+
+.haegom-sidebar.collapsed .haegom-user-row {
+  flex-direction: column-reverse;
+  gap: 6px;
+}
+
+.haegom-sidebar.collapsed .haegom-gear {
+  display: flex;
+}
+
+@media (max-width: 760px) {
+  .haegom-sidebar.collapsed .haegom-user-row {
+    flex-direction: row;
+  }
+
+  .haegom-sidebar.collapsed .haegom-gear {
+    display: none;
+  }
+
+  /* 휴대폰 폭에서는 접고 펴는 것이 없다 — 로고는 그냥 로고 */
+  .haegom-expand {
+    pointer-events: none;
+  }
+}
