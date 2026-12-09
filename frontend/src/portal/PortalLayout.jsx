@@ -69,6 +69,14 @@ export default function PortalLayout() {
 
   const fresh = new Set((inbox.items || []).map((item) => item.conversationId).filter(Boolean));
 
+  // 로고 — 열려 있던 대화를 내려놓고 처음 화면(인사말 · 위젯)으로. 답을 기다리는 중이면 대화는 그대로 둔다
+  function goHome() {
+    if (!chat.busy) {
+      chat.reset();
+      setQuery('');
+    }
+  }
+
   function newChat() {
     if (chat.busy) return;
     chat.reset();
@@ -105,7 +113,7 @@ export default function PortalLayout() {
         <div className="haegom-sidebar-header">
           {isSidebarOpen ? (
             <>
-            <Link to="/" className="haegom-brand" style={{ color: 'inherit', textDecoration: 'none' }}>
+            <Link to="/" className="haegom-brand" style={{ color: 'inherit', textDecoration: 'none' }} onClick={goHome} title="홈으로">
               <Brand size={26} />
             </Link>
             <button
