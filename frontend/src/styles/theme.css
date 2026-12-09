@@ -1187,3 +1187,18 @@ button.haegom-gear.open {
     padding: 0;
   }
 }
+
+/* 아래 줄 (2026-12-09 마지막): 톱니바퀴는 뺐다. 이름을 누르면 메뉴가 뜬다 */
+.haegom-sidebar.collapsed .haegom-user-menu {
+  bottom: 84px;
+}
+
+@media (max-width: 760px) {
+  .haegom-sidebar.collapsed .haegom-user-menu {
+    bottom: auto;
+  }
+
+  .haegom-user-row button.haegom-user {
+    padding: 4px;
+  }
+}

@@ -206,24 +206,18 @@ export default function PortalLayout() {
             </div>
           )}
           <div className="haegom-user-row">
-            <div className="haegom-user haegom-user-static">
+            <button
+              type="button"
+              className="haegom-user"
+              onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
+              aria-haspopup="menu"
+              aria-expanded={isUserMenuOpen}
+            >
               <div className="user-avatar">{getInitials(user.displayName)}</div>
               <span className="menu-text haegom-user-text">
                 <span className="haegom-user-name">{user.displayName}</span>
                 <span className="haegom-user-role">{roleLabel}</span>
               </span>
-            </div>
-            {/* 톱니바퀴 — 누르면 설정 · 내 계정 · 로그아웃이 뜬다 */}
-            <button
-              type="button"
-              className={isUserMenuOpen ? 'haegom-gear open' : 'haegom-gear'}
-              onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
-              aria-haspopup="menu"
-              aria-expanded={isUserMenuOpen}
-              aria-label="설정과 내 계정"
-              title="설정과 내 계정"
-            >
-              <Icon name="gear" size={22} />
             </button>
           </div>
         </div>
