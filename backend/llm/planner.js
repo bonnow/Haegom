@@ -27,6 +27,10 @@ const PLANNERS = [
   { match: /^gpt-oss:20b/i, model: "gpt-oss:20b", score: 17, seconds: 2.2, usable: false, sizeGb: 14, note: "17/30 · 첫 단계만 하고 멈춘다" },
   { match: /^llama3\.2/i, model: "llama3.2:3b", score: 18, seconds: 0.5, usable: false, sizeGb: 2, note: "18/30 · 3분씩 멈추는 일이 있다" },
   { match: /^phi4-mini/i, model: "phi4-mini", score: 16, seconds: 0.8, usable: false, sizeGb: 2.5, note: "16/30 · 회사 일을 인터넷 검색으로 내보낸다" },
+  // 2026-12-09 에 넓혀서 잰 것 (npm run bench:plan -- --wide). 셋 다 27 에 못 미쳐서 자동으로는 앉히지 않는다
+  { match: /^ministral-3:14b/i, model: "ministral-3:14b", score: 26, seconds: 4.8, usable: false, note: "26/30 · 한 번은 3분 동안 답이 없었다" },
+  { match: /^qwen3\.5:9b/i, model: "qwen3.5:9b", score: 25, seconds: 3.7, usable: false, note: "25/30 · 여러 단계 일의 마지막 단계를 빼먹는다" },
+  { match: /^ministral-3:8b/i, model: "ministral-3:8b", score: 21, seconds: 3, usable: false, note: "21/30 · 인사에도 답하지 못했다" },
 ];
 const TOTAL = 30;
 
