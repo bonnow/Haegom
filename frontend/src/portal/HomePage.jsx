@@ -139,14 +139,7 @@ export default function HomePage() {
       </div>
 
       <div className="minimal-input-area">
-        {/* 대화가 길어져도 손이 닿도록 입력창 바로 위에 둔다 (스크롤 영역 안이 아니라) */}
-        {(hasMessages || chat.archived) && (
-          <div className="minimal-chat-actions">
-            <button type="button" className="minimal-new-chat" onClick={chat.reset} disabled={chat.busy}>
-              <Icon name="plus" size={16} /> 새 대화
-            </button>
-          </div>
-        )}
+        {/* "새 대화" 단추는 옆 메뉴로 옮겼다 (2026-12-09) */}
         <form className="minimal-search-bar" onSubmit={handleSubmit}>
           <input
             type="text"
