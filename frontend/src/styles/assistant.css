@@ -904,6 +904,7 @@
 }
 
 .agent-remembered-undo {
+  margin: 0;
   padding: 0;
   border: 0;
   background: none;
@@ -914,6 +915,7 @@
 }
 
 .agent-remembered-undo:disabled {
+  background: none;
   opacity: 0.5;
   cursor: default;
 }

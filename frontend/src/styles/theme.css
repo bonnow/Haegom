@@ -817,3 +817,130 @@ h1, h2, h3 {
 .haegom-menu-item {
   position: relative;
 }
+
+/* =========================================
+   옆 메뉴 — 책상 위 앱처럼: 접기 단추 · 새 대화 · 지난 대화 목록 (portal/PortalLayout.jsx)
+========================================= */
+.haegom-sidebar-header {
+  margin-bottom: 14px;
+}
+
+.haegom-hamburger:focus-visible,
+.haegom-recent-item:focus-visible,
+button.haegom-menu-item:focus-visible {
+  outline: 2px solid var(--ds-accent-ink, #1f3bd6);
+  outline-offset: 1px;
+}
+
+button.haegom-menu-item {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  text-align: left;
+}
+
+button.haegom-menu-item:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.haegom-menu-divider {
+  margin: 10px 12px;
+}
+
+.haegom-recent {
+  list-style: none;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 4px 0 8px;
+  padding: 0 12px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.haegom-recent-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 34px;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  color: var(--ds-ink-2);
+  text-align: left;
+  cursor: pointer;
+}
+
+.haegom-recent-item:hover:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.6);
+}
+
+.haegom-recent-item.active {
+  background-color: var(--ds-surface);
+  color: var(--ds-ink);
+  font-weight: 600;
+}
+
+.haegom-recent-item:disabled {
+  cursor: default;
+}
+
+.haegom-recent-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.haegom-recent-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #1f3bd6;
+}
+
+/* 목록이 없을 때도 사람 단추는 맨 아래에 */
+.haegom-user-wrap {
+  margin-top: auto;
+}
+
+.haegom-sidebar.collapsed .haegom-recent {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .haegom-recent {
+    display: none;
+  }
+
+  button.haegom-menu-item {
+    width: 44px;
+  }
+}
+
+/* App.css 의 "button:disabled { background }" 가 번지지 않게 */
+.haegom-recent-item:disabled,
+button.haegom-menu-item:disabled {
+  background: none;
+}
+
+.haegom-recent-item.active:disabled {
+  background-color: var(--ds-surface);
+}
+
+.haegom-recent-item.active:hover:not(:disabled) {
+  background-color: var(--ds-surface);
+}

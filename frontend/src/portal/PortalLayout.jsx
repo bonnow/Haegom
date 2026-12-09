@@ -1,10 +1,11 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth';
 import { useWidgetLayout } from './widgets/useWidgetLayout';
 import { useAgentChat } from '../chat/useAgentChat';
 import { useDoneInbox } from './useDoneInbox';
 import { Brand, Icon } from '../brand/Brand';
+import { api } from '../lib/api';
 
 function getInitials(name) {
   const parts = (name || '?').trim().split(/\s+/);
@@ -16,8 +17,13 @@ function menuClass({ isActive }) {
   return isActive ? 'haegom-menu-item active' : 'haegom-menu-item';
 }
 
+// 옆 메뉴에 보여 줄 지난 대화 수 — 더 보려면 "지난 대화" 로 간다
+const RECENT_SHOWN = 12;
+
 // ==========================================
 // 일반 임직원용 포털 레이아웃 (사이드바 + 페이지)
+//   옆 메뉴는 책상 위 앱처럼: 접기 단추 · 새 대화 · 지난 대화 목록 (2026-12-09).
+//   나중에 설치 파일로 내는 앱에서도 같은 모양으로 쓴다.
 // 탭을 이동해도 채팅/위젯 상태가 유지되도록 레이아웃에서 상태를 들고 Outlet context로 전달
 // ==========================================
 export default function PortalLayout() {
@@ -44,6 +50,50 @@ export default function PortalLayout() {
     [navigate]
   );
 
+  // 옆 메뉴의 지난 대화 목록 — 대화가 바뀌거나 답이 끝날 때마다 다시 받는다. 못 받아도 조용히 넘어간다
+  const [recent, setRecent] = useState([]);
+  const [opening, setOpening] = useState(null);
+  const chatBusy = chat.busy;
+  const currentId = chat.conversationId;
+  useEffect(() => {
+    if (chatBusy) return undefined;
+    let alive = true;
+    api
+      .get('/agent/conversations')
+      .then((res) => alive && setRecent((res.data.items || []).slice(0, RECENT_SHOWN)))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [chatBusy, currentId, location.pathname]);
+
+  const fresh = new Set((inbox.items || []).map((item) => item.conversationId).filter(Boolean));
+
+  function newChat() {
+    if (chat.busy) return;
+    chat.reset();
+    setQuery('');
+    navigate('/');
+  }
+
+  async function openRecent(item) {
+    if (chat.busy || opening) return;
+    if (chat.conversationId === item.id) {
+      navigate('/');
+      return;
+    }
+    setOpening(item.id);
+    try {
+      await chat.open(item.id);
+      if (fresh.has(item.id)) inbox.refresh();
+      navigate('/');
+    } catch {
+      // 못 열면 전체 목록으로 보낸다 — 거기서 다시 누르면 이유가 보인다
+      navigate('/history');
+    }
+    setOpening(null);
+  }
+
   const isWidgetPage = location.pathname.startsWith('/widgets');
   // 홈(= 어시스턴트 대화) 화면에서는 사이드바에 이미 있는 브랜드를 한 번 더 띄우지 않는다
   const isChatPage = location.pathname === '/';
@@ -52,8 +102,15 @@ export default function PortalLayout() {
     <div className="haegom-layout">
       <nav className={isSidebarOpen ? 'haegom-sidebar' : 'haegom-sidebar collapsed'}>
         <div className="haegom-sidebar-header">
-          <button className="haegom-hamburger" onClick={() => setIsSidebarOpen(!isSidebarOpen)} aria-label="메뉴 접기/펴기">
-            <Icon name="menu" size={22} />
+          <button
+            type="button"
+            className="haegom-hamburger"
+            onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+            aria-label={isSidebarOpen ? '옆 메뉴 접기' : '옆 메뉴 펴기'}
+            aria-expanded={isSidebarOpen}
+            title={isSidebarOpen ? '옆 메뉴 접기' : '옆 메뉴 펴기'}
+          >
+            <Icon name="sidebar" size={22} />
           </button>
           <Link to="/" className="haegom-brand" style={{ color: 'inherit', textDecoration: 'none' }}>
             <Brand size={26} />
@@ -62,10 +119,10 @@ export default function PortalLayout() {
 
         <ul className="haegom-menu">
           <li>
-            <NavLink to="/" end className={menuClass}>
-              <span className="icon"><Icon name="home" /></span>
-              <span className="menu-text">홈</span>
-            </NavLink>
+            <button type="button" className="haegom-menu-item haegom-new-chat" onClick={newChat} disabled={chat.busy} title="새 대화">
+              <span className="icon"><Icon name="compose" /></span>
+              <span className="menu-text">새 대화</span>
+            </button>
           </li>
           {user.kind !== 'external' && (
             <li>
@@ -92,6 +149,29 @@ export default function PortalLayout() {
             </NavLink>
           </li>
         </ul>
+
+        {recent.length > 0 && (
+          <ul className="haegom-recent" aria-label="지난 대화 목록">
+            {recent.map((item) => {
+              const isOpen = location.pathname === '/' && chat.conversationId === item.id;
+              return (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    className={isOpen ? 'haegom-recent-item active' : 'haegom-recent-item'}
+                    onClick={() => openRecent(item)}
+                    disabled={chat.busy || Boolean(opening)}
+                    aria-current={isOpen ? 'page' : undefined}
+                    title={item.title || '제목 없는 대화'}
+                  >
+                    <span className="haegom-recent-title">{item.title || '제목 없는 대화'}</span>
+                    {fresh.has(item.id) && <span className="haegom-recent-dot" aria-label="새 결과" />}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
 
         <div className="haegom-user-wrap">
           {isUserMenuOpen && (
