@@ -27,13 +27,15 @@ function failure(res, err) {
 }
 
 /** 대화 열기(잠금). 없으면 새로 만든다 → { conversation, restarted } */
-async function openOrCreate(conversationId, user, source) {
+/** @param temporary 저장하지 않는 임시 대화로 시작한다 (이미 있는 대화를 이어 갈 때는 그 대화가 임시인지를 따른다) */
+async function openOrCreate(conversationId, user, source, { temporary = false } = {}) {
   if (conversationId) {
     const existing = await conversations.open(conversationId, user, source);
     if (existing) return { conversation: existing, restarted: false };
-    return { conversation: await conversations.create(user, source), restarted: true };
+    // 임시 대화가 사라졌으면 (해곰을 다시 켰거나 오래 쉬었다) 새 임시 대화로 잇는다 — 조용히 저장되는 대화로 바뀌면 안 된다
+    return { conversation: await conversations.create(user, source, { temporary: temporary || conversations.isTemporary(conversationId) }), restarted: true };
   }
-  return { conversation: await conversations.create(user, source), restarted: false };
+  return { conversation: await conversations.create(user, source, { temporary }), restarted: false };
 }
 
 function createRouter() {
@@ -43,11 +45,11 @@ function createRouter() {
     const message = String((req.body && req.body.message) || "").trim().slice(0, 8000);
     if (!message) return res.status(400).json({ error: "Type a message" });
     try {
-      const { conversation, restarted } = await openOrCreate(req.body.conversationId, req.user, "portal");
+      const { conversation, restarted } = await openOrCreate(req.body.conversationId, req.user, "portal", { temporary: req.body.temporary === true });
       // hint: 후속 제안 칩이 알려 준 도구 이름 (있으면 그 도구를 이번 턴에 꼭 보여 준다)
       const hint = String((req.body && req.body.hint) || "");
       const result = await runner.sendMessage({ conversation, text: message, user: req.user, source: "portal", hint });
-      res.json({ ...result, restarted });
+      res.json({ ...result, restarted, ...(conversation.temporary ? { temporary: true } : {}) });
     } catch (err) {
       failure(res, err);
     }

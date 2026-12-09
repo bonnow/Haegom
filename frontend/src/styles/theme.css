@@ -1202,3 +1202,73 @@ button.haegom-gear.open {
     padding: 4px;
   }
 }
+
+/* =========================================
+   임시 대화 (portal/HomePage.jsx) — 지난 대화에 남지 않고 기억하지도 않는다
+========================================= */
+.temp-chat-bar {
+  position: absolute;
+  top: 14px;
+  right: 20px;
+  z-index: 5;
+}
+
+.temp-chat-toggle,
+.temp-chat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 7px 12px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.temp-chat-toggle {
+  border: 1px solid transparent;
+  background: none;
+  color: var(--ds-ink-2);
+  cursor: pointer;
+}
+
+.temp-chat-toggle:hover {
+  background: var(--ds-surface);
+  color: var(--ds-ink);
+}
+
+.temp-chat-toggle:focus-visible {
+  outline: 2px solid var(--ds-accent-ink, #1f3bd6);
+  outline-offset: 2px;
+}
+
+.temp-chat-toggle.on,
+.temp-chat-pill {
+  border: 1px dashed var(--ds-ink-2);
+  background: var(--ds-surface);
+  color: var(--ds-ink);
+}
+
+.temp-chat-hero-icon {
+  display: inline-flex;
+  color: var(--ds-ink-2);
+}
+
+/* 임시 대화 중에는 입력창 테두리를 점선으로 — 한눈에 다른 대화임을 알게 */
+.haegom-chat-container.temporary .minimal-search-bar {
+  border: 1.5px dashed var(--ds-ink-2);
+  box-shadow: none;
+}
+
+@media (max-width: 760px) {
+  .temp-chat-bar {
+    top: 8px;
+    right: 12px;
+  }
+}
+
+/* 임시 대화 표시가 첫 말풍선을 가리지 않게 */
+.haegom-chat-container.temporary .minimal-chat-content {
+  padding-top: 56px;
+}

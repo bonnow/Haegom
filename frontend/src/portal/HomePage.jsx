@@ -39,8 +39,31 @@ export default function HomePage() {
     setQuery('');
   }
 
+  const canBeTemporary = user.kind !== 'external' && typeof chat.setTemporary === 'function';
+  const temporary = Boolean(chat.temporary);
+
   return (
-    <div className="haegom-chat-container">
+    <div className={temporary ? 'haegom-chat-container temporary' : 'haegom-chat-container'}>
+      {/* 임시 대화 — 빈 화면에서는 켜고 끄는 단추, 대화 중에는 표시만 */}
+      {canBeTemporary && !chat.archived && (!hasMessages || temporary) && (
+        <div className="temp-chat-bar">
+          {hasMessages ? (
+            <span className="temp-chat-pill">
+              <Icon name="ghost" size={16} /> 임시 대화 · 남지 않아요
+            </span>
+          ) : (
+            <button
+              type="button"
+              className={temporary ? 'temp-chat-toggle on' : 'temp-chat-toggle'}
+              onClick={() => chat.setTemporary(!temporary)}
+              aria-pressed={temporary}
+              title={temporary ? '임시 대화 끄기' : '임시 대화 — 지난 대화에 남지 않고 기억하지도 않아요'}
+            >
+              <Icon name="ghost" size={18} /> 임시 대화
+            </button>
+          )}
+        </div>
+      )}
       <div className="minimal-chat-scroll">
         {!hasMessages && chat.archived && (
           <div className="minimal-chat-content">
@@ -53,7 +76,20 @@ export default function HomePage() {
           </div>
         )}
 
-        {!hasMessages && !chat.archived && (
+        {!hasMessages && !chat.archived && temporary && (
+          <div className="home-widget-area">
+            <div className="portal-home-search-section temp-chat-hero">
+              <span className="temp-chat-hero-icon"><Icon name="ghost" size={40} /></span>
+              <h1 className="portal-home-welcome">임시 대화예요</h1>
+              <p className="portal-home-sub">지난 대화에 남지 않고, 해곰이 기억해 두지도 않아요.</p>
+              <p className="portal-home-hint">
+                새 대화를 시작하거나 화면을 닫으면 사라져요. 회사 밖 AI 가 답할 때는 내용이 그 AI 로 전달되는 것은 같아요.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {!hasMessages && !chat.archived && !temporary && (
           <div
             className="home-widget-area"
           >
@@ -145,7 +181,7 @@ export default function HomePage() {
             type="text"
             className="minimal-input"
             aria-label="해곰에게 할 말"
-            placeholder={lastMessage && lastMessage.pending ? '다른 말을 해도 돼요…' : '해곰에게 말해 보세요'}
+            placeholder={lastMessage && lastMessage.pending ? '다른 말을 해도 돼요…' : temporary ? '남지 않는 대화예요 — 해곰에게 말해 보세요' : '해곰에게 말해 보세요'}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             disabled={chat.busy}

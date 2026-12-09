@@ -113,8 +113,50 @@ function flattenToolExchanges(messages) {
   return out;
 }
 
-/** 새 대화 (잠근 상태로 만든다) */
-async function create(user, source) {
+// ------------------------------------------
+// 임시 대화 — 어디에도 저장하지 않는다 (2026-12-09)
+//   DB 에 쓰지 않고 이 프로세스의 메모리에만 둔다. 그래서 지난 대화 목록 · 검색 · 요약 · 보관 어디에도 안 나온다.
+//   해곰을 다시 켜거나, 두 시간 동안 말이 없거나, 본인이 새 대화를 시작하면 사라진다.
+//   (기억해 두기도 하지 않는다 — agent/runner.js 가 conversation.temporary 를 보고 뺀다.)
+// ------------------------------------------
+const TEMP_IDLE_MS = 2 * 60 * 60 * 1000;
+const TEMP_MAX_PER_PERSON = 3;
+const tempStore = new Map(); // id → { conversation, owner, source, busyUntil, usedAt }
+
+function isTemporary(id) {
+  return typeof id === "string" && /^tmp[a-f0-9]{21}$/.test(id);
+}
+
+function sweepTemporary(now = Date.now()) {
+  for (const [id, entry] of tempStore) if (now - entry.usedAt > TEMP_IDLE_MS) tempStore.delete(id);
+}
+
+function createTemporary(user, source) {
+  sweepTemporary();
+  const owner = fc.userKey(user);
+  // 한 사람이 여러 개를 열어 두면 오래된 것부터 버린다
+  const mine = [...tempStore.entries()].filter(([, e]) => e.owner === owner && e.source === source).sort((a, b) => a[1].usedAt - b[1].usedAt);
+  while (mine.length >= TEMP_MAX_PER_PERSON) tempStore.delete(mine.shift()[0]);
+  const id = `tmp${crypto.randomBytes(11).toString("hex").slice(0, 21)}`;
+  const conversation = { id, userId: owner, source, title: "", status: "active", mode: "native", pending: null, messageCount: 0, messages: [], unsaved: [], temporary: true };
+  tempStore.set(id, { conversation, owner, source, busyUntil: Date.now() + LOCK_SECONDS * 1000, usedAt: Date.now() });
+  return conversation;
+}
+
+function openTemporary(id, user, source) {
+  sweepTemporary();
+  const entry = tempStore.get(id);
+  if (!entry || entry.owner !== fc.userKey(user) || entry.source !== source) return null;
+  if (entry.busyUntil && entry.busyUntil > Date.now()) throw new ConversationError("Still working on the previous message — wait for it to finish.");
+  entry.busyUntil = Date.now() + LOCK_SECONDS * 1000;
+  entry.usedAt = Date.now();
+  entry.conversation.messages = historyWindow(entry.conversation.messages, HISTORY_LIMIT * 2);
+  return entry.conversation;
+}
+
+/** 새 대화 (잠근 상태로 만든다). temporary 면 저장하지 않는 임시 대화 */
+async function create(user, source, { temporary = false } = {}) {
+  if (temporary) return createTemporary(user, source);
   const id = crypto.randomBytes(12).toString("hex");
   const { rows } = await db.query(
     `INSERT INTO conversations (id, user_id, user_name, source, busy_until)
@@ -129,6 +171,7 @@ async function create(user, source) {
  * @returns 대화, 없거나 내 것이 아니면 null. 다른 요청이 처리 중이면 ConversationError(409)
  */
 async function open(id, user, source) {
+  if (isTemporary(id)) return openTemporary(id, user, source);
   if (typeof id !== "string" || !/^[a-f0-9]{24}$/.test(id)) return null;
   const { rows } = await db.query(
     `UPDATE conversations SET busy_until = now() + make_interval(secs => $4)
@@ -151,10 +194,23 @@ async function open(id, user, source) {
 }
 
 async function renew(conversation) {
+  if (conversation.temporary) {
+    const entry = tempStore.get(conversation.id);
+    if (entry) entry.busyUntil = Date.now() + LOCK_SECONDS * 1000;
+    return;
+  }
   await db.query("UPDATE conversations SET busy_until = now() + make_interval(secs => $2) WHERE id = $1", [conversation.id, LOCK_SECONDS]);
 }
 
 async function release(conversation) {
+  if (conversation.temporary) {
+    const entry = tempStore.get(conversation.id);
+    if (entry) {
+      entry.busyUntil = null;
+      entry.usedAt = Date.now();
+    }
+    return;
+  }
   await db.query("UPDATE conversations SET busy_until = NULL WHERE id = $1", [conversation.id]).catch((err) =>
     console.warn("[Haegom][agent] 대화 잠금 해제 실패:", err.message)
   );
@@ -168,6 +224,12 @@ function append(conversation, message, meta) {
 
 /** 저장 대기 중인 메시지 + 대화 상태(모드, 확인 대기, 제목)를 한 트랜잭션으로 저장 */
 async function persist(conversation) {
+  if (conversation.temporary) {
+    // 임시 대화는 적을 곳이 없다 — 메모리의 대화 객체가 전부다
+    conversation.messageCount += conversation.unsaved.length;
+    conversation.unsaved = [];
+    return;
+  }
   const batch = conversation.unsaved;
   conversation.unsaved = [];
   const firstUser = batch.find((b) => b.message.role === "user");
@@ -366,6 +428,11 @@ async function transcript(id, user, source = "portal") {
 }
 
 async function remove(id, user, source) {
+  if (isTemporary(id)) {
+    const entry = tempStore.get(id);
+    if (!entry || entry.owner !== fc.userKey(user) || entry.source !== source) return false;
+    return tempStore.delete(id);
+  }
   const { rowCount } = await db.query("DELETE FROM conversations WHERE id = $1 AND user_id = $2 AND source = $3", [id, fc.userKey(user), source]);
   return rowCount > 0;
 }
@@ -376,6 +443,8 @@ async function removeAll(user, source = "portal") {
 }
 
 module.exports = {
+  isTemporary,
+  temporaryInternals: { tempStore, sweepTemporary, TEMP_IDLE_MS, TEMP_MAX_PER_PERSON },
   flattenToolExchanges,
   ConversationError,
   HISTORY_LIMIT,

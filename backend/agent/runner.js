@@ -32,14 +32,15 @@ const LIMIT_REPLY =
  *   actions — connector actions only (the old behaviour)
  *   both    — both (the default)
  */
-function buildToolset(user, settings, { unattended = false } = {}) {
+function buildToolset(user, settings, { unattended = false, temporary = false } = {}) {
   const mode = (settings && settings.toolMode) || "both";
   const actionSet = mode === "skills" ? { tools: [], byName: {} } : toolsLib.buildToolset(user);
   const skillSet = mode === "actions" ? { tools: [], byName: {} } : skillTools.buildSkillToolset(user);
   // 해곰 자체 도구: 반복 작업 등록 · 보기 · 지우기 (agent/routines.js). 혼자 도는 실행에서는 주지 않는다 — 반복 작업이 반복 작업을 만들지 않게
   const ownSet = unattended ? { tools: [], byName: {} } : routines.buildToolset(user);
   // 기억해 두기 (agent/memory.js). 혼자 도는 실행에서는 주지 않는다 — 사람이 한 말이 아닌 것을 적으면 안 된다
-  const memorySet = unattended ? { tools: [], byName: {} } : memory.buildToolset(user);
+  //   임시 대화에서도 주지 않는다 — 남기지 않기로 한 대화다
+  const memorySet = unattended || temporary ? { tools: [], byName: {} } : memory.buildToolset(user);
   return {
     // Skills come first, so a matching one is what the model reaches for
     tools: [...skillSet.tools, ...actionSet.tools, ...ownSet.tools, ...memorySet.tools],
@@ -85,7 +86,7 @@ const UNATTENDED_NOTE =
   "Do not send, post, create or change anything yourself: Haegom delivers your reply to the people chosen when the task was registered. " +
   "Do not offer follow-ups or ask what to do next. If something could not be done, say plainly what and why inside the result.";
 
-function buildSystemPrompt({ user, settings, toolset, exhausted, correction, planNote, unattended, question }) {
+function buildSystemPrompt({ user, settings, toolset, exhausted, correction, planNote, unattended, question, temporary }) {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   const now = new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeStyle: "short", timeZone: tz }).format(new Date());
   const external = toolset.external === true || user.kind === "external";
@@ -153,7 +154,8 @@ function buildSystemPrompt({ user, settings, toolset, exhausted, correction, pla
     const about = profile.promptFor(user.username);
     if (about) lines.push("", about);
     // 기억 (agent/memory.js) — 예전 대화에서 본인이 알려 준 것 중 이번 질문과 가까운 것
-    const notes = memory.promptFor(user.username, question || "");
+    //   임시 대화에서는 넣지 않는다: 남기지도, 꺼내 쓰지도 않는 대화다 (프로필의 호칭 · 말투는 그대로 쓴다)
+    const notes = temporary ? null : memory.promptFor(user.username, question || "");
     if (notes) lines.push("", notes);
   }
   // 작업 반장이 짠 순서 (llm/planner.js). 도구를 다 썼거나 도구 없이 다시 시킬 때는 붙이지 않는다
@@ -269,7 +271,7 @@ async function modelStep(conversation, toolset, context, exhausted, correction, 
   let nudge = plain ? EMPTY_NUDGE : correction;
   // 인터넷이 필요한 질문인데 찾아볼 길이 없다 — 지어내지 말고 그렇게 말하게
   if (!nudge && turn.route && turn.route.needsWeb && !hasWebSearch(toolset)) nudge = NO_WEB_NOTE;
-  const system = buildSystemPrompt({ user: context.user, settings: context.settings, toolset: offered, exhausted, correction: nudge, planNote: turn.route && turn.route.planNote, unattended: context.unattended === true, question: lastUserText(conversation) });
+  const system = buildSystemPrompt({ user: context.user, settings: context.settings, toolset: offered, exhausted, correction: nudge, planNote: turn.route && turn.route.planNote, unattended: context.unattended === true, question: lastUserText(conversation), temporary: conversation.temporary === true });
   // 반장이 있는 설치에서 이 PC 가 맡는 일은 간단한 일뿐이다 — 생각 단계 없이 바로 답하게 한다 (켜 두면 수십 초가 든다).
   //   이 PC 의 엔진(Ollama)만 알아듣는 값이라 바깥 AI 에게는 영향이 없다
   const options = turn.route && turn.route.noThink ? { think: false } : undefined;
@@ -480,7 +482,7 @@ async function runBuiltin(entry, args, context, extra = {}) {
 
 // 이번 라운드의 도구 호출 처리. 확인이 필요한 도구를 만나면 멈추고 true 반환
 async function processCalls(conversation, calls, context, turn, approvedIndex = -1, limit = Infinity) {
-  const toolset = buildToolset(context.user, context.settings, { unattended: context.unattended === true });
+  const toolset = buildToolset(context.user, context.settings, { unattended: context.unattended === true, temporary: conversation.temporary === true });
   const maxChars = context.settings.maxResultChars;
   for (let i = 0; i < calls.length; i++) {
     const call = calls[i];
@@ -1047,7 +1049,7 @@ async function planRoute(conversation, turn, toolset, { replan = true } = {}) {
 async function runLoop(conversation, context, turn) {
   const { settings } = context;
   let correction = null;
-  const own = { unattended: context.unattended === true };
+  const own = { unattended: context.unattended === true, temporary: conversation.temporary === true };
   await planRoute(conversation, turn, settings.enabled ? buildToolset(context.user, settings, own) : { tools: [] }, { replan: !turn.resumed });
   for (;;) {
     const exhausted = turn.toolCalls >= settings.maxSteps;
@@ -1361,7 +1363,7 @@ async function resolvePending({ conversation, pendingId, approve, values, user, 
 
     // ---------- A confirmation card from inside a skill ----------
     if (pending.kind === "skill") {
-      const toolset = buildToolset(user, settings);
+      const toolset = buildToolset(user, settings, { temporary: conversation.temporary === true });
       const entry = toolset.byName[first.name] || {
         skill: { id: pending.view.skillId, label: pending.view.label, icon: pending.view.skillIcon || "" },
       };

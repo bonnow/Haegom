@@ -14,6 +14,9 @@ export function useAgentChat(basePath) {
   const [conversationId, setConversationId] = useState(null);
   const [archived, setArchived] = useState(null); // 요약만 남은 대화 { title, summary, updatedAt }
   const conversationRef = useRef(null);
+  // 임시 대화 — 지난 대화에 남지 않고 기억하지도 않는다 (서버가 저장하지 않는다: backend/agent/conversations.js)
+  const [temporary, setTemporaryState] = useState(false);
+  const temporaryRef = useRef(false);
   const idRef = useRef(0);
 
   const nextId = () => {
@@ -25,6 +28,21 @@ export function useAgentChat(basePath) {
     conversationRef.current = id;
     setConversationId(id);
   };
+
+  // 임시 대화를 떠날 때 서버 메모리에서도 바로 지운다 (그냥 둬도 두 시간 뒤에는 사라진다)
+  const dropTemporary = () => {
+    const id = conversationRef.current;
+    if (temporaryRef.current && id) api.delete(`/agent/conversations/${encodeURIComponent(id)}`).catch(() => {});
+    temporaryRef.current = false;
+    setTemporaryState(false);
+  };
+
+  // 빈 화면에서만 켜고 끈다 — 이미 시작한 대화를 임시로 바꾸거나 되돌릴 수는 없다
+  const setTemporary = useCallback((on) => {
+    if (conversationRef.current) return;
+    temporaryRef.current = Boolean(on);
+    setTemporaryState(Boolean(on));
+  }, []);
 
   // hint: 후속 제안 칩이 알려 준 도구 이름. 서버가 이번 턴에 그 도구를 꼭 보여 주므로
   // 작은 모델이 "어느 시스템을 열어야 하나" 부터 다시 더듬지 않는다.
@@ -42,7 +60,7 @@ export function useAgentChat(basePath) {
       ]);
       setBusy(true);
       try {
-        const res = await api.post(basePath, { conversationId: conversationRef.current, message, ...(hint ? { hint } : {}) });
+        const res = await api.post(basePath, { conversationId: conversationRef.current, message, ...(hint ? { hint } : {}), ...(temporaryRef.current ? { temporary: true } : {}) });
         setConversation(res.data.conversationId);
         setMessages((prev) => [...prev, { id: botId, role: 'bot', ...pick(res.data) }]);
       } catch (err) {
@@ -81,6 +99,7 @@ export function useAgentChat(basePath) {
 
   // 새 대화 시작 (지난 대화는 대화 기록에 남는다)
   const reset = useCallback(() => {
+    dropTemporary();
     setConversation(null);
     setMessages([]);
     setArchived(null);
@@ -98,6 +117,7 @@ export function useAgentChat(basePath) {
   // 저장된 대화 불러오기 (포털 전용)
   const open = useCallback(async (id) => {
     const res = await api.get(`/agent/conversations/${encodeURIComponent(id)}`);
+    dropTemporary();
     const data = res.data;
     if (data.status === 'summarized') {
       setConversation(null);
@@ -124,7 +144,7 @@ export function useAgentChat(basePath) {
     return data;
   }, []);
 
-  return { messages, busy, conversationId, archived, send, confirm, reset, discard, open };
+  return { messages, busy, conversationId, archived, temporary, setTemporary, send, confirm, reset, discard, open };
 }
 
 function pick(data) {
