@@ -1005,7 +1005,7 @@ async function planRoute(conversation, turn, toolset, { replan = true } = {}) {
       mode: plan.mode,
       needsWeb: Boolean(plan.needsWeb),
       noThink: Boolean(head),
-      ...(planned ? { steps, planNote: planner.noteFor(made), planMs: made.ms, plannedBy: made.by } : {}),
+      ...(planned ? { steps, planNote: planner.noteFor(made), planMs: made.ms, plannedBy: made.by, plannerName: made.model || null } : {}),
     };
     // "매주 … 마다" 같은 말이면 반복 작업 등록 도구가 목록에서 빠지면 안 된다 (반장이 없을 때도)
     if (routines.looksRecurring(question) && toolset && toolset.byName && toolset.byName.create_routine && !turn.discovered.includes("create_routine")) turn.discovered.push("create_routine");
@@ -1188,6 +1188,7 @@ async function runLoop(conversation, context, turn) {
       conversations.append(conversation, { role: "assistant", content: reply }, {
         steps: publicSteps(turn.steps),
         ...(answeredView(turn) ? { answeredBy: answeredView(turn) } : {}),
+        ...(processView(turn) ? { process: processView(turn) } : {}),
         ...(turn.cards && turn.cards.length ? { cards: turn.cards.slice(0, present.MAX_CARDS) } : {}),
         ...(present.publicSources(turn) ? { sources: present.publicSources(turn) } : {}),
       });
@@ -1221,6 +1222,28 @@ function answeredView(turn) {
   return { name: who.name, where: who.where, ...(handedOver ? { handedOver: true } : {}) };
 }
 
+/**
+ * 어떻게 답했는지 — 답 위의 접힌 줄을 펼치면 보이는 것 (frontend/src/chat/AgentMessage.jsx 의 HowAnswered).
+ *   AI 의 속생각이 아니라 해곰이 실제로 한 일의 기록이다: 일을 어떻게 나눴는지, 누구에게 왜 맡겼는지, 얼마나 걸렸는지.
+ *   (무슨 도구를 썼는지는 steps, 어디서 가져왔는지는 sources 에 따로 있다.)
+ */
+function processView(turn) {
+  const route = turn.route;
+  if (!route) return null;
+  const view = { seconds: Math.max(0, Math.round((Date.now() - turn.startedAt) / 100) / 10) };
+  if (Array.isArray(route.steps) && route.steps.length) {
+    view.plan = route.steps.slice(0, 8).map((s) => ({ kind: s.tool, ...(s.input ? { note: String(s.input).slice(0, 160) } : {}) }));
+    view.plannedBy = route.plannedBy === "rule" ? "rule" : "model";
+    if (route.plannerName) view.planner = route.plannerName;
+    if (route.planMs) view.planSeconds = Math.round(route.planMs / 100) / 10;
+  }
+  if (Array.isArray(route.reasons) && route.reasons.length) view.reasons = route.reasons.slice(0, 4);
+  if (route.why) view.why = route.why;
+  // 답을 고쳐 쓰게 한 일이 있었으면 그것도 적는다 (예: 찾아보지 않고 답해서 다시 시켰다)
+  if (Array.isArray(turn.correctionKinds) && turn.correctionKinds.length) view.corrections = [...new Set(turn.correctionKinds)].slice(0, 4);
+  return view;
+}
+
 function result(conversation, context, turn, status, reply) {
   const trace = Boolean(context.trace);
   return {
@@ -1236,6 +1259,8 @@ function result(conversation, context, turn, status, reply) {
     ...(turn.followUps && turn.followUps.length && !conversation.pending ? { followUps: turn.followUps } : {}),
     // 누가 답했는지 — 답 밑에 작게 보여 준다
     ...(answeredView(turn) ? { answeredBy: answeredView(turn) } : {}),
+    // 어떻게 답했는지 — 답 위의 접힌 줄
+    ...(processView(turn) ? { process: processView(turn) } : {}),
     pending: conversation.pending ? { id: conversation.pending.id, ...conversation.pending.view } : null,
     ...(trace
       ? {

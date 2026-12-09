@@ -147,7 +147,7 @@ function RecordCard({ card }) {
 // ------------------------------------------
 const SOURCES_SHOWN = 4;
 
-function Sources({ sources, steps }) {
+function Sources({ sources, steps, embedded = false }) {
   const [all, setAll] = useState(false);
   const items = (sources && sources.items) || [];
   const searches = (sources && sources.searches) || [];
@@ -164,7 +164,7 @@ function Sources({ sources, steps }) {
   if (!items.length && !searches.length) return null;
   const shown = all ? items : items.slice(0, SOURCES_SHOWN);
   return (
-    <section className="agent-sources" aria-label="출처">
+    <section className={embedded ? 'agent-sources embedded' : 'agent-sources'} aria-label="출처">
       <h4 className="agent-sources-title">출처</h4>
       {internal.length > 0 && (
         <p className="agent-sources-line">
@@ -358,19 +358,134 @@ function AnsweredBy({ who }) {
   );
 }
 
-// 어시스턴트 답변 한 개: 사용한 도구 → 답변 → (필요하면) 실행 확인 카드
+// ------------------------------------------
+// 어떻게 답했는지 — 답 위에 한 줄로 접혀 있고, 누르면 펼쳐진다
+//   일을 어떻게 나눴는지 → 누구에게 왜 맡겼는지 → 무엇을 했는지 → 어디서 가져왔는지(출처).
+//   AI 의 속생각이 아니라 해곰이 실제로 한 일의 기록이다 (backend/agent/runner.js 의 processView).
+//   예전에는 도구 칩이 답 위에, 출처가 답 아래에 늘 펼쳐져 있었다 — 답보다 그쪽이 더 커서 접었다 (2026-12-09).
+// ------------------------------------------
+const KIND_KO = {
+  mail_search: '메일 찾기',
+  send_mail: '메일 보내기',
+  calendar_list: '일정 보기',
+  calendar_create: '일정 넣기',
+  files_search: '파일 찾기',
+  message_send: '메신저로 보내기',
+  work_system: '업무 시스템 보기',
+  web_search: '인터넷에서 찾기',
+  routine: '나중에 할 일로 맡겨 두기',
+  think: '정리해서 쓰기',
+  answer: '바로 답하기',
+};
+
+const CORRECTION_KO = {
+  skipped_search: '찾아보지 않고 답하려 해서, 인터넷에서 찾아본 뒤 다시 답하게 했어요.',
+  tool_name: '도구를 쓰지 않고 말로만 하려 해서, 실제로 하게 했어요.',
+};
+
+// 접힌 줄에 쓸 말: "인터넷 검색 1번 · 출처 5곳 · 8초"
+function howSummary({ steps, sources, process, answeredBy }) {
+  const parts = [];
+  const done = steps.filter((st) => !st.declined);
+  const counts = [];
+  for (const st of done) {
+    const name = st.integrationType === 'websearch' ? '인터넷 검색' : st.integration || st.label || '도구';
+    const row = counts.find((c) => c.name === name);
+    if (row) row.n += 1;
+    else counts.push({ name, n: 1 });
+  }
+  for (const c of counts.slice(0, 3)) parts.push(`${c.name} ${c.n}번`);
+  if (counts.length > 3) parts.push(`그 밖에 ${counts.length - 3}가지`);
+  const items = (sources && sources.items) || [];
+  if (items.length) parts.push(`출처 ${items.length}곳`);
+  if (!parts.length) parts.push(answeredBy && answeredBy.where === 'external' ? `${answeredBy.name} 에게 맡겼어요` : '바로 답했어요');
+  if (process && process.seconds >= 1) parts.push(`${Math.round(process.seconds)}초`);
+  return parts.join(' · ');
+}
+
+function HowAnswered({ message, trace }) {
+  const steps = message.steps || [];
+  const { sources, process, answeredBy } = message;
+  // 개발자 화면(trace)에서는 값과 결과를 보려고 여는 것이라 처음부터 펼쳐 둔다
+  const [open, setOpen] = useState(Boolean(trace));
+  const hasSources = Boolean(sources && ((sources.items && sources.items.length) || (sources.searches && sources.searches.length)));
+  if (!steps.length && !hasSources && !process) return null;
+
+  const failed = steps.filter((st) => !st.ok && !st.declined).length;
+  const plan = (process && process.plan) || [];
+  return (
+    <div className={open ? 'agent-how open' : 'agent-how'}>
+      <button type="button" className="agent-how-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <span className="agent-how-summary">{howSummary({ steps, sources, process, answeredBy })}</span>
+        {failed > 0 && <span className="agent-how-warn">잘 안 된 것 {failed}개</span>}
+        <span className="agent-how-caret" aria-hidden="true">
+          ›
+        </span>
+      </button>
+      {open && (
+        <div className="agent-how-body">
+          <ol className="agent-how-list">
+            {plan.length > 0 && (
+              <li>
+                <strong>일 나누기</strong>
+                <p>
+                  {process.plannedBy === 'rule'
+                    ? '간단한 말이라 해곰이 바로 정했어요.'
+                    : `작업 반장${process.planner ? ` (${process.planner})` : ''} 이 이 순서로 하기로 했어요${process.planSeconds ? ` · ${process.planSeconds}초` : ''}.`}
+                </p>
+                <p className="agent-how-plan">
+                  {plan.map((p, i) => (
+                    <span key={i} title={p.note || undefined}>
+                      {KIND_KO[p.kind] || p.kind}
+                    </span>
+                  ))}
+                </p>
+              </li>
+            )}
+            {answeredBy && answeredBy.name && (
+              <li>
+                <strong>맡긴 곳</strong>
+                <p>
+                  {answeredBy.name} · {answeredBy.where === 'external' ? '회사 밖 AI' : '이 PC 의 AI'}
+                  {process && process.reasons && process.reasons.length > 0 ? ` — ${process.reasons.join(', ')}` : ''}
+                  {answeredBy.handedOver ? ' · 처음 고른 AI 가 못 해서 넘겼어요' : ''}
+                </p>
+              </li>
+            )}
+            {steps.length > 0 && (
+              <li>
+                <strong>한 일</strong>
+                <ul className="agent-steps" aria-label="사용한 시스템">
+                  {steps.map((step, i) => (
+                    <StepChip key={i} step={step} trace={trace} />
+                  ))}
+                </ul>
+              </li>
+            )}
+            {process && process.corrections && process.corrections.length > 0 && (
+              <li>
+                <strong>다시 시킨 것</strong>
+                {process.corrections.map((kind) => (
+                  <p key={kind}>{CORRECTION_KO[kind] || '답을 한 번 고쳐 쓰게 했어요.'}</p>
+                ))}
+              </li>
+            )}
+          </ol>
+          {hasSources && <Sources sources={sources} steps={steps} embedded />}
+          <p className="agent-how-foot">해곰이 실제로 한 일을 적은 기록이에요. AI 가 속으로 한 생각은 여기에 없어요.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// 어시스턴트 답변 한 개: 어떻게 답했는지(접힘) → 답변 → (필요하면) 실행 확인 카드
 export default function AgentMessage({ message, busy, onConfirm, onAsk, isLast = false, trace = false }) {
   const steps = message.steps || [];
   const cards = message.cards || [];
   return (
     <div className="agent-message">
-      {steps.length > 0 && (
-        <ul className="agent-steps" aria-label="사용한 시스템">
-          {steps.map((step, i) => (
-            <StepChip key={i} step={step} trace={trace} />
-          ))}
-        </ul>
-      )}
+      <HowAnswered message={message} trace={trace} />
       {cards.length > 0 && (
         <ul className="agent-cards" aria-label="찾은 기록">
           {cards.map((card, i) => (
@@ -379,7 +494,6 @@ export default function AgentMessage({ message, busy, onConfirm, onAsk, isLast =
         </ul>
       )}
       {message.content && <Markdown text={message.content} className="agent-reply" sources={message.sources && message.sources.items} />}
-      {message.sources && <Sources sources={message.sources} steps={steps} />}
       {message.content && <AnsweredBy who={message.answeredBy} />}
       {message.pending && (
         <ConfirmCard

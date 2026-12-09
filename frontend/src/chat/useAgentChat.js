@@ -116,6 +116,7 @@ export function useAgentChat(basePath) {
         cards: m.cards || [],
         sources: m.sources || null,
         answeredBy: m.answeredBy || null,
+        process: m.process || null,
         pending: m.pending || null,
       }))
     );
@@ -136,6 +137,7 @@ function pick(data) {
     sources: data.sources || null,
     // 누가 답했는지 (해곰이 고른 AI)
     answeredBy: data.answeredBy || null,
+    process: data.process || null,
     followUps: data.followUps || [],
     pending: data.pending || null,
     debug: data.debug || null,
