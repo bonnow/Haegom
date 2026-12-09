@@ -1,3 +1,4 @@
+const { originOf } = require("../llm/origin");
 // ==========================================
 // 쉬운 설정 — 판단 규칙 (순수 함수: DB·네트워크 없음 → npm run easy:check)
 //   IT 담당자가 없는 사무실은 "어떤 모델을 받을지 / 지금 뭐가 빠졌는지" 를 스스로 정하지 못한다.
@@ -8,7 +9,8 @@
 
 // 이 컴퓨터에서 돌릴 모델 후보
 //   · 도구 호출(tool calling)을 지원하는 모델만 — 어시스턴트가 업무 도구를 부르려면 꼭 필요하다
-//   · 중국산 모델 제외 (보안 방침) — 미국·유럽·한국 모델만
+//   · 나라로 미리 빼지 않는다 (2026-12-09) — 재서 잘되는 것을 올리고, 만든 회사와 나라를 같이 보여 준다 (llm/origin.js).
+//     지금 목록은 그때까지 재 본 것(미국 모델)뿐이다. 다른 나라 모델은 재 본 뒤에 올린다 (npm run bench:plan -- --wide)
 //   · 한국어 사무실 문제 20개를 통과한 모델만 (npm run bench:models, 결과는 bench-results/)
 //       2026-12-02 · M3 Pro 18GB:  gpt-oss:20b 20/20 (질문 하나 평균 6초) · gemma4:12b 18/20 (25초)
 //       llama3.2:3b 는 3/20 — 한국어 검색어를 깨뜨리고 인사에도 동작을 불러서 뺐다.
@@ -140,9 +142,11 @@ function hardwareTier(hw) {
   }[tier];
 
   const order = ["small", "medium", "large"];
-  const recommended = tier === "none" ? null : { tier, ...LOCAL_MODELS[tier] };
+  // 누가 만든 모델인지 같이 알려 준다
+  const choice = (t) => ({ tier: t, ...LOCAL_MODELS[t], ...originOf(LOCAL_MODELS[t].model) });
+  const recommended = tier === "none" ? null : choice(tier);
   // 추천보다 작은 것만 대안으로 — 큰 것은 세부 설정에서 직접 고른다
-  const alternatives = tier === "none" ? [] : order.slice(0, order.indexOf(tier)).map((t) => ({ tier: t, ...LOCAL_MODELS[t] }));
+  const alternatives = tier === "none" ? [] : order.slice(0, order.indexOf(tier)).map(choice);
 
   return { tier, accelerated, ...text, recommended, alternatives };
 }

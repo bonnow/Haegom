@@ -14,6 +14,7 @@
 //     2. 맡은 AI 에게 "이 순서로 하라" 고 알려 주고, 그 순서에 든 도구를 목록에서 빠지지 않게 한다
 // ==========================================
 const registry = require("./registry");
+const { originOf } = require("./origin");
 
 // 반장 후보를 재 본 표 (npm run bench:plan · 질문 30개 · M3 Pro 18GB · 생각 단계 끔)
 //   usable — 맡겨도 되는가 (27/30 이상이고, 회사 일을 인터넷으로 내보내지 않고, 멈추지 않는다)
@@ -248,6 +249,8 @@ function status() {
       external: c.external,
       score: row ? row.score : null,
       usable: row ? row.usable : null,
+      // 누가 어디서 만든 모델인지 (바깥 AI 는 연결 이름에 이미 회사가 있다)
+      ...(c.external ? { maker: null, country: null } : originOf(c.model.model)),
       note: c.external ? "질문이 이 AI 로 나가고, 이 AI 의 요금이 들어요" : row ? row.note : "재 보지 않은 모델",
     };
   });
@@ -270,19 +273,21 @@ function status() {
  */
 function adviseFor(hw) {
   const best = PLANNERS.filter((p) => p.usable).sort((a, b) => b.score - a.score)[0];
+  const made = best ? originOf(best.model) : {};
   if (!best || !hw || hw.tier === "none") {
     return { model: null, fit: "none", label: "이 컴퓨터에는 작업 반장을 두기 어려워요", summary: "연결한 AI 가 일의 순서도 직접 정해요. 답은 똑같이 잘 나오고, 간단한 질문까지 연결한 AI 로 가는 점만 달라요." };
   }
   if (!hw.accelerated) {
     return {
       model: best.model,
+      ...made,
       sizeGb: best.sizeGb,
       fit: "slow",
       label: "작업 반장을 둘 수 있지만 느릴 수 있어요",
       summary: "그래픽카드가 없어서 일을 나누는 데 10~20초쯤 걸릴 수 있어요 (아직 이런 컴퓨터에서 재 보지 못한 추정이에요). 느리면 반장을 끄고 연결한 AI 에게 전부 맡길 수 있어요.",
     };
   }
-  return { model: best.model, sizeGb: best.sizeGb, fit: "good", label: "작업 반장을 둘 수 있어요", summary: `간단한 일은 이 컴퓨터가, 나머지는 연결한 AI 가 하도록 해곰이 나눠요 (재 본 값: 질문 ${TOTAL}개 중 ${best.score}개, 보통 ${Math.round(best.seconds)}초).` };
+  return { model: best.model, ...made, sizeGb: best.sizeGb, fit: "good", label: "작업 반장을 둘 수 있어요", summary: `간단한 일은 이 컴퓨터가, 나머지는 연결한 AI 가 하도록 해곰이 나눠요 (재 본 값: 질문 ${TOTAL}개 중 ${best.score}개, 보통 ${Math.round(best.seconds)}초).` };
 }
 
 function withTimeout(promise, ms) {

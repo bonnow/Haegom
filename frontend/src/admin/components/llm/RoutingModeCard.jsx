@@ -10,8 +10,10 @@ import { api, getErrorMessage } from '../../../lib/api';
 // ==========================================
 function plannerOptionLabel(o, total) {
   if (o.external) return `${o.name} — 바깥 AI`;
-  if (o.score === null) return `${o.name} — 재 보지 않음`;
-  return `${o.name} — ${o.score}/${total}${o.usable ? '' : ' (권하지 않아요)'}`;
+  // 누가 어디서 만든 모델인지 같이 보여 준다
+  const made = o.maker ? ` · ${o.maker} (${o.country})` : '';
+  if (o.score === null) return `${o.name}${made} — 재 보지 않음`;
+  return `${o.name}${made} — ${o.score}/${total}${o.usable ? '' : ' (권하지 않아요)'}`;
 }
 
 export default function RoutingModeCard({ routing, planner, onSaved }) {

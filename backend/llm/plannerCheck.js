@@ -148,6 +148,12 @@ async function check(name, fn) {
     assert.deepStrictEqual(st.recommended, ["gemma4:12b"]);
     const oss = st.options.find((o) => o.modelId === "gpt-oss-20b");
     assert.deepStrictEqual([oss.score, oss.usable, oss.external], [17, false, false]);
+    // 누가 어디서 만든 모델인지 같이 준다. 모르는 모델은 지어내지 않는다
+    assert.deepStrictEqual([oss.maker, oss.country], ["OpenAI", "미국"]);
+    const { originOf } = require("./origin");
+    assert.deepStrictEqual(originOf("qwen3.5:9b"), { maker: "Alibaba", country: "중국" });
+    assert.deepStrictEqual(originOf("ministral-3:8b"), { maker: "Mistral AI", country: "프랑스" });
+    assert.deepStrictEqual(originOf("mystery:7b"), { maker: null, country: null });
     assert.strictEqual(st.options.find((o) => o.external).score, null);
     setRegistry({ claude: false });
     assert.strictEqual(planner.status().why, "no_external");

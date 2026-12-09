@@ -331,7 +331,8 @@ export default function EasyAiPage() {
                     </strong>
                     <span>{c.note}</span>
                     <span className="easy-choice-meta">
-                      {c.model} · 약 {c.sizeGb}GB 내려받기
+                      {c.model}
+                      {c.maker ? ` · ${c.maker} (${c.country})` : ''} · 약 {c.sizeGb}GB 내려받기
                       {engine.models.includes(c.model) ? ' · 이미 받아 둠' : ''}
                     </span>
                   </span>

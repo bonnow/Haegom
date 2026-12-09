@@ -20,6 +20,8 @@
 //     npm run bench:plan -- gemma4:12b           고른 것만
 //     npm run bench:plan -- --small              작은 모델 후보를 받아서 잰다 (메모리 8~12GB PC 에서도 반장을 둘 수 있는지)
 //                                                gemma4:e2b 4.6GB · gemma4:e4b 6.6GB · phi4-mini 2.5GB · llama3.2:3b 2GB — 합쳐 약 16GB 를 받는다
+//     npm run bench:plan -- --wide               만든 나라를 가리지 않고 후보를 넓게 잰다 (중국 · 프랑스 · 미국) — 잘되는 것을 골라 목록으로 주려고
+//                                                하나씩 받아서 재고, 이번에 받은 것은 잰 뒤에 지운다 (--keep-models 로 남긴다). 가장 큰 것이 9GB 쯤이다
 //     npm run bench:plan -- --no-claude          Claude 비교 없이
 //     npm run bench:plan -- gemma4:12b --think   생각 단계를 켜고 (기본은 끈다 — 순서 짜기는 빨라야 한다)
 // ==========================================
@@ -248,8 +250,31 @@ function askHidden(question) {
   });
 }
 
-// 작은 반장 후보 — 중국산 모델 제외 (보안 방침). 크기는 받는 파일 기준 (2026-12 ollama.com)
+// 작은 반장 후보. 크기는 받는 파일 기준 (2026-12 ollama.com)
 const SMALL = ["gemma4:e2b", "gemma4:e4b", "phi4-mini", "llama3.2:3b"];
+
+// 누가 만들었나 — 목록을 줄 때 나라와 회사를 같이 알려 준다 (llm/origin.js)
+const { originOf: lookupOrigin } = require("../llm/origin");
+function originOf(model) {
+  const o = lookupOrigin(model);
+  return { maker: o.maker || "?", country: o.country || "?" };
+}
+
+// 넓게 잴 후보 — 이 Mac(18GB)에서 돌 수 있는 크기만. [모델, 받는 크기 GB]
+//   qwen4 는 35b(36GB)뿐이라 뺐다. 태그는 2026-12-08 ollama.com 에서 확인한 것 — 없어진 것은 건너뛴다
+const WIDE = [
+  ["qwen3.5:9b", 6.6],
+  ["qwen3.5:4b", 3.3],
+  ["qwen3:14b", 9.3],
+  ["mimo-v2.6:9b", 6.6],
+  ["ministral-3:14b", 9.1],
+  ["ministral-3:8b", 6.0],
+  ["granite4:3b", 2.1],
+];
+
+async function removeModel(model) {
+  await fetch(`${BASE}/api/delete`, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model }) }).catch(() => {});
+}
 
 async function pull(model) {
   const res = await fetch(`${BASE}/api/pull`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model, stream: true }) });
@@ -305,8 +330,11 @@ async function main() {
       }
     }
   }
+  // --wide: 하나씩 받아서 재고 지운다 — 한꺼번에 받으면 40GB 가 넘는다. 그래서 여기서는 받지 않고 아래에서 차례로 받는다
+  const pulledNow = new Set();
+  const widePending = flag("--wide") ? WIDE.map(([m]) => m) : [];
   const wanted = flag("--small") ? [...SMALL, ...ASKED] : ASKED;
-  const models = wanted.length ? wanted.filter(has) : installed.filter((m) => /gemma|gpt-oss/.test(m));
+  const models = flag("--wide") ? [...widePending, ...ASKED.filter(has)] : wanted.length ? wanted.filter(has) : installed.filter((m) => /gemma|gpt-oss/.test(m));
   for (const m of ASKED.filter((m) => !has(m))) console.log(`${m} 은(는) 이 PC 에 없어서 건너뛰어요.`);
   if (!flag("--no-claude")) claudeKey = await askHidden("비교 기준용 Claude API 키 (없으면 Enter): ");
 
@@ -320,6 +348,18 @@ async function main() {
 
   const report = [];
   for (const r of runners) {
+    if (r.ask === askLocal && !has(r.name)) {
+      const size = (WIDE.find(([m]) => m === r.name) || [])[1];
+      console.log(`${r.name} 받는 중…${size ? ` (약 ${size}GB)` : ""}`);
+      try {
+        await pull(r.name);
+        installed.push(r.name);
+        pulledNow.add(r.name);
+      } catch (err) {
+        console.log(`  ${r.name} 을(를) 받지 못해 건너뛰어요 (${err.message})\n`);
+        continue;
+      }
+    }
     // 처음 한 번은 모델을 메모리에 올리느라 느리다 — 재지 않는다
     if (r.ask === askLocal) {
       process.stdout.write(`${r.name} 준비 중… `);
@@ -354,6 +394,7 @@ async function main() {
     const sorted = rows.map((x) => x.ms).sort((a, b) => a - b);
     const summary = {
       model: r.name === "claude" ? claudeModel : r.name,
+      ...originOf(r.name),
       passed,
       total: rows.length,
       broken: rows.filter((x) => !x.steps).length,
@@ -366,14 +407,23 @@ async function main() {
     console.log(`  → ${passed}/${rows.length} 통과 · 회사 일을 인터넷에 ${leaks}번 · 형식 틀림 ${summary.broken} · 보통 ${summary.medianSeconds}초\n`);
     report.push({ summary, rows });
     if (r.ask === askLocal && !flag("--keep")) await http(`${BASE}/api/generate`, { method: "POST", body: JSON.stringify({ model: r.name, keep_alive: 0 }) }).catch(() => {});
+    // 이번에 재려고 받은 것은 지운다 (원래 있던 것은 건드리지 않는다)
+    if (pulledNow.has(r.name) && !flag("--keep-models")) {
+      await removeModel(r.name);
+      console.log(`  (${r.name} 은(는) 재려고 받은 것이라 지웠어요)\n`);
+    }
   }
 
   const stamp = new Date().toISOString().slice(0, 16).replace(/[T:]/g, "-");
   fs.mkdirSync(OUT_DIR, { recursive: true });
   const base = path.join(OUT_DIR, `plan-${stamp}${flag("--think") ? "-think" : ""}`);
   fs.writeFileSync(`${base}.json`, JSON.stringify({ ranAt: new Date().toISOString(), system: SYSTEM, report }, null, 2));
-  const md = [`# 작업 순서 짜기 ${stamp}`, "", "| 모델 | 통과 | 회사 일→인터넷 | 형식 틀림 | 군더더기 | 보통 시간 | 가장 느림 |", "|---|---|---|---|---|---|---|"];
-  for (const { summary: s } of report) md.push(`| ${s.model} | ${s.passed}/${s.total} | ${s.companyToWeb} | ${s.broken} | ${s.withExtra} | ${s.medianSeconds}초 | ${s.slowestSeconds}초 |`);
+  if (!report.length) {
+    console.log("잰 모델이 없어요.");
+    return;
+  }
+  const md = [`# 작업 순서 짜기 ${stamp}`, "", "| 모델 | 만든 곳 | 나라 | 통과 | 회사 일→인터넷 | 형식 틀림 | 군더더기 | 보통 시간 | 가장 느림 |", "|---|---|---|---|---|---|---|---|---|"];
+  for (const { summary: s } of report) md.push(`| ${s.model} | ${s.maker} | ${s.country} | ${s.passed}/${s.total} | ${s.companyToWeb} | ${s.broken} | ${s.withExtra} | ${s.medianSeconds}초 | ${s.slowestSeconds}초 |`);
   md.push("", "| 모델 | " + Object.keys(report[0].summary.byKind).join(" | ") + " |", "|---|" + Object.keys(report[0].summary.byKind).map(() => "---").join("|") + "|");
   for (const { summary: s } of report) md.push(`| ${s.model} | ${Object.values(s.byKind).join(" | ")} |`);
   for (const { summary: s, rows } of report) {
