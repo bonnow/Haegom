@@ -201,6 +201,11 @@
   color: #166534;
 }
 
+.hist-tag.fresh {
+  background: #1f3bd6;
+  color: #fff;
+}
+
 .hist-tag.waiting {
   background: #fef3c7;
   color: #92400e;

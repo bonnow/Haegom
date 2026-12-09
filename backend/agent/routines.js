@@ -315,6 +315,7 @@ function remove(username, id) {
 function removeAllOf(username) {
   return update((routines, draft) => {
     const before = routines.length;
+    if (Array.isArray(draft.inbox)) draft.inbox = draft.inbox.filter((n) => !sameUser(n.owner, username));
     draft.routines = routines.filter((r) => !sameUser(r.owner, username));
     return before - draft.routines.length;
   });
@@ -535,10 +536,58 @@ async function runOne(routine, deps = {}) {
   return { ok: !mailError, delivery, conversationId: conversation.id, ...(mailError ? { error: `결과는 대화 목록에 있어요. 메일은 보내지 못했어요: ${mailError}` } : {}) };
 }
 
-async function record(id, outcome, slot) {
-  await update((routines) => {
+// ------------------------------------------
+// 해곰이 해 둔 일 — 혼자 한 일이 끝나면 본인에게 알릴 것을 쌓아 둔다 (홈 화면 · 지난 대화의 "새 결과")
+//   결과 자체는 대화에 있고, 여기에는 "무엇을 언제 했고 어디서 보는지" 만 둔다
+// ------------------------------------------
+const INBOX_PER_PERSON = 30;
+
+function pushInbox(draft, routine, outcome) {
+  if (!Array.isArray(draft.inbox)) draft.inbox = [];
+  draft.inbox.push({
+    id: `nb_${crypto.randomBytes(6).toString("hex")}`,
+    owner: routine.owner,
+    routineId: routine.id,
+    title: routine.title,
+    at: new Date().toISOString(),
+    ok: Boolean(outcome.ok),
+    error: outcome.ok ? null : String(outcome.error || "").slice(0, 300),
+    delivery: outcome.delivery || null,
+    conversationId: outcome.conversationId || null,
+    seen: false,
+  });
+  // 한 사람 것이 너무 쌓이지 않게 — 오래된 것부터 버린다
+  const own = draft.inbox.filter((n) => sameUser(n.owner, routine.owner));
+  for (const old of own.slice(0, Math.max(0, own.length - INBOX_PER_PERSON))) draft.inbox.splice(draft.inbox.indexOf(old), 1);
+}
+
+/** 아직 안 본 것 (최근 것부터) */
+function inbox(username) {
+  const doc = documents.get(DOC_KEY, { routines: [], inbox: [] });
+  const items = (Array.isArray(doc.inbox) ? doc.inbox : [])
+    .filter((n) => sameUser(n.owner, username) && !n.seen)
+    .sort((a, b) => String(b.at).localeCompare(String(a.at)))
+    .map(({ owner, seen, ...rest }) => rest);
+  return { items, count: items.length };
+}
+
+/** 봤다고 적는다 — 고른 것(ids), 그 대화를 연 것(conversationId), 또는 전부(all). 본인 것만 */
+async function markSeen(username, { ids = null, conversationId = null, all = false } = {}) {
+  await update((_routines, draft) => {
+    for (const n of Array.isArray(draft.inbox) ? draft.inbox : []) {
+      if (!sameUser(n.owner, username) || n.seen) continue;
+      if (all || (Array.isArray(ids) && ids.includes(n.id)) || (conversationId && n.conversationId === conversationId)) n.seen = true;
+    }
+  });
+  return inbox(username);
+}
+
+async function record(id, outcome, slot, { notify = true } = {}) {
+  await update((routines, draft) => {
     const routine = routines.find((r) => r.id === id);
     if (!routine) return;
+    // 본인이 지켜보며 돌린 것("지금 한 번 해 보기")은 알리지 않는다
+    if (notify) pushInbox(draft, routine, outcome);
     routine.lastRunAt = new Date().toISOString();
     routine.lastOk = Boolean(outcome.ok);
     routine.lastError = outcome.ok ? null : String(outcome.error || "").slice(0, 300);
@@ -559,7 +608,7 @@ async function record(id, outcome, slot) {
 async function runNow(username, id, deps) {
   const routine = findMine(readAll(), username, id);
   const outcome = await runOne(routine, deps);
-  await record(id, outcome, null);
+  await record(id, outcome, null, { notify: false });
   return { ...outcome, routine: view(findMine(readAll(), username, id)) };
 }
 
@@ -576,10 +625,11 @@ async function tick(deps = {}) {
     for (const routine of readAll()) {
       if (missedOnce(routine, now)) {
         // 그날 PC 가 내내 꺼져 있었다 — 뒤늦게 하지 않고 그렇게 적어 둔다
-        await update((routines) => {
+        await update((routines, draft) => {
           const r = routines.find((x) => x.id === routine.id);
           if (!r) return;
           Object.assign(r, { enabled: false, done: true, lastSlot: r.schedule.date, lastRunAt: new Date().toISOString(), lastOk: false, lastError: "그 시각에 이 PC 가 꺼져 있어서 하지 못했어요" });
+          pushInbox(draft, r, { ok: false, error: r.lastError });
         });
         continue;
       }
@@ -625,6 +675,8 @@ module.exports = {
   setEnabled,
   remove,
   removeAllOf,
+  inbox,
+  markSeen,
   runNow,
   runOne,
   tick,

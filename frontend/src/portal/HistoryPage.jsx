@@ -49,7 +49,9 @@ function formatPeriod(days) {
 //   보관 기간이 지난 대화는 요약만 남는다 (관리자 > Data & Storage 에서 기간 설정)
 // ==========================================
 export default function HistoryPage() {
-  const { chat } = useOutletContext();
+  const { chat, inbox } = useOutletContext();
+  // 해곰이 혼자 해 둔 일의 결과 중 아직 안 본 대화
+  const fresh = new Set(((inbox && inbox.items) || []).map((n) => n.conversationId).filter(Boolean));
   const navigate = useNavigate();
 
   const [query, setQuery] = useState('');
@@ -104,6 +106,8 @@ export default function HistoryPage() {
     setWorking(item.id);
     try {
       await chat.open(item.id);
+      // 열면 본 것이 된다 (서버가 적는다) — 표시를 지우려고 다시 받는다
+      if (inbox && fresh.has(item.id)) inbox.refresh();
       navigate('/');
     } catch (err) {
       setActionError(getErrorMessage(err, '그 대화를 열지 못했어요.'));
@@ -244,6 +248,7 @@ export default function HistoryPage() {
                           </span>
                           {item.preview && <span className="hist-item-preview">{item.preview}</span>}
                           <span className="hist-item-tags">
+                            {fresh.has(item.id) && <span className="hist-tag fresh">새 결과</span>}
                             {isOpen && <span className="hist-tag current">지금 열려 있음</span>}
                             {item.status === 'summarized' && <span className="hist-tag">요약만</span>}
                             {item.hasPending && <span className="hist-tag waiting">확인을 기다리는 중</span>}

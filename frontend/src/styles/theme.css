@@ -666,3 +666,154 @@ h1, h2, h3 {
     animation: none;
   }
 }
+
+/* 홈 › 해곰이 해 둔 일 (portal/DoneInbox.jsx) */
+.done-inbox {
+  width: min(560px, calc(100% - 32px));
+  margin: -12px auto 28px;
+  padding: 14px 16px 8px;
+  border: 1px solid #c9d2f7;
+  border-radius: 14px;
+  background: #f4f6ff;
+  text-align: left;
+}
+
+.done-inbox-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.done-inbox-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: #171a21;
+}
+
+.done-inbox-clear {
+  margin: 0;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  color: #4a5263;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.done-inbox-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.done-inbox-list li + li {
+  border-top: 1px solid #dde3fb;
+}
+
+.done-inbox-item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 12px;
+  width: 100%;
+  margin: 0;
+  padding: 10px 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.done-inbox-item.failed {
+  cursor: default;
+}
+
+.done-inbox-item:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+.done-inbox-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #171a21;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.done-inbox-meta {
+  grid-column: 1;
+  font-size: 13px;
+  color: #4a5263;
+}
+
+.done-inbox-item.failed .done-inbox-meta {
+  color: #a3271e;
+}
+
+.done-inbox-go {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: #1f3bd6;
+  white-space: nowrap;
+}
+
+.done-inbox-go.as-button {
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid #c9d2f7;
+  border-radius: 8px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.done-inbox-item:focus-visible,
+.done-inbox-go.as-button:focus-visible,
+.done-inbox-clear:focus-visible {
+  outline: 2px solid #1f3bd6;
+  outline-offset: 2px;
+}
+
+.done-inbox-error,
+.done-inbox-more {
+  margin: 6px 0;
+  font-size: 13px;
+  color: #4a5263;
+}
+
+.done-inbox-error {
+  color: #a3271e;
+}
+
+/* 메뉴의 숫자 (지난 대화 옆 — 새 결과 건수) */
+.menu-count {
+  margin-left: auto;
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #1f3bd6;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.haegom-sidebar.collapsed .menu-count {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  min-width: 16px;
+  padding: 0 4px;
+  font-size: 10px;
+}
+
+.haegom-menu-item {
+  position: relative;
+}

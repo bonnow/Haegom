@@ -5,6 +5,7 @@ import AgentMessage from '../chat/AgentMessage';
 import Markdown from '../lib/Markdown';
 import WidgetContent from './widgets/WidgetContent';
 import WidgetGrid from './widgets/WidgetGrid';
+import DoneInbox from './DoneInbox';
 import { BrandMark, Icon } from '../brand/Brand';
 
 // ==========================================
@@ -17,7 +18,7 @@ const STARTERS = ['오늘 일정 알려줘', '안 읽은 메일 정리해줘', '
 
 export default function HomePage() {
   const { user } = useAuth();
-  const { widgets, chat, query, setQuery, startChat } = useOutletContext();
+  const { widgets, chat, query, setQuery, startChat, inbox } = useOutletContext();
   const endRef = useRef(null);
 
   const hasMessages = chat.messages.length > 0;
@@ -66,6 +67,7 @@ export default function HomePage() {
                 </p>
               )}
             </div>
+            {user.kind !== 'external' && <DoneInbox inbox={inbox} chat={chat} />}
             {user.kind !== 'external' && (
               <div className="home-starters" aria-label="이렇게 말해 보세요">
                 {STARTERS.map((text) => (

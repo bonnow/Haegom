@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { useAuth } from '../auth/useAuth';
 import { useWidgetLayout } from './widgets/useWidgetLayout';
 import { useAgentChat } from '../chat/useAgentChat';
+import { useDoneInbox } from './useDoneInbox';
 import { Brand, Icon } from '../brand/Brand';
 
 function getInitials(name) {
@@ -31,6 +32,8 @@ export default function PortalLayout() {
   // 어시스턴트 대화 (연동 도구 사용) — 탭을 옮겨도 유지
   const chat = useAgentChat('/agent/chat');
   const [query, setQuery] = useState('');
+  // 해곰이 혼자 해 둔 일 중 아직 안 본 것 (홈 목록 · 지난 대화 표시 · 메뉴 숫자)
+  const inbox = useDoneInbox(user.kind !== 'external');
 
   // 커스텀 위젯에서 Haegom.startChat(text) 호출 시: 홈 입력창에 채워두고 사용자가 보내도록
   const startChat = useCallback(
@@ -81,6 +84,11 @@ export default function PortalLayout() {
             <NavLink to="/history" className={menuClass}>
               <span className="icon"><Icon name="clock" /></span>
               <span className="menu-text">지난 대화</span>
+              {inbox.count > 0 && (
+                <span className="menu-count" aria-label={`새 결과 ${inbox.count}건`}>
+                  {inbox.count}
+                </span>
+              )}
             </NavLink>
           </li>
         </ul>
@@ -127,7 +135,7 @@ export default function PortalLayout() {
             <Brand size={26} />
           </header>
         )}
-        <Outlet context={{ widgets, chat, query, setQuery, startChat }} />
+        <Outlet context={{ widgets, chat, query, setQuery, startChat, inbox }} />
       </main>
     </div>
   );

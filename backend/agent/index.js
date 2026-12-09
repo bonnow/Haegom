@@ -83,6 +83,8 @@ function createRouter() {
   router.get("/conversations/:id", async (req, res) => {
     const conversation = await conversations.transcript(req.params.id, req.user, "portal");
     if (!conversation) return res.status(404).json({ error: "Conversation not found" });
+    // 해곰이 혼자 해 둔 일의 결과였다면, 열어 본 것으로 적는다
+    await routines.markSeen(req.user.username, { conversationId: conversation.id }).catch(() => {});
     res.json(conversation);
   });
 
@@ -105,6 +107,18 @@ function createRoutinesRouter() {
   const router = express.Router();
   const fail = (res, err) => res.status(err.status && err.status < 500 ? err.status : 500).json({ error: err.status && err.status < 500 ? err.message : "처리하지 못했어요" });
   router.get("/", (req, res) => res.json({ routines: routines.mine(req.user.username), limit: routines.MAX_PER_PERSON }));
+  // 해곰이 해 둔 일 — 혼자 한 일 중 아직 안 본 것
+  router.get("/inbox", (req, res) => res.json(routines.inbox(req.user.username)));
+  router.post("/inbox/seen", async (req, res) => {
+    try {
+      const body = req.body || {};
+      const ids = Array.isArray(body.ids) ? body.ids.filter((x) => typeof x === "string").slice(0, 50) : null;
+      const conversationId = typeof body.conversationId === "string" ? body.conversationId : null;
+      res.json(await routines.markSeen(req.user.username, { ids, conversationId, all: body.all === true }));
+    } catch (err) {
+      fail(res, err);
+    }
+  });
   router.put("/:id", async (req, res) => {
     try {
       res.json({ routine: await routines.setEnabled(req.user.username, req.params.id, Boolean(req.body && req.body.enabled)) });

@@ -286,10 +286,25 @@ async function check(name, fn) {
     const mine = routines.mine("kim@acme.kr")[0];
     assert.deepStrictEqual([mine.lastOk, mine.lastDelivery, mine.runs, Boolean(mine.lastRunAt)], [true, "mail", 1, true]);
   });
-  await check("'지금 한 번 해 보기' 는 오늘 몫을 쓰지 않는다", async () => {
+  await check("혼자 한 일은 '해곰이 해 둔 일' 에 쌓인다 — 본인 것만, 어느 대화에서 보는지와 함께", async () => {
+    const box = routines.inbox("kim@acme.kr");
+    assert.strictEqual(box.count, 1);
+    assert.deepStrictEqual([box.items[0].title, box.items[0].ok, box.items[0].delivery, Boolean(box.items[0].conversationId)], ["경제 뉴스 요약", true, "mail", true]);
+    assert.strictEqual(box.items[0].owner, undefined);
+    assert.strictEqual(routines.inbox("owner").count, 0);
+  });
+  await check("그 대화를 열면 본 것이 된다. 남이 열어서는 안 바뀐다", async () => {
+    const convo = routines.inbox("kim@acme.kr").items[0].conversationId;
+    assert.strictEqual((await routines.markSeen("owner", { conversationId: convo, all: true })).count, 0);
+    assert.strictEqual(routines.inbox("kim@acme.kr").count, 1);
+    assert.strictEqual((await routines.markSeen("kim@acme.kr", { conversationId: "다른대화" })).count, 1);
+    assert.strictEqual((await routines.markSeen("kim@acme.kr", { conversationId: convo })).count, 0);
+  });
+  await check("'지금 한 번 해 보기' 는 오늘 몫을 쓰지 않고, 지켜보며 돌린 것이라 알림도 쌓지 않는다", async () => {
     const out = await routines.runNow("kim@acme.kr", saved.id, deps());
     assert.strictEqual(out.ok, true);
     assert.strictEqual(out.routine.runs, 2);
+    assert.strictEqual(routines.inbox("kim@acme.kr").count, 0);
     await assert.rejects(() => routines.runNow("owner", saved.id, deps()), /찾지 못했어요/);
   });
   await check("계정이 잠기거나 없어지면 돌지 않고 멈춘다. 내보내면 그 사람 것은 모두 지운다", async () => {
@@ -301,8 +316,13 @@ async function check(name, fn) {
     await routines.tick({ ...deps(), now: new Date(2026, 11, 14, 9, 5, 0) });
     assert.strictEqual(asked.length, 0);
     assert.strictEqual(mem.get("agent.routines").routines[0].enabled, false);
+    // 못 한 것도 알린다 (왜 안 왔는지 모르게 두지 않는다)
+    const failed = routines.inbox("kim@acme.kr");
+    assert.deepStrictEqual([failed.count, failed.items[0].ok, failed.items[0].conversationId], [1, false, null]);
+    assert.ok(/잠겨 있어요/.test(failed.items[0].error));
     assert.strictEqual(await routines.removeAllOf("kim@acme.kr"), 1);
     assert.strictEqual(mem.get("agent.routines").routines.length, 0);
+    assert.strictEqual(routines.inbox("kim@acme.kr").count, 0);
   });
 
   await check("한 번만 하는 일: 하고 나면 끝난 것으로 남고 다시 돌지 않는다. 끝난 것은 10개 한도에 세지 않는다", async () => {
@@ -328,6 +348,9 @@ async function check(name, fn) {
     const missed = routines.mine("kim@acme.kr")[0];
     assert.deepStrictEqual([asked.length, missed.done, missed.lastOk], [0, true, false]);
     assert.ok(/꺼져 있어서/.test(missed.lastError));
+    const box = routines.inbox("kim@acme.kr");
+    assert.ok(box.items.some((n) => n.title === "놓친 일" && !n.ok && /꺼져 있어서/.test(n.error)));
+    assert.strictEqual((await routines.markSeen("kim@acme.kr", { all: true })).count, 0);
   });
 
   console.log(`\n반복 작업 점검 ${passed}건 통과`);
