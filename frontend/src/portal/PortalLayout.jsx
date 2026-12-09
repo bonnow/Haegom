@@ -94,6 +94,7 @@ export default function PortalLayout() {
     setOpening(null);
   }
 
+  const roleLabel = user.rank === 'owner' ? '주인' : user.role === 'admin' ? '관리자' : user.kind === 'external' ? '고객' : '직원';
   const isWidgetPage = location.pathname.startsWith('/widgets');
   // 홈(= 어시스턴트 대화) 화면에서는 사이드바에 이미 있는 브랜드를 한 번 더 띄우지 않는다
   const isChatPage = location.pathname === '/';
@@ -179,13 +180,11 @@ export default function PortalLayout() {
               <div className="haegom-user-menu-header">
                 <strong>{user.displayName}</strong>
                 <span>{user.email || user.username}</span>
-                <span className="haegom-user-menu-meta">
-                  {user.rank === 'owner' ? '주인' : user.role === 'admin' ? '관리자' : user.kind === 'external' ? '고객' : '직원'}
-                </span>
+                <span className="haegom-user-menu-meta">{roleLabel}</span>
               </div>
               {user.role === 'admin' && (
                 <Link to="/admin" className="haegom-user-menu-item" role="menuitem">
-                  <Icon name="settings" size={18} /> 설정
+                  <Icon name="gear" size={18} /> 설정
                 </Link>
               )}
               <Link to="/account" className="haegom-user-menu-item" role="menuitem" onClick={() => setIsUserMenuOpen(false)}>
@@ -196,16 +195,25 @@ export default function PortalLayout() {
               </button>
             </div>
           )}
-          <button
-            type="button"
-            className="haegom-user"
-            onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
-            aria-haspopup="menu"
-            aria-expanded={isUserMenuOpen}
-          >
-            <div className="user-avatar">{getInitials(user.displayName)}</div>
-            <span className="menu-text">{user.displayName}</span>
-          </button>
+          <div className="haegom-user-row">
+            <button
+              type="button"
+              className="haegom-user"
+              onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
+              aria-haspopup="menu"
+              aria-expanded={isUserMenuOpen}
+            >
+              <div className="user-avatar">{getInitials(user.displayName)}</div>
+              <span className="menu-text haegom-user-text">
+                <span className="haegom-user-name">{user.displayName}</span>
+                <span className="haegom-user-role">{roleLabel}</span>
+              </span>
+            </button>
+            {/* 톱니바퀴 — 관리자는 설정으로, 직원은 내 계정(내 프로필 · 기억)으로 */}
+            <Link to={user.role === 'admin' ? '/admin' : '/account'} className="haegom-gear" aria-label={user.role === 'admin' ? '설정' : '내 계정'} title={user.role === 'admin' ? '설정' : '내 계정'}>
+              <Icon name="gear" size={22} />
+            </Link>
+          </div>
         </div>
       </nav>
 

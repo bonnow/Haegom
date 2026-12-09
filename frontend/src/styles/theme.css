@@ -972,3 +972,77 @@ button.haegom-menu-item:disabled {
     display: flex;
   }
 }
+
+/* 아래 줄: 사람(이름 · 역할) 왼쪽, 톱니바퀴(설정) 오른쪽 끝 (2026-12-09) */
+.haegom-user-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.haegom-user-row button.haegom-user {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 8px;
+}
+
+.haegom-user-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.haegom-user-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ds-ink);
+}
+
+.haegom-user-role {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ds-ink-3, #7b8494);
+}
+
+.haegom-gear {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  color: var(--ds-ink-2);
+}
+
+.haegom-gear:hover {
+  background: rgba(255, 255, 255, 0.6);
+  color: var(--ds-ink);
+}
+
+.haegom-gear:focus-visible {
+  outline: 2px solid var(--ds-accent-ink, #1f3bd6);
+  outline-offset: 1px;
+}
+
+.haegom-sidebar.collapsed .haegom-gear,
+.haegom-sidebar.collapsed .haegom-user-text {
+  display: none;
+}
+
+.haegom-sidebar.collapsed .haegom-user-row button.haegom-user {
+  justify-content: center;
+  padding: 8px 0;
+}
+
+@media (max-width: 760px) {
+  .haegom-gear,
+  .haegom-user-text {
+    display: none;
+  }
+}
