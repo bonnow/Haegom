@@ -193,7 +193,7 @@ export default function PortalLayout() {
                 <span className="haegom-user-menu-meta">{roleLabel}</span>
               </div>
               {user.role === 'admin' && (
-                <Link to="/admin" className="haegom-user-menu-item" role="menuitem">
+                <Link to="/admin" className="haegom-user-menu-item" role="menuitem" onClick={() => setIsUserMenuOpen(false)}>
                   <Icon name="gear" size={18} /> 설정
                 </Link>
               )}
@@ -206,23 +206,25 @@ export default function PortalLayout() {
             </div>
           )}
           <div className="haegom-user-row">
-            <button
-              type="button"
-              className="haegom-user"
-              onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
-              aria-haspopup="menu"
-              aria-expanded={isUserMenuOpen}
-            >
+            <div className="haegom-user haegom-user-static">
               <div className="user-avatar">{getInitials(user.displayName)}</div>
               <span className="menu-text haegom-user-text">
                 <span className="haegom-user-name">{user.displayName}</span>
                 <span className="haegom-user-role">{roleLabel}</span>
               </span>
-            </button>
-            {/* 톱니바퀴 — 관리자는 설정으로, 직원은 내 계정(내 프로필 · 기억)으로 */}
-            <Link to={user.role === 'admin' ? '/admin' : '/account'} className="haegom-gear" aria-label={user.role === 'admin' ? '설정' : '내 계정'} title={user.role === 'admin' ? '설정' : '내 계정'}>
+            </div>
+            {/* 톱니바퀴 — 누르면 설정 · 내 계정 · 로그아웃이 뜬다 */}
+            <button
+              type="button"
+              className={isUserMenuOpen ? 'haegom-gear open' : 'haegom-gear'}
+              onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
+              aria-haspopup="menu"
+              aria-expanded={isUserMenuOpen}
+              aria-label="설정과 내 계정"
+              title="설정과 내 계정"
+            >
               <Icon name="gear" size={22} />
-            </Link>
+            </button>
           </div>
         </div>
       </nav>

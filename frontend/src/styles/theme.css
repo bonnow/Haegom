@@ -1115,3 +1115,75 @@ button.haegom-menu-item:disabled {
     pointer-events: none;
   }
 }
+
+/* 아래 줄 (고침): 이름은 보여 주기만 하고, 톱니바퀴가 메뉴(설정 · 내 계정 · 로그아웃)를 연다 */
+.haegom-user-static {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 8px;
+}
+
+button.haegom-gear {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+button.haegom-gear:hover,
+button.haegom-gear.open {
+  background: rgba(255, 255, 255, 0.7);
+  color: var(--ds-ink);
+}
+
+.haegom-sidebar.collapsed .haegom-user-static {
+  flex: none;
+  justify-content: center;
+  padding: 0;
+}
+
+@media (max-width: 760px) {
+  .haegom-gear,
+  .haegom-sidebar.collapsed .haegom-gear {
+    display: flex;
+  }
+
+  .haegom-user-static {
+    flex: none;
+    padding: 0;
+  }
+
+  .haegom-user-row,
+  .haegom-sidebar.collapsed .haegom-user-row {
+    flex-direction: row-reverse;
+    gap: 6px;
+  }
+}
+
+/* 접었을 때는 톱니바퀴와 이름표가 위아래로 쌓여서 메뉴를 그만큼 올린다 */
+.haegom-sidebar.collapsed .haegom-user-menu {
+  bottom: 124px;
+}
+
+@media (max-width: 760px) {
+  .haegom-sidebar.collapsed .haegom-user-menu {
+    bottom: auto;
+  }
+}
+
+/* 휴대폰 폭: 위 한 줄에 가지런히 (위에서 다시 준 여백을 여기서 지운다) */
+@media (max-width: 760px) {
+  .haegom-sidebar-header {
+    margin: 0;
+  }
+
+  .haegom-user-wrap {
+    margin: 0 0 0 auto;
+    padding: 0;
+  }
+}
