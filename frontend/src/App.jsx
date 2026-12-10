@@ -28,6 +28,7 @@ import HomePage from './portal/HomePage';
 import WidgetPage from './portal/WidgetPage';
 import HistoryPage from './portal/HistoryPage';
 import AccountPage from './portal/AccountPage';
+import CalendarPage from './portal/CalendarPage';
 
 import AdminLayout from './admin/AdminLayout';
 import AuthSettingsPage from './admin/pages/AuthSettingsPage';
@@ -107,6 +108,7 @@ export default function App() {
       >
         <Route index element={<HomePage />} />
         <Route path="widgets" element={<EmployeesOnly><WidgetPage /></EmployeesOnly>} />
+        <Route path="calendar" element={<CalendarPage />} />
         <Route path="history" element={<HistoryPage />} />
         <Route path="account" element={<AccountPage />} />
       </Route>

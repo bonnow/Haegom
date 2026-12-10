@@ -151,6 +151,14 @@ export default function PortalLayout() {
               </NavLink>
             </li>
           )}
+          {user.kind !== 'external' && (
+            <li>
+              <NavLink to="/calendar" className={menuClass}>
+                <span className="icon"><Icon name="calendar" /></span>
+                <span className="menu-text">캘린더</span>
+              </NavLink>
+            </li>
+          )}
         </ul>
 
         <div className="haegom-menu-divider"></div>

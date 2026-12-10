@@ -13,6 +13,7 @@ const { requireAuth } = require("../auth/index.js");
 const routines = require("./routines");
 const profile = require("./profile");
 const memory = require("./memory");
+const calendar = require("./calendar");
 const runner = require("./runner");
 const conversations = require("./conversations");
 const retention = require("../db/retention");
@@ -207,7 +208,37 @@ function createMemoryRouter() {
   return router;
 }
 
+// 해곰 캘린더 (agent/calendar.js) — 공용 예약표 + 내 일정. 화면에서 보고, 넣고, 뺀다
+function createCalendarRouter() {
+  const router = express.Router();
+  const fail = (res, err) => res.status(err.status && err.status < 500 ? err.status : 500).json({ error: err.status && err.status < 500 ? err.message : "처리하지 못했어요" });
+  router.use((req, res, next) => (req.user.kind === "external" ? res.status(403).json({ error: "고객 계정에서는 쓸 수 없어요" }) : next()));
+  router.get("/", (req, res) => {
+    const from = typeof req.query.from === "string" && !Number.isNaN(Date.parse(req.query.from)) ? req.query.from : undefined;
+    const to = typeof req.query.to === "string" && !Number.isNaN(Date.parse(req.query.to)) ? req.query.to : undefined;
+    res.json({ events: calendar.list(req.user, { from, to }), confirmOn: calendar.confirmSettings().enabled });
+  });
+  router.post("/", async (req, res) => {
+    try {
+      res.json({ event: await calendar.add(req.user, req.body || {}, { source: "screen" }) });
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+  router.delete("/:id", async (req, res) => {
+    try {
+      const gone = await calendar.cancel(req.user, String(req.params.id));
+      if (!gone) return res.status(404).json({ error: "그 일정을 찾지 못했어요" });
+      res.json({ success: true });
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+  return router;
+}
+
 function setupAgent(app) {
+  app.use("/api/agent/calendar", requireAuth, express.json({ limit: "16kb" }), createCalendarRouter());
   app.use("/api/agent/memory", requireAuth, express.json({ limit: "16kb" }), createMemoryRouter());
   app.use("/api/agent/profile", requireAuth, express.json({ limit: "16kb" }), createProfileRouter());
   app.use("/api/agent/routines", requireAuth, express.json({ limit: "16kb" }), createRoutinesRouter());

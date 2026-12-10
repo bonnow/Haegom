@@ -48,8 +48,8 @@ const base = (name) => String(name || "").replace(/^.*__/, "");
 const KINDS = [
   { id: "mail_search", desc: "회사 메일함에서 메일을 찾고 읽는다 (보낸 사람, 날짜, 첨부 포함)", match: (n) => /^(search_mail|read_mail|list_mail)$/.test(n) },
   { id: "send_mail", desc: "메일을 보낸다 (사람이 확인한 뒤 실행)", match: (n) => /^send_mail$/.test(n) },
-  { id: "calendar_list", desc: "회사 일정표에서 일정을 본다", match: (n) => /^list_events$/.test(n) },
-  { id: "calendar_create", desc: "일정표에 새 일정을 넣는다 (사람이 확인한 뒤 실행)", match: (n) => /^create_event$/.test(n) },
+  { id: "calendar_list", desc: "회사 일정표에서 일정을 본다", match: (n) => /^(list_events|calendar_view)$/.test(n) },
+  { id: "calendar_create", desc: "일정표에 새 일정을 넣는다 (사람이 확인한 뒤 실행)", match: (n) => /^(create_event|calendar_add)$/.test(n) },
   { id: "files_search", desc: "회사 공유 폴더 · 문서 · 위키에서 파일을 찾고 읽는다", match: (n) => /^(search_files|read_file|search_pages|get_page|search_knowledge)$/.test(n) },
   { id: "message_send", desc: "회사 메신저(팀즈 · 슬랙)에 글을 올리거나 보낸다 (사람이 확인한 뒤 실행)", match: (n) => /^(post_message|send_dm)$/.test(n) },
   {

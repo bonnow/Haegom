@@ -12,6 +12,7 @@ const planner = require("../llm/planner");
 const routines = require("./routines");
 const profile = require("./profile");
 const memory = require("./memory");
+const calendar = require("./calendar");
 const gateway = require("../llm/gateway");
 const store = require("../integrations/store");
 const toolsLib = require("../integrations/tools");
@@ -41,10 +42,12 @@ function buildToolset(user, settings, { unattended = false, temporary = false } 
   // 기억해 두기 (agent/memory.js). 혼자 도는 실행에서는 주지 않는다 — 사람이 한 말이 아닌 것을 적으면 안 된다
   //   임시 대화에서도 주지 않는다 — 남기지 않기로 한 대화다
   const memorySet = unattended || temporary ? { tools: [], byName: {} } : memory.buildToolset(user);
+  // 해곰 캘린더 (agent/calendar.js) — 가게 공용 예약표와 내 일정
+  const calendarSet = calendar.buildToolset(user);
   return {
     // Skills come first, so a matching one is what the model reaches for
-    tools: [...skillSet.tools, ...actionSet.tools, ...ownSet.tools, ...memorySet.tools],
-    byName: { ...actionSet.byName, ...skillSet.byName, ...ownSet.byName, ...memorySet.byName },
+    tools: [...skillSet.tools, ...actionSet.tools, ...ownSet.tools, ...memorySet.tools, ...calendarSet.tools],
+    byName: { ...actionSet.byName, ...skillSet.byName, ...ownSet.byName, ...memorySet.byName, ...calendarSet.byName },
     hasSkills: skillSet.tools.length > 0,
     // 외부(고객사) 사용자 — 시스템 지시와 모듈 안내가 달라진다 (auth/external.js)
     external: actionSet.external === true || (user && user.kind === "external"),

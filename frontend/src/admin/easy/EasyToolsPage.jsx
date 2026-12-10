@@ -4,6 +4,7 @@ import { api, getErrorMessage } from '../../lib/api';
 import { useEasyOverview } from './useEasyOverview';
 import SearchCard from './SearchCard';
 import MailSetupCard from './MailSetupCard';
+import BookingMailCard from './BookingMailCard';
 
 // 연결 종류를 쉬운 말로 (없으면 서버가 준 설명을 그대로 쓴다)
 const PLAIN = {
@@ -75,6 +76,8 @@ export default function EasyToolsPage() {
       )}
 
       <MailSetupCard />
+
+      <BookingMailCard />
 
       <SearchCard onChanged={reload} />
 

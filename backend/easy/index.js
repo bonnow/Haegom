@@ -763,6 +763,22 @@ function createRouter() {
     }
   });
 
+  // 예약 확인 메일 — 정해 둔 문구로 자동 발송 (agent/calendar.js)
+  router.get("/booking-mail", (req, res) => {
+    const calendar = require("../agent/calendar");
+    const settings = calendar.confirmSettings();
+    res.json({ settings, preview: calendar.preview(settings), defaults: calendar.DEFAULT_CONFIRM });
+  });
+  router.put("/booking-mail", express.json({ limit: "16kb" }), async (req, res) => {
+    const calendar = require("../agent/calendar");
+    try {
+      const settings = await calendar.saveConfirmSettings(req.body && req.body.settings, req.user);
+      res.json({ settings, preview: calendar.preview(settings), defaults: calendar.DEFAULT_CONFIRM });
+    } catch (err) {
+      res.status(err.status === 400 ? 400 : 500).json({ error: err.status === 400 ? err.message : "저장하지 못했어요" });
+    }
+  });
+
   // 회사의 메일 방식 — 세 갈래 (easy/mailSetup.js)
   router.use("/mail-setup", express.json({ limit: "16kb" }), require("./mailSetup").createRouter());
 

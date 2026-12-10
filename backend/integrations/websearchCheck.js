@@ -264,7 +264,7 @@ async function run() {
   await check("밖으로 나가는 커넥터만 그렇게 표시된다", async () => {
     const { listConnectors } = require("./connectors");
     const leaving = listConnectors().filter((c) => c.leavesNetwork).map((c) => c.type);
-    return leaving.join(",") === "google,websearch" || leaving.join(",");
+    return leaving.join(",") === "google,mail,websearch" || leaving.join(",");
   });
 
   await check("보호 상태를 백엔드가 계산해 준다 (화면이 기본값을 다시 해석하지 않게)", async () => {
