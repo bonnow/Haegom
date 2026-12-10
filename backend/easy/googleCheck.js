@@ -113,7 +113,7 @@ async function main() {
   console.log("Google 로 로그인");
   await check("연결 전 상태", async () => {
     const body = await (await get("/status")).json();
-    assert.deepStrictEqual(body, { configured: true, here: true, connected: null });
+    assert.deepStrictEqual(body, { configured: true, here: true, allowed: true, connected: null });
   });
   let state;
   await check("시작: 동의 화면으로 보내고 state · PKCE 를 세션에 적는다", async () => {

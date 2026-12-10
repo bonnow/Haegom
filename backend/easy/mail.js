@@ -10,6 +10,7 @@ const audit = require("../security/audit");
 const integrationStore = require("../integrations/store");
 const outboundContext = require("../security/outboundContext");
 const mail = require("../integrations/connectors/mail");
+const mailSetup = require("./mailSetup");
 
 const { resolveServers, guessProvider, providerOf, EMAIL_RE } = mail._internals;
 
@@ -38,6 +39,8 @@ function publicProviders() {
 function status(user) {
   const existing = mine(user);
   return {
+    // 회사가 정한 방식 — 화면이 이것을 보고 무엇을 보여 줄지 정한다
+    setup: mailSetup.employeeView(),
     providers: publicProviders(),
     connected: existing
       ? { id: existing.id, email: existing.config.email, provider: (providerOf(existing.config.provider) || {}).name || "메일", enabled: existing.enabled !== false }
@@ -57,13 +60,20 @@ function createRouter() {
     if (!EMAIL_RE.test(email) || email.length > 200) return res.status(400).json({ error: "메일 주소를 확인해 주세요." });
     if (!password || password.length > 300) return res.status(400).json({ error: "비밀번호를 넣어 주세요." });
     if (tooMany(req.user.username)) return res.status(429).json({ error: "너무 여러 번 해 봤어요. 10분쯤 뒤에 다시 해 주세요." });
+    // 회사가 정한 방식부터 본다: 회사 메일이면 서버는 회사가 정한 것만, 워크스페이스면 이 길은 닫혀 있다
+    let rule;
+    try {
+      rule = mailSetup.mailRule(email);
+    } catch (err) {
+      return res.status(400).json({ error: err.message });
+    }
     // 서비스를 안 골랐으면 주소로 짐작한다 (naver.com → 네이버)
-    const provider = providerOf(body.provider) || guessProvider(email);
+    const provider = rule.forced ? providerOf(rule.provider) : providerOf(body.provider) || guessProvider(email);
     if (!provider) return res.status(400).json({ error: "메일 서비스를 골라 주세요." });
 
     let servers;
     try {
-      servers = resolveServers({ ...body, provider: provider.id });
+      servers = rule.forced ? rule.servers : resolveServers({ ...body, provider: provider.id });
     } catch (err) {
       return res.status(400).json({ error: err.message });
     }

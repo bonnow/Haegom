@@ -18,6 +18,9 @@ const ERRORS = {
   state: '연결 중에 문제가 생겼어요. 다시 눌러 주세요.',
   no_refresh: 'Google 이 연결 정보를 주지 않았어요. 다시 눌러 주세요.',
   google: 'Google 에 연결하지 못했어요. 잠시 뒤에 다시 해 보세요.',
+  domain: '회사 계정으로 로그인해 주세요. 개인 Gmail 은 연결할 수 없게 정해져 있어요.',
+  company_mail: '우리 회사는 회사 메일로 연결해요. 아래에서 회사 메일을 연결해 주세요.',
+  other_workspace: '우리 회사는 다른 방식으로 연결해요. 관리자에게 물어봐 주세요.',
 };
 
 // ------------------------------------------
@@ -45,8 +48,13 @@ function OtherMail({ onChanged }) {
   }, []);
 
   if (!data) return null;
+  const setup = data.setup || { mode: 'personal' };
+  // 회사가 "회사 계정으로 로그인" 으로 정했으면 비밀번호로 연결하는 길은 보여 주지 않는다
+  if (setup.mode === 'workspace' && !data.connected) return null;
+  const company = setup.mode === 'company';
   const providers = data.providers || [];
-  const provider = providers.find((p) => p.id === form.provider) || null;
+  // 회사 메일: 서비스 · 서버는 회사가 정해 뒀다 — 비밀번호 칸의 이름과 안내만 받아 쓴다
+  const provider = company ? { id: 'company', steps: setup.steps || [], passwordLabel: setup.passwordLabel, needsServers: false } : providers.find((p) => p.id === form.provider) || null;
 
   function setEmail(value) {
     const domain = (value.split('@')[1] || '').toLowerCase();
@@ -115,7 +123,7 @@ function OtherMail({ onChanged }) {
   if (!open) {
     return (
       <button type="button" className="mail-other-toggle" id="mail-other-open" onClick={() => setOpen(true)}>
-        네이버 · 다음 · 회사 메일 연결하기
+        {company ? '회사 메일 연결하기' : '네이버 · 다음 · 회사 메일 연결하기'}
       </button>
     );
   }
@@ -124,8 +132,9 @@ function OtherMail({ onChanged }) {
     <form className="mail-other" id="mail-other-form" onSubmit={connect}>
       <label className="easy-field">
         <span>메일 주소</span>
-        <input className="adm-input" id="mail-email" type="email" autoComplete="email" value={form.email} onChange={(e) => setEmail(e.target.value)} placeholder="예: hong@naver.com" required />
+        <input className="adm-input" id="mail-email" type="email" autoComplete="email" value={form.email} onChange={(e) => setEmail(e.target.value)} placeholder={company ? `예: hong@${setup.domain}` : '예: hong@naver.com'} required />
       </label>
+      {!company && (
       <div className="mail-providers" role="radiogroup" aria-label="메일 서비스">
         {providers.map((p) => (
           <button
@@ -143,6 +152,7 @@ function OtherMail({ onChanged }) {
           </button>
         ))}
       </div>
+      )}
       {provider && (
         <>
           {provider.steps.length > 0 && (
@@ -247,6 +257,8 @@ export default function MailCard() {
   }
 
   const connected = status.connected;
+  // 회사가 다른 방식(회사 메일 · 다른 워크스페이스)을 골랐으면 Google 버튼은 보여 주지 않는다
+  const googleOff = status.allowed === false;
   return (
     <section className="adm-card" id="my-mail">
       <h2 className="adm-card-title">내 메일 · 일정</h2>
@@ -293,7 +305,7 @@ export default function MailCard() {
             </button>
           )}
         </div>
-      ) : !status.configured ? null : !status.here ? (
+      ) : !status.configured || googleOff ? null : !status.here ? (
         <p className="mail-note">{ERRORS.other_device}</p>
       ) : (
         <>

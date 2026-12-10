@@ -19,6 +19,7 @@ const integrationStore = require("../integrations/store");
 const { callJson } = require("../integrations/http");
 const outboundContext = require("../security/outboundContext");
 const google = require("../integrations/connectors/google");
+const mailSetup = require("./mailSetup");
 
 const AUTH_URL = process.env.GOOGLE_AUTH_URL || "https://accounts.google.com/o/oauth2/v2/auth";
 const GMAIL_BASE = (process.env.GOOGLE_GMAIL_BASE || "https://gmail.googleapis.com").replace(/\/+$/, "");
@@ -77,6 +78,8 @@ function createRouter() {
       configured: Boolean(google.oauth.client()),
       // 이 기기에서 바로 연결할 수 있는지 (아니면 해곰이 깔린 PC 에서 하라고 안내한다)
       here: canConnectHere(req),
+      // 회사가 다른 방식을 골랐으면 버튼을 보여 주지 않는다
+      allowed: !["company_mail", "other_workspace"].includes(mailSetup.googleProblem("") || ""),
       connected: existing ? { id: existing.id, email: existing.config.email, enabled: existing.enabled !== false } : null,
     });
   });
@@ -132,6 +135,9 @@ function createRouter() {
         return { tokens: data, email: profile.data && profile.data.emailAddress };
       });
       if (!email) return fail("google", "이메일 없음");
+      // 회사가 정한 방식과 맞는지 — 회사 도메인의 계정만, 또는 회사가 다른 방식을 골랐으면 받지 않는다
+      const problem = mailSetup.googleProblem(email);
+      if (problem) return fail(problem, email.split("@")[1] || "");
       // 필요한 권한을 다 받았는지 — 동의 화면에서 체크를 빼면 일부만 온다
       const granted = String(tokens.scope || "").split(/\s+/);
       const missing = google.oauth.scopes.filter((s) => s.startsWith("https://") && !granted.includes(s));

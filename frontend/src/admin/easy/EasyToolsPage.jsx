@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api, getErrorMessage } from '../../lib/api';
 import { useEasyOverview } from './useEasyOverview';
 import SearchCard from './SearchCard';
+import MailSetupCard from './MailSetupCard';
 
 // 연결 종류를 쉬운 말로 (없으면 서버가 준 설명을 그대로 쓴다)
 const PLAIN = {
@@ -72,6 +73,8 @@ export default function EasyToolsPage() {
           {connectError === 'denied' ? 'Google 로그인을 취소하셨어요.' : connectError === 'scope' ? '메일과 캘린더 권한을 모두 허용해야 연결돼요.' : connectError === 'not_configured' ? 'Google 연결이 아직 준비되지 않았어요.' : 'Google 에 연결하지 못했어요. 다시 시도해 주세요.'}
         </div>
       )}
+
+      <MailSetupCard />
 
       <SearchCard onChanged={reload} />
 

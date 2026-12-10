@@ -19,6 +19,9 @@ documents.mutate = async (key, fn, options = {}) => {
   mem.set(key, clone(draft));
   return result;
 };
+documents.set = async (key, value) => {
+  mem.set(key, clone(value));
+};
 const envelope = require("../security/envelope");
 envelope.seal = (_c, plain) => `enc:test:${Buffer.from(String(plain)).toString("base64")}`;
 envelope.open = (value) => Buffer.from(String(value).replace(/^enc:test:/, ""), "base64").toString();
@@ -33,6 +36,7 @@ const store = require("./store");
 const outboundContext = require("../security/outboundContext");
 const mail = require("./connectors/mail");
 const account = require("../easy/mail");
+const mailSetup = require("../easy/mailSetup");
 
 const IMAP_PORT = 11143;
 const SMTP_PORT = 11025;
@@ -220,6 +224,65 @@ async function main() {
     await account.removeOf("kim");
     assert.strictEqual(store.listIntegrations().length, 0);
   });
+  console.log("회사의 메일 방식 (세 갈래)");
+  await check("고르기 전에는 각자 연결 (예전 그대로)", async () => {
+    assert.strictEqual(mailSetup.read().mode, null);
+    assert.strictEqual((await (await fetch(base)).json()).setup.mode, "personal");
+    assert.strictEqual(mailSetup.googleProblem("a@gmail.com"), null);
+  });
+  await check("저장할 때 검사한다", () => {
+    assert.deepStrictEqual(mailSetup.clean({ mode: "personal" }), { mode: "personal" });
+    assert.deepStrictEqual(mailSetup.clean({ mode: "workspace", workspace: { vendor: "google", domain: "@OurCo.co.kr" } }), { mode: "workspace", workspace: { vendor: "google", domain: "ourco.co.kr" } });
+    assert.throws(() => mailSetup.clean({ mode: "workspace", workspace: { vendor: "microsoft" } }), /준비 중/);
+    assert.throws(() => mailSetup.clean({ mode: "company", company: { service: "custom", imapHost: "mail.ourco.co.kr", smtpHost: "mail.ourco.co.kr" } }), /뒷부분/);
+    assert.throws(() => mailSetup.clean({ mode: "company", company: { service: "custom", domain: "ourco.co.kr", imapHost: "bad host", smtpHost: "mail.ourco.co.kr" } }), /주소/);
+    assert.deepStrictEqual(mailSetup.clean({ mode: "company", company: { service: "naverworks", domain: "ourco.co.kr", imapHost: "evil.example" } }).company.imapHost, "imap.worksmobile.com");
+    assert.throws(() => mailSetup.clean({ mode: "nope" }), /골라/);
+    assert.throws(() => mailSetup.clean(null), /골라/);
+  });
+  await check("B 회사 메일: 직원은 비밀번호만 — 서버는 회사가 정한 것, 회사 주소만 받는다", async () => {
+    account._internals.attempts.clear();
+    await documents.set(mailSetup.DOC_KEY, { mode: "company", company: { service: "custom", domain: "example.com", ...servers } });
+    const view = (await (await fetch(base)).json()).setup;
+    assert.deepStrictEqual(view, { mode: "company", domain: "example.com", passwordLabel: "회사 메일 비밀번호", steps: [] });
+    // 서비스도 서버도 안 보냈는데 연결된다. 딴 서버를 보내도 무시한다
+    const res = await post({ email: "testuser@example.com", loginName: "testuser", password: "testpass", provider: "naver", imapHost: "evil.example", smtpHost: "evil.example" });
+    assert.strictEqual(res.status, 200);
+    const [saved] = store.listIntegrations();
+    assert.strictEqual(saved.config.imapHost, "127.0.0.1");
+    assert.strictEqual(saved.config.provider, "custom");
+    const other = await post({ email: "someone@naver.com", password: "x" });
+    assert.strictEqual(other.status, 400);
+    assert.match((await other.json()).error, /@example\.com/);
+    assert.strictEqual(mailSetup.googleProblem("a@example.com"), "company_mail");
+    await account.removeOf("kim");
+  });
+  await check("A 워크스페이스: 비밀번호로 연결하는 길은 닫히고, 회사 도메인의 Google 계정만 받는다", async () => {
+    account._internals.attempts.clear();
+    await documents.set(mailSetup.DOC_KEY, { mode: "workspace", workspace: { vendor: "google", domain: "ourco.co.kr" } });
+    const view = (await (await fetch(base)).json()).setup;
+    assert.deepStrictEqual(view, { mode: "workspace", vendor: "google", vendorName: "Google Workspace", domain: "ourco.co.kr" });
+    const res = await post(good);
+    assert.strictEqual(res.status, 400);
+    assert.match((await res.json()).error, /Google 로 로그인/);
+    assert.strictEqual(store.listIntegrations().length, 0);
+    assert.strictEqual(mailSetup.googleProblem("kim@ourco.co.kr"), null);
+    assert.strictEqual(mailSetup.googleProblem("kim@gmail.com"), "domain");
+    assert.strictEqual(mailSetup.googleProblem("kim@evil-ourco.co.kr"), "domain");
+  });
+  await check("C 각자 개인 메일: 서비스를 골라 연결한다", async () => {
+    account._internals.attempts.clear();
+    await documents.set(mailSetup.DOC_KEY, { mode: "personal" });
+    assert.strictEqual((await post(good)).status, 200);
+    assert.strictEqual(mailSetup.googleProblem("a@gmail.com"), null);
+    await account.removeOf("kim");
+  });
+  await check("관리자 화면: 준비된 것과 준비 중인 것을 구분해서 준다", () => {
+    const view = mailSetup.adminView();
+    assert.deepStrictEqual(view.workspaces.map((w) => [w.id, w.built]), [["google", true], ["microsoft", false], ["naverworks", false]]);
+    assert.deepStrictEqual(view.companyServices.map((s) => [s.id, s.needsServers]), [["naverworks", false], ["custom", true]]);
+  });
+
   await check("너무 여러 번 해 보면 쉬게 한다", async () => {
     account._internals.attempts.clear();
     let last;

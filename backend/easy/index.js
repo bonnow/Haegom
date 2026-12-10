@@ -763,6 +763,9 @@ function createRouter() {
     }
   });
 
+  // 회사의 메일 방식 — 세 갈래 (easy/mailSetup.js)
+  router.use("/mail-setup", express.json({ limit: "16kb" }), require("./mailSetup").createRouter());
+
   // 인터넷 검색: 지금 상태 / 키로 연결 / 지금 연결로 한 번 찾아보기
   router.get("/search", (req, res) => {
     res.json(searchStatus());
