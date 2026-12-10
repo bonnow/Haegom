@@ -99,7 +99,8 @@ function OtherMail({ onChanged }) {
         <span className="mail-connected-text">
           <strong>{data.connected.email}</strong>
           <small>
-            {data.connected.provider} · 메일만{data.connected.enabled ? '' : ' · 관리자가 꺼 두었어요'}
+            {data.connected.provider} · {data.connected.calendar ? '메일 · 캘린더' : '메일만'}
+            {data.connected.enabled ? '' : ' · 관리자가 꺼 두었어요'}
           </small>
         </span>
         {confirming ? (
@@ -196,7 +197,10 @@ function OtherMail({ onChanged }) {
           그만두기
         </button>
       </div>
-      <p className="mail-note">비밀번호는 암호화해서 이 PC 에만 저장해요. 이 방식은 메일만 연결돼요 (일정은 아직이에요).</p>
+      <p className="mail-note">
+        비밀번호는 암호화해서 이 PC 에만 저장해요.{' '}
+        {provider && provider.calendar ? '메일과 캘린더가 같이 연결돼요.' : provider ? '이 서비스는 메일만 연결돼요 (일정은 이 방식으로 열어 주지 않아요).' : ''}
+      </p>
     </form>
   );
 }

@@ -33,7 +33,7 @@ function tooMany(username) {
 }
 
 function publicProviders() {
-  return mail.PROVIDERS.map((p) => ({ id: p.id, name: p.name, passwordLabel: p.passwordLabel, steps: p.steps, needsServers: !p.imap, domains: p.domains }));
+  return mail.PROVIDERS.map((p) => ({ id: p.id, name: p.name, passwordLabel: p.passwordLabel, steps: p.steps, needsServers: !p.imap, domains: p.domains, calendar: Boolean(p.caldav) }));
 }
 
 function status(user) {
@@ -43,7 +43,7 @@ function status(user) {
     setup: mailSetup.employeeView(),
     providers: publicProviders(),
     connected: existing
-      ? { id: existing.id, email: existing.config.email, provider: (providerOf(existing.config.provider) || {}).name || "메일", enabled: existing.enabled !== false }
+      ? { id: existing.id, email: existing.config.email, provider: (providerOf(existing.config.provider) || {}).name || "메일", enabled: existing.enabled !== false, calendar: Boolean(mail.calendarOf(existing.config)) }
       : null,
   };
 }

@@ -82,6 +82,48 @@ function startServers() {
   return Promise.all([new Promise((r) => imap.listen(IMAP_PORT, r)), new Promise((r) => smtp.listen(SMTP_PORT, "127.0.0.1", r))]);
 }
 
+// 가짜 일정 서버 (CalDAV) — 진짜 서버처럼 세 번 물어야 캘린더가 나오고, 네 번째에 일정을 준다
+const CAL_PORT = 11080;
+const calSeen = [];
+function startCalendar() {
+  const http = require("http");
+  const multi = (body) => `<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">${body}</D:multistatus>`;
+  const now = new Date();
+  const ymd = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(now).replace(/-/g, "");
+  const ics = (body) => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${body}END:VCALENDAR\r\n`;
+  const work = ics(
+    `BEGIN:VEVENT\r\nUID:a1\r\nSUMMARY:거래처 미팅\\, 2차\r\nDTSTART;TZID=Asia/Seoul:${ymd}T140000\r\nDTEND;TZID=Asia/Seoul:${ymd}T150000\r\nLOCATION:3층 회의실\r\nEND:VEVENT\r\n` +
+      `BEGIN:VEVENT\r\nUID:a2\r\nSUMMARY:매일 아침 점검\r\nDTSTART;TZID=Asia/Seoul:20260105T090000\r\nDTEND;TZID=Asia/Seoul:20260105T093000\r\nRRULE:FREQ=DAILY\r\nEND:VEVENT\r\n` +
+      `BEGIN:VEVENT\r\nUID:a3\r\nSUMMARY:취소된 약속\r\nSTATUS:CANCELLED\r\nDTSTART;TZID=Asia/Seoul:${ymd}T160000\r\nEND:VEVENT\r\n`
+  );
+  const personal = ics(`BEGIN:VEVENT\r\nUID:b1\r\nSUMMARY:창립기념일\r\nDTSTART;VALUE=DATE:${ymd}\r\nEND:VEVENT\r\n`);
+  const esc = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const server = http.createServer((req, res) => {
+    let raw = "";
+    req.on("data", (c) => (raw += c));
+    req.on("end", () => {
+      calSeen.push(`${req.method} ${req.url}`);
+      if (req.headers.authorization !== `Basic ${Buffer.from("testuser:testpass").toString("base64")}`) return res.writeHead(401).end();
+      const send = (body) => res.writeHead(207, { "Content-Type": "application/xml; charset=utf-8" }).end(multi(body));
+      if (req.method === "PROPFIND" && req.url === "/") return send(`<D:response><D:href>/</D:href><D:propstat><D:prop><D:current-user-principal><D:href>/principals/testuser/</D:href></D:current-user-principal></D:prop></D:propstat></D:response>`);
+      if (req.method === "PROPFIND" && req.url === "/principals/testuser/") return send(`<D:response><D:href>/principals/testuser/</D:href><D:propstat><D:prop><C:calendar-home-set><D:href>/calendars/testuser/</D:href></C:calendar-home-set></D:prop></D:propstat></D:response>`);
+      if (req.method === "PROPFIND" && req.url === "/calendars/testuser/")
+        return send(
+          `<D:response><D:href>/calendars/testuser/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop></D:propstat></D:response>` +
+            `<D:response><D:href>/calendars/testuser/work/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/><C:calendar/></D:resourcetype><D:displayname>업무</D:displayname><C:supported-calendar-component-set><C:comp name="VEVENT"/></C:supported-calendar-component-set></D:prop></D:propstat></D:response>` +
+            `<D:response><D:href>/calendars/testuser/me/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/><C:calendar/></D:resourcetype><D:displayname>내 캘린더</D:displayname></D:prop></D:propstat></D:response>` +
+            `<D:response><D:href>/calendars/testuser/todo/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/><C:calendar/></D:resourcetype><D:displayname>할 일</D:displayname><C:supported-calendar-component-set><C:comp name="VTODO"/></C:supported-calendar-component-set></D:prop></D:propstat></D:response>`
+        );
+      if (req.method === "REPORT" && /time-range/.test(raw)) {
+        const data = req.url === "/calendars/testuser/work/" ? work : req.url === "/calendars/testuser/me/" ? personal : null;
+        if (data) return send(`<D:response><D:href>${req.url}1.ics</D:href><D:propstat><D:prop><C:calendar-data>${esc(data)}</C:calendar-data></D:prop></D:propstat></D:response>`);
+      }
+      res.writeHead(404).end();
+    });
+  });
+  return new Promise((r) => server.listen(CAL_PORT, "127.0.0.1", r));
+}
+
 let passed = 0;
 async function check(name, fn) {
   await fn();
@@ -91,6 +133,7 @@ async function check(name, fn) {
 
 async function main() {
   await startServers();
+  await startCalendar();
   const servers = { imapHost: "127.0.0.1", imapPort: IMAP_PORT, smtpHost: "127.0.0.1", smtpPort: SMTP_PORT };
   const ctx = (pass = "testpass") => ({ config: { email: "testuser@example.com", loginName: "testuser", ...servers }, secrets: { password: pass } });
   const run = (name, args, c = ctx()) => outboundContext.run({}, () => mail.actions.find((a) => a.name === name).run(c, args));
@@ -156,6 +199,43 @@ async function main() {
   });
   await check("비밀번호가 틀리면 알아듣게 말한다", async () => {
     await assert.rejects(outboundContext.run({}, () => mail.test(ctx("wrong"))), (e) => e.status === 401 && /비밀번호가 맞지 않/.test(e.message));
+  });
+
+  console.log("일정 (CalDAV)");
+  const calCtx = (pass = "testpass") => ({ config: { ...ctx().config, caldavUrl: `http://127.0.0.1:${CAL_PORT}/` }, secrets: { password: pass } });
+  await check("일정을 여는 서비스에만 일정 보기를 내놓는다", () => {
+    const listEvents = mail.actions.find((a) => a.name === "list_events");
+    const me = { username: "kim" };
+    assert.strictEqual(mail.allowedFor({ config: { ownerUsername: "kim", email: "kim@naver.com", imapHost: "imap.naver.com" } }, listEvents, me), true);
+    assert.strictEqual(mail.allowedFor({ config: { ownerUsername: "kim", email: "kim@daum.net", imapHost: "imap.daum.net" } }, listEvents, me), false);
+    assert.strictEqual(mail.allowedFor({ config: { ownerUsername: "kim", email: "kim@gmail.com", imapHost: "imap.gmail.com" } }, listEvents, me), false, "Google 캘린더는 비밀번호로 안 열린다");
+    assert.strictEqual(mail.allowedFor({ config: { ownerUsername: "kim", email: "kim@naver.com", imapHost: "imap.naver.com" } }, listEvents, { username: "boss" }), false);
+    // 네이버는 아이디(메일 주소 앞부분)로 들어간다. 로그인 이름을 따로 적었으면 그것으로
+    assert.deepStrictEqual(mail.calendarOf({ email: "kim@naver.com", imapHost: "imap.naver.com" }), { url: "https://caldav.calendar.naver.com", user: "kim" });
+    assert.strictEqual(mail.calendarOf({ email: "kim@naver.com", loginName: "kim95", imapHost: "imap.naver.com" }).user, "kim95");
+  });
+  await check("오늘 일정: 여러 캘린더를 모으고, 반복 일정을 펼치고, 취소된 것과 할 일 목록은 뺀다", async () => {
+    const out = await run("list_events", {}, calCtx());
+    assert.deepStrictEqual(out.events.map((e) => e.title), ["창립기념일", "매일 아침 점검", "거래처 미팅, 2차"]);
+    const [day, daily, meeting] = out.events;
+    assert.strictEqual(day.allDay, true);
+    assert.match(day.start, /^\d{4}-\d{2}-\d{2}$/);
+    assert.match(daily.start, /T09:00:00\+09:00$/);
+    assert.match(meeting.start, /T14:00:00\+09:00$/);
+    assert.match(meeting.end, /T15:00:00\+09:00$/);
+    assert.strictEqual(meeting.location, "3층 회의실");
+    assert.strictEqual(meeting.calendar, "업무");
+    assert.ok(!calSeen.some((l) => /todo/.test(l) && l.startsWith("REPORT")), "할 일 목록에는 묻지 않는다");
+  });
+  await check("며칠 치: 반복 일정이 날마다 나온다", async () => {
+    const out = await run("list_events", { days: 3 }, calCtx());
+    assert.strictEqual(out.events.filter((e) => e.title === "매일 아침 점검").length, 3);
+  });
+  await check("비밀번호가 틀리면 알아듣게 말한다", async () => {
+    await assert.rejects(run("list_events", {}, calCtx("wrong")), (e) => e.status === 401 && /앱 비밀번호/.test(e.message));
+  });
+  await check("일정을 안 여는 연결에서는 안 된다고 말한다", async () => {
+    await assert.rejects(run("list_events", {}, ctx()), /일정을 볼 수 없/);
   });
 
   console.log("내 계정에서 연결");

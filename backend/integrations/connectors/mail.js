@@ -29,6 +29,8 @@ const PROVIDERS = [
     imap: { host: "imap.naver.com", port: 993 },
     // 네이버 안내: SMTP 는 587 (TLS)
     smtp: { host: "smtp.naver.com", port: 587 },
+    // 네이버 캘린더 — 같은 애플리케이션 비밀번호로 열린다. 아이디는 메일 주소의 앞부분
+    caldav: { url: "https://caldav.calendar.naver.com", user: "id" },
     // 네이버는 바깥 프로그램에 평소 비밀번호를 받지 않는다 — 2단계 인증을 켜고 애플리케이션 비밀번호를 만들어야 한다 (2026-12 네이버 메일 설정 화면)
     passwordLabel: "애플리케이션 비밀번호 (평소 네이버 비밀번호가 아니에요)",
     steps: [
@@ -93,6 +95,15 @@ function guessProvider(email) {
   const domain = String(email || "").split("@")[1];
   if (!domain) return null;
   return PROVIDERS.find((p) => p.domains.includes(domain.toLowerCase())) || null;
+}
+
+// 이 연결로 일정도 볼 수 있나 — 받는 서버 주소로 서비스를 알아본다 (관리자 화면에서 손으로 만든 연결도 되게)
+function calendarOf(config) {
+  const c = config || {};
+  if (c.caldavUrl) return { url: c.caldavUrl, user: c.loginName || c.email };
+  const provider = PROVIDERS.find((p) => p.caldav && p.imap && p.imap.host === c.imapHost);
+  if (!provider || !c.email) return null;
+  return { url: provider.caldav.url, user: c.loginName || (provider.caldav.user === "id" ? String(c.email).split("@")[0] : c.email) };
 }
 
 // 시험에서만: 이 PC 의 가짜 서버에 암호화 없이 붙는다. 실제 연결에는 절대 쓰지 않는다
@@ -306,6 +317,19 @@ async function sendMail(ctx, args) {
   }
 }
 
+async function listEvents(ctx, args) {
+  const cal = calendarOf(ctx.config);
+  const pass = ctx.secrets && ctx.secrets.password;
+  if (!cal || !pass) throw new ConnectorError("이 메일 연결로는 일정을 볼 수 없어요.", { status: 400 });
+  const days = limitArg(args.days, 1, 31);
+  const start = args.from && !Number.isNaN(Date.parse(args.from)) ? new Date(args.from) : new Date();
+  // 기본은 "오늘 0시" — 한국 시간 기준
+  if (!args.from) start.setTime(Date.parse(`${new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(start)}T00:00:00+09:00`));
+  const end = new Date(start.getTime() + days * 24 * 60 * 60 * 1000);
+  const out = await require("./caldav").listEvents({ ...cal, pass }, { from: start, to: end, limit: limitArg(args.limit, 20, 50) });
+  return { from: start.toISOString(), to: end.toISOString(), events: out.events };
+}
+
 // 연결 확인 — 받는 쪽에 로그인해 보고, 보내는 쪽도 로그인만 해 본다 (메일을 보내지는 않는다)
 async function test(ctx) {
   const started = Date.now();
@@ -332,9 +356,12 @@ module.exports = {
   leavesOffice: true,
   personal: true,
   ownerOf: (integration) => (integration.config && integration.config.ownerUsername) || null,
-  allowedFor(integration, _action, user) {
+  allowedFor(integration, action, user) {
     const owner = integration.config && integration.config.ownerUsername;
-    return Boolean(owner && user && user.username === owner);
+    if (!(owner && user && user.username === owner)) return false;
+    // 일정 보기는 일정을 여는 서비스에 연결했을 때만 내놓는다
+    if (action && action.name === "list_events") return Boolean(calendarOf(integration.config));
+    return true;
   },
   fields: [
     { key: "email", label: "메일 주소", type: "text", required: true },
@@ -392,7 +419,23 @@ module.exports = {
       },
       run: sendMail,
     },
+    {
+      name: "list_events",
+      label: "일정 보기",
+      risk: "read",
+      description: "본인의 캘린더 일정을 보여 준다. 기본은 오늘 (한국 시간).",
+      parameters: {
+        type: "object",
+        properties: {
+          from: { type: "string", description: "시작 일시 (ISO 8601). 기본: 오늘 0시" },
+          days: { type: "integer", description: "며칠 치를 볼지 (기본 1, 최대 31)" },
+          limit: { type: "integer", description: "최대 일정 수 (기본 20)" },
+        },
+      },
+      run: listEvents,
+    },
   ],
   PROVIDERS,
+  calendarOf,
   _internals: { resolveServers, guessProvider, providerOf, friendly, EMAIL_RE },
 };
