@@ -7,12 +7,12 @@ import { api, getErrorMessage } from '../lib/api';
 // ==========================================
 const DAYS = 30;
 const CONFIRM_TEXT = {
-  sent: '확인 메일을 보냈어요',
+  sent: '손님에게 메일을 보냈어요',
   off: '',
-  no_address: '손님 메일 주소가 없어 확인 메일은 안 보냈어요',
-  no_sender: '연결된 메일이 없어 확인 메일은 못 보냈어요',
-  limit: '오늘 자동 메일 한도를 넘어 확인 메일은 못 보냈어요',
-  failed: '확인 메일을 보내지 못했어요 — 직접 연락해 주세요',
+  no_address: '손님 메일 주소가 없어 메일은 안 보냈어요',
+  no_sender: '연결된 메일이 없어 메일은 못 보냈어요',
+  limit: '오늘 자동 메일 한도를 넘어 메일은 못 보냈어요',
+  failed: '메일을 보내지 못했어요 — 직접 연락해 주세요',
 };
 
 const todayYmd = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
@@ -23,7 +23,7 @@ const blank = () => ({ title: '', date: todayYmd(), time: '10:00', where: 'share
 
 export default function CalendarPage() {
   const [events, setEvents] = useState([]);
-  const [confirmOn, setConfirmOn] = useState(false);
+  const [bookingAction, setBookingAction] = useState(null); // 예약을 넣으면 나가는 저장한 작업의 이름
   const [state, setState] = useState('loading'); // loading | ready | failed
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState(blank);
@@ -45,7 +45,7 @@ export default function CalendarPage() {
       .then((res) => {
         if (!alive) return;
         setEvents(res.data.events || []);
-        setConfirmOn(Boolean(res.data.confirmOn));
+        setBookingAction(res.data.bookingAction || null);
         setState('ready');
       })
       .catch(() => alive && setState('failed'));
@@ -167,7 +167,7 @@ export default function CalendarPage() {
                 <span>손님 메일 주소 (선택)</span>
                 <input className="adm-input" id="cal-email" type="email" value={form.customerEmail} onChange={set('customerEmail')} placeholder="예: kim@example.com" />
                 <small className="mailsetup-hint">
-                  {confirmOn ? '적으면 넣는 즉시 예약 확인 메일이 정해 둔 문구로 나가요.' : '예약 확인 메일은 꺼져 있어요. (설정 › 업무 도구에서 켤 수 있어요)'}
+                  {bookingAction ? `적으면 넣는 즉시 저장한 작업 ‘${bookingAction}’ 대로 메일이 나가요.` : '예약이 들어올 때 보내도록 저장한 작업이 없어요. 대화에서 “예약이 들어오면 이런 확인 메일을 보내 줘” 라고 하면 만들어져요.'}
                 </small>
               </label>
             </>

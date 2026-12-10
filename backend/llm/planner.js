@@ -55,7 +55,7 @@ const KINDS = [
   {
     id: "routine",
     desc: "나중에 해곰이 혼자 할 일을 맡겨 둔다 — 되풀이('매주 월요일마다 …', '매일 아침 …')도, 한 번만('오늘 오후 2시에 …', '내일 아침에 …')도. 맡겨 둔 것을 보거나 지울 때도 쓴다",
-    match: (n) => /^(create_routine|list_routines|delete_routine)$/.test(n),
+    match: (n) => /^(create_routine|list_routines|delete_routine|save_action|my_actions)$/.test(n),
   },
   {
     id: "web_search",

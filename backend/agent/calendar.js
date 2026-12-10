@@ -7,34 +7,20 @@
 //   - shared (가게 공용): 직원 모두가 보고 넣고 취소한다. 예약은 여기에 들어간다.
 //   - mine  (내 일정):   본인만 본다. 주인 · 관리자도 남의 것은 못 본다. 내보내면 지운다.
 //
-//   확인 메일 (주인이 "정해 둔 문구로 자동 발송" 을 골랐다)
-//   - 관리자가 켜 두고 문구를 정해 두면, 손님 메일 주소가 있는 예약이 들어올 때 묻지 않고 보낸다.
-//   - 문구의 빈칸({이름} · {날짜} · {시간} …)은 코드가 채운다. AI 가 메일 글을 쓰지 않는다 — 엉뚱한 말이 손님에게 나갈 길이 없다.
-//   - 보내는 사람: 예약을 넣은 사람의 연결된 메일, 없으면 문구를 정한 관리자의 메일. 둘 다 없으면 보내지 않고 그렇다고 말한다.
-//   - 하루에 보내는 수에 한도를 둔다 (잘못 걸려서 쏟아지지 않게).
+//   손님에게 가는 메일 (확인 · 취소 안내)
+//   - 여기에 박아 둔 기능이 아니다. 사람이 "예약이 들어오면 이런 메일을 보내 줘" 라고 저장해 둔 작업(agent/actions.js)이 한다.
+//   - 예약을 넣거나 빼면 그 사건을 알려 주고(actions.fire), 걸리는 작업이 있으면 저장해 둔 문구가 그대로 나간다.
 // ==========================================
 const crypto = require("crypto");
 const documents = require("../db/documents");
-const authStore = require("../auth/store");
-const accounts = require("../auth/accounts");
-const identity = require("../auth/identity");
-const toolsLib = require("../integrations/tools");
+const actions = require("./actions");
 
 const DOC_KEY = "agent.calendar";
 const TZ = "Asia/Seoul"; // 사무실 시간대 — 지금은 한국으로 고정 (설정으로 빼는 것은 나중에)
 const OFFSET = "+09:00";
 const MAX_EVENTS = 5000;
-const MAX_AUTO_MAILS_PER_DAY = 50;
 const EMAIL_RE = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/;
 const HOME = { id: "haegom-calendar", name: "해곰", type: "haegom" };
-
-const DEFAULT_CONFIRM = {
-  enabled: false,
-  shopName: "",
-  subject: "[{가게}] 예약이 확인되었습니다",
-  body: "{이름}님, 안녕하세요. {가게}입니다.\n\n아래와 같이 예약이 확인되었습니다.\n\n일시: {날짜} {시간}\n내용: {제목}\n\n변경하거나 취소하시려면 이 메일에 답장해 주세요.\n감사합니다.",
-  senderUsername: "",
-};
 
 class CalendarError extends Error {
   constructor(message, status = 400) {
@@ -65,19 +51,18 @@ const dayText = (date) => new Intl.DateTimeFormat("ko-KR", { timeZone: TZ, year:
 const timeText = (date) => new Intl.DateTimeFormat("ko-KR", { timeZone: TZ, hour: "numeric", minute: "2-digit", hour12: true }).format(date);
 
 function read() {
-  const doc = documents.get(DOC_KEY, { events: [], confirm: DEFAULT_CONFIRM, mailLog: [] });
-  return { events: Array.isArray(doc.events) ? doc.events : [], confirm: { ...DEFAULT_CONFIRM, ...(doc.confirm || {}) }, mailLog: Array.isArray(doc.mailLog) ? doc.mailLog : [] };
+  const doc = documents.get(DOC_KEY, { events: [] });
+  // confirm: 예전 "예약 확인 메일" 설정 — 남아 있으면 저장한 작업으로 한 번 옮긴다 (actions.adoptOldBookingMail)
+  return { events: Array.isArray(doc.events) ? doc.events : [], oldConfirm: doc.confirm || null };
 }
 function change(fn) {
   return documents.mutate(
     DOC_KEY,
     (doc) => {
       if (!Array.isArray(doc.events)) doc.events = [];
-      if (!doc.confirm) doc.confirm = { ...DEFAULT_CONFIRM };
-      if (!Array.isArray(doc.mailLog)) doc.mailLog = [];
       return fn(doc);
     },
-    { fallback: { events: [], confirm: { ...DEFAULT_CONFIRM }, mailLog: [] } }
+    { fallback: { events: [] } }
   );
 }
 
@@ -147,49 +132,19 @@ function normalize(input, user) {
   };
 }
 
-function userFor(username) {
-  const account = accounts.findAccount(authStore.readAuthConfig(), username);
-  if (!account || account.disabled) return null;
-  return identity.buildLocalAdminUser(account);
-}
-
-function fill(template, event, confirm) {
-  const start = new Date(event.start);
-  const values = { 이름: (event.customer && event.customer.name) || "고객", 가게: confirm.shopName || "저희", 날짜: dayText(start), 시간: event.allDay ? "" : timeText(start), 제목: event.title, 장소: event.location || "" };
-  return String(template || "").replace(/\{(이름|가게|날짜|시간|제목|장소)\}/g, (_m, key) => values[key]);
-}
-
-/** 예약 확인 메일을 보낸다 (정해 둔 문구로). 결과를 예약에 적어 둔다: sent | off | no_address | no_sender | limit | failed */
-async function sendConfirmation(event, actor) {
-  const { confirm, mailLog } = read();
-  if (!confirm.enabled) return { state: "off" };
-  if (!event.customer || !event.customer.email) return { state: "no_address" };
-  const today = parts(new Date()).ymd;
-  if (mailLog.filter((d) => d === today).length >= MAX_AUTO_MAILS_PER_DAY) return { state: "limit" };
-  // 보내는 사람: 넣은 사람의 메일 → 없으면 문구를 정한 관리자의 메일
-  const senders = [actor, confirm.senderUsername && confirm.senderUsername !== (actor && actor.username) ? userFor(confirm.senderUsername) : null].filter(Boolean);
-  let send = null;
-  let sender = null;
-  for (const u of senders) {
-    send = Object.values(toolsLib.buildToolset(u).byName).find((e) => e.action && e.action.name === "send_mail");
-    if (send) {
-      sender = u;
-      break;
-    }
+/** 예약에 생긴 일을 저장한 작업에 알린다 → 손님에게 간 것(또는 못 간 이유) 하나를 돌려준다 */
+async function tell(when, event, user) {
+  try {
+    await actions.adoptOldBookingMail(read().oldConfirm);
+    const outcomes = await actions.fire(when, { booking: event, actor: user });
+    return outcomes[0] || { state: "off" }; // off: 이때 걸리는 저장한 작업이 없다
+  } catch (err) {
+    return { state: "failed", error: String(err.message || "").slice(0, 160) };
   }
-  if (!send) return { state: "no_sender" };
-  const args = { to: event.customer.email, subject: fill(confirm.subject, event, confirm).replace(/[\r\n]+/g, " ").slice(0, 200), body: fill(confirm.body, event, confirm).slice(0, 4000) };
-  // confirmed: 관리자가 "예약이 잡히면 이 문구로 자동 발송" 을 켜 두었다
-  const sent = await toolsLib.execute(send, args, { user: sender, source: "calendar", confirmed: true });
-  if (!sent.ok) return { state: "failed", error: String(sent.error || "").slice(0, 160) };
-  await change((doc) => {
-    doc.mailLog = [...doc.mailLog.filter((d) => d === today), today];
-  });
-  return { state: "sent", to: event.customer.email, from: sender.username, at: new Date().toISOString() };
 }
 
 /**
- * 일정을 넣는다. 손님 메일 주소가 있고 확인 메일이 켜져 있으면 바로 보낸다.
+ * 일정을 넣는다. 손님이 있는 예약이면 "예약이 들어오면" 으로 저장해 둔 작업이 바로 돈다.
  * @param source "chat" | "screen" | "mail"
  */
 async function add(user, input, { source = "chat", notify = true } = {}) {
@@ -200,12 +155,7 @@ async function add(user, input, { source = "chat", notify = true } = {}) {
     doc.events.push(event);
   });
   if (notify && event.customer) {
-    let confirmation;
-    try {
-      confirmation = await sendConfirmation(event, user);
-    } catch (err) {
-      confirmation = { state: "failed", error: String(err.message || "").slice(0, 160) };
-    }
+    const confirmation = await tell("booking_added", event, user);
     event.confirmation = confirmation;
     await change((doc) => {
       const saved = doc.events.find((e) => e.id === event.id);
@@ -215,13 +165,17 @@ async function add(user, input, { source = "chat", notify = true } = {}) {
   return view(event);
 }
 
-async function cancel(user, id) {
-  return change((doc) => {
+/** 일정을 뺀다. 손님이 있는 예약이면 "예약을 빼면" 으로 저장해 둔 작업이 돈다 (없으면 손님에게 아무것도 안 간다) */
+async function cancel(user, id, { notify = true } = {}) {
+  let gone = null;
+  await change((doc) => {
     const index = doc.events.findIndex((e) => e.id === id && canSee(e, user));
-    if (index < 0) return null;
-    const [gone] = doc.events.splice(index, 1);
-    return view(gone);
+    if (index >= 0) [gone] = doc.events.splice(index, 1);
   });
+  if (!gone) return null;
+  const result = view(gone);
+  if (notify && gone.customer) result.cancellation = await tell("booking_canceled", gone, user);
+  return result;
 }
 
 // 내보낼 때 — 그 사람의 "내 일정" 을 지운다 (공용 예약표에 넣은 것은 가게 것이라 남긴다)
@@ -231,54 +185,26 @@ async function removeAllOf(username) {
   });
 }
 
-// ---------- 확인 메일 설정 (관리자) ----------
-function confirmSettings() {
-  return read().confirm;
-}
-async function saveConfirmSettings(input, actor) {
-  const raw = input && typeof input === "object" ? input : {};
-  const next = {
-    enabled: raw.enabled === true,
-    shopName: line(raw.shopName, 40),
-    subject: line(raw.subject, 150) || DEFAULT_CONFIRM.subject,
-    body: String(raw.body == null ? "" : raw.body).replace(/\r/g, "").trim().slice(0, 2000) || DEFAULT_CONFIRM.body,
-    // 켠 사람의 메일이 "가게 메일" 이 된다 (넣은 사람에게 연결된 메일이 없을 때 쓴다)
-    senderUsername: actor.username,
-  };
-  if (next.enabled && !next.shopName) throw new CalendarError("가게(회사) 이름을 적어 주세요. 메일에 들어가요.");
-  await change((doc) => {
-    doc.confirm = next;
-  });
-  return next;
-}
-function preview(confirm) {
-  const sample = { title: "커트 예약", start: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 11) + "06:00:00.000Z", customer: { name: "김영희" }, allDay: false };
-  const c = { ...DEFAULT_CONFIRM, ...(confirm || {}) };
-  return { subject: fill(c.subject, sample, c), body: fill(c.body, sample, c) };
-}
-
 // ---------- 도구 — 답하는 AI 가 부른다 ----------
-const CONFIRM_TEXT = {
-  sent: (c) => `A confirmation mail was sent to ${c.to} with the shop's fixed wording.`,
-  off: () => "No confirmation mail was sent: the office has not turned on automatic confirmation mails.",
-  no_address: () => "No confirmation mail was sent: the customer's email address is not known.",
-  no_sender: () => "No confirmation mail was sent: no mailbox is connected to send from (My account › 내 메일 · 일정).",
-  limit: () => "No confirmation mail was sent: today's limit for automatic mails was reached.",
-  failed: (c) => `The confirmation mail could NOT be sent (${c.error || "unknown error"}). Tell the person so they can contact the customer themselves.`,
-};
+// 손님에게 무엇이 갔는지 AI 에게 그대로 알려 준다 (지어내지 않게)
+function mailNote(outcome, kind) {
+  if (!outcome) return null;
+  if (outcome.state === "off") return kind === "added" ? "No mail was sent to the customer: this person has no saved action for new bookings. If they want one, they can say e.g. '예약이 들어오면 이런 확인 메일을 보내 줘'." : "The customer was NOT notified: there is no saved action for removed bookings.";
+  return actions.describe([outcome])[0];
+}
 
 const ACTIONS = [
   {
     name: "calendar_add",
     label: "해곰 캘린더에 넣기",
     risk: "write",
-    confirm: false, // 해곰 안에 적는 것이고 바로 취소할 수 있다. 확인 메일은 관리자가 켜 둔 문구 그대로만 나간다
+    confirm: false, // 해곰 안에 적는 것이고 바로 취소할 수 있다. 손님에게는 사람이 저장해 둔 문구 그대로만 나간다 (agent/actions.js)
     description:
       "Put an event or a customer booking into the Haegom calendar (the office's own calendar, stored in Haegom). " +
       "Use it when the person says a customer booked / reserved (예약), or asks to add something to the calendar. " +
       "A booking with a customer goes to the shared booking sheet everyone in the office sees; a personal item (no customer) goes to the person's own calendar unless they say otherwise. " +
       "start: local office time like 2026-12-15T15:00 (or 2026-12-15 for all day). Work out the date from what they said and today's date; if the day or time is unclear, ASK instead of guessing. " +
-      "If the office has automatic confirmation mails on and you pass customer_email, the customer gets the office's fixed confirmation mail right away — say so plainly, using the result.",
+      "If this person (or the office) saved an action for new bookings and you pass customer_email, the customer gets that saved mail right away — the result says what was sent or why not; repeat it plainly and never claim a mail went out unless the result says so.",
     parameters: {
       type: "object",
       properties: {
@@ -298,7 +224,7 @@ const ACTIONS = [
     async run({ user }, args) {
       const saved = await add(user, { title: args.title, start: args.start, end: args.end, where: args.where, customerName: args.customer_name, customerEmail: args.customer_email, customerPhone: args.customer_phone, location: args.location, note: args.note }, { source: "chat" });
       const c = saved.confirmation;
-      return { saved: true, event: saved, calendar: saved.where === "shared" ? "office booking sheet (everyone sees it)" : "this person's own calendar", ...(c ? { confirmation_mail: (CONFIRM_TEXT[c.state] || CONFIRM_TEXT.failed)(c) } : {}) };
+      return { saved: true, event: saved, calendar: saved.where === "shared" ? "office booking sheet (everyone sees it)" : "this person's own calendar", ...(c ? { customer_mail: mailNote(c, "added") } : {}) };
     },
   },
   {
@@ -320,7 +246,7 @@ const ACTIONS = [
     label: "해곰 캘린더에서 빼기",
     risk: "write",
     confirm: true,
-    description: "Remove one event or booking from the Haegom calendar. Call calendar_view first to get its id. This does not email the customer.",
+    description: "Remove one event or booking from the Haegom calendar. Call calendar_view first to get its id. The customer is emailed only if a saved action for removed bookings exists — the result says what happened.",
     parameters: { type: "object", properties: { id: { type: "string", description: "The event id from calendar_view" } }, required: ["id"] },
     precheck(args, { user }) {
       return read().events.some((e) => e.id === args.id && canSee(e, user)) ? null : "Not removed: no such event. Call calendar_view to get the right id.";
@@ -329,11 +255,13 @@ const ACTIONS = [
     confirmView(args, { user }) {
       const e = read().events.find((x) => x.id === args.id && canSee(x, user));
       const v = e ? view(e) : null;
-      return { title: "이 일정을 캘린더에서 뺄까요?", fields: v ? [{ label: "일정", value: v.title }, { label: "언제", value: `${dayText(new Date(e.start))}${e.allDay ? "" : ` ${timeText(new Date(e.start))}`}` }] : [], confirmLabel: "빼기", note: "손님에게는 알리지 않아요." };
+      return { title: "이 일정을 캘린더에서 뺄까요?", fields: v ? [{ label: "일정", value: v.title }, { label: "언제", value: `${dayText(new Date(e.start))}${e.allDay ? "" : ` ${timeText(new Date(e.start))}`}` }] : [], confirmLabel: "빼기", note: (() => { const will = e ? actions.willSendOn("booking_canceled", { booking: e, actor: user }) : null; return will ? `빼면 저장한 작업 '${will.name}' 대로 ${will.to} 에 메일이 가요.` : "손님에게는 알리지 않아요."; })() };
     },
     async run({ user }, args) {
       const gone = await cancel(user, args.id);
-      return gone ? { removed: true, event: gone } : { removed: false, error: "No such event." };
+      if (!gone) return { removed: false, error: "No such event." };
+      const { cancellation, ...event } = gone;
+      return { removed: true, event, ...(cancellation ? { customer_mail: mailNote(cancellation, "removed") } : {}) };
     },
   },
 ];
@@ -349,4 +277,4 @@ function buildToolset(user) {
   return { tools, byName };
 }
 
-module.exports = { list, add, cancel, removeAllOf, confirmSettings, saveConfirmSettings, preview, buildToolset, CalendarError, DEFAULT_CONFIRM, _internals: { parseWhen, fill, normalize, sendConfirmation, TZ } };
+module.exports = { list, add, cancel, removeAllOf, buildToolset, CalendarError, _internals: { parseWhen, normalize, TZ } };

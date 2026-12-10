@@ -228,6 +228,8 @@ router.delete("/:username", async (req, res) => {
   await require("../easy/mail").removeOf(result.username).catch(() => {});
   // 그 사람의 "내 일정" 도 지운다 (공용 예약표에 넣은 것은 가게 것이라 남긴다)
   await require("../agent/calendar").removeAllOf(result.username).catch(() => {});
+  // 저장한 작업 — 개인 것만 지운다 (가게 전체로 올린 것은 가게 것이라 남는다)
+  await require("../agent/actions").removeAllOf(result.username).catch(() => {});
   // 그 사람이 적어 둔 내 프로필도 지운다
   await require("../agent/profile").removeOf(result.username).catch(() => {});
   // 해곰이 그 사람에 대해 기억해 둔 것도 지운다

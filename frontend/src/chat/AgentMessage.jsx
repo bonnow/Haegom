@@ -519,6 +519,31 @@ function Remembered({ items }) {
   );
 }
 
+// 자주 되풀이하는 일 — 비슷한 메일을 세 번째 보냈을 때 한 번 권한다 (backend/agent/actions.js)
+//   "저장해 두기" 를 누르면 대화로 부탁한 것과 같다: 해곰이 문구를 다듬어 확인 카드로 보여 준다
+function SuggestAction({ suggestion, onAsk, busy }) {
+  const [hidden, setHidden] = useState(false);
+  if (!suggestion || hidden) return null;
+  return (
+    <div className="agent-suggest" role="note">
+      <span>비슷한 메일을 {suggestion.count}번 보냈어요. 저장한 작업으로 만들어 둘까요?</span>
+      <button
+        type="button"
+        disabled={busy || !onAsk}
+        onClick={() => {
+          setHidden(true);
+          onAsk('방금 보낸 메일을 저장한 작업으로 만들어 줘. 사람마다 달라지는 이름 · 날짜 · 시간은 빈칸으로 바꿔서.');
+        }}
+      >
+        저장해 두기
+      </button>
+      <button type="button" className="quiet" onClick={() => setHidden(true)}>
+        괜찮아요
+      </button>
+    </div>
+  );
+}
+
 // 어시스턴트 답변 한 개: 어떻게 답했는지(접힘) → 답변 → (필요하면) 실행 확인 카드
 export default function AgentMessage({ message, busy, onConfirm, onAsk, isLast = false, trace = false }) {
   const cards = message.cards || [];
@@ -534,6 +559,7 @@ export default function AgentMessage({ message, busy, onConfirm, onAsk, isLast =
       )}
       {message.content && <Markdown text={message.content} className="agent-reply" sources={message.sources && message.sources.items} />}
       <Remembered items={message.remembered} />
+      {isLast && <SuggestAction suggestion={message.suggestAction} onAsk={onAsk} busy={busy} />}
       {message.content && <AnsweredBy who={message.answeredBy} />}
       {message.pending && (
         <ConfirmCard

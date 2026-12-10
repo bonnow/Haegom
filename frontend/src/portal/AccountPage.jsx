@@ -5,6 +5,7 @@ import MyMfaCard from '../admin/components/MyMfaCard';
 import RoutinesCard from './RoutinesCard';
 import ProfileCard from './ProfileCard';
 import MemoryCard from './MemoryCard';
+import ActionsCard from './ActionsCard';
 import MailCard from './MailCard';
 
 // ==========================================
@@ -58,6 +59,7 @@ export default function AccountPage() {
 
         {user.kind !== 'external' && <MemoryCard />}
 
+        {user.kind !== 'external' && <ActionsCard />}
         <RoutinesCard />
 
         {!local && (

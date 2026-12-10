@@ -1654,22 +1654,8 @@
   overflow-wrap: anywhere;
 }
 
-.booking-preview-subject {
-  margin: 6px 0;
-  font-weight: 600;
-}
 
-.booking-preview {
-  margin: 0;
-  font: inherit;
-  white-space: pre-wrap;
-}
 
-#booking-body {
-  font-family: inherit;
-  line-height: 1.5;
-  resize: vertical;
-}
 
 @media (max-width: 760px) {
   .cal-row {
@@ -1701,3 +1687,27 @@
 .easy-outside-code { display: grid; gap: 8px; }
 .easy-outside-code p { margin: 0; }
 .easy-outside-code code { font-size: 1.15rem; letter-spacing: 0.06em; padding: 8px 12px; background: #fff; border-radius: 8px; width: fit-content; user-select: all; }
+
+/* 내 계정 › 저장한 작업 */
+.actions-list { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 10px; }
+.actions-item { border: 1px solid #e3e7ef; border-radius: 12px; padding: 14px 16px; background: #fff; }
+.actions-item.off { opacity: 0.65; }
+.actions-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.actions-tag { font-size: 0.76rem; padding: 2px 8px; border-radius: 999px; background: #eef2ff; color: #2b4eff; font-weight: 600; }
+.actions-tag.muted { background: #eef0f4; color: #5b6475; }
+.actions-when, .actions-runs, .actions-hint, .actions-empty { margin: 6px 0 0; font-size: 0.88rem; color: #5b6475; }
+.actions-text { margin-top: 8px; }
+.actions-text summary { cursor: pointer; font-size: 0.92rem; }
+.actions-text pre { margin: 8px 0 0; padding: 12px; background: #f6f7fa; border-radius: 10px; white-space: pre-wrap; font: inherit; font-size: 0.9rem; }
+.actions-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.actions-buttons button { margin: 0; }
+.actions-form { display: grid; gap: 6px; margin-top: 14px; padding: 16px; border: 1px solid #e3e7ef; border-radius: 12px; background: #fafbfd; }
+.actions-form label { font-size: 0.88rem; font-weight: 600; margin-top: 6px; }
+.actions-form input:not([type="checkbox"]), .actions-form select, .actions-form textarea { border: 1px solid #d5d9e2; border-radius: 10px; padding: 9px 12px; font: inherit; background: #fff; margin: 0; width: 100%; box-sizing: border-box; }
+.actions-form textarea { resize: vertical; line-height: 1.5; }
+.actions-check { display: flex; align-items: center; gap: 8px; font-weight: 500 !important; }
+/* 답 밑의 권유 한 줄 */
+.agent-suggest { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: #f3f5ff; font-size: 0.9rem; }
+.agent-suggest button { margin: 0; padding: 5px 12px; border-radius: 999px; border: 1px solid #2b4eff; background: #2b4eff; color: #fff; font: inherit; font-size: 0.86rem; cursor: pointer; }
+.agent-suggest button.quiet { background: transparent; color: #5b6475; border-color: transparent; }
+.agent-suggest button:disabled { background: #9ca3af; border-color: #9ca3af; }

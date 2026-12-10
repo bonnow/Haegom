@@ -37,6 +37,7 @@
     "temp:check": "node agent/tempChatCheck.js",
     "mail:check": "node integrations/mailCheck.js",
     "calendar:check": "node agent/calendarCheck.js",
+    "actions:check": "node agent/actionsCheck.js",
     "search:bench": "node easy/searchBench.js",
     "preflight:check": "node security/preflightCheck.js",
     "easy:check": "node easy/easyCheck.js && node easy/easyApiCheck.js",

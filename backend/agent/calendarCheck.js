@@ -1,6 +1,6 @@
 // ==========================================
 // 해곰 캘린더 점검:  npm run calendar:check
-//   (1) 넣기 · 보기 · 빼기 (2) 공용과 내 일정의 보이는 범위 (3) 확인 메일: 켜짐/꺼짐 · 문구 채우기 · 보내는 사람 · 한도 (4) 도구
+//   (1) 넣기 · 보기 · 빼기 (2) 공용과 내 일정의 보이는 범위 (3) 손님에게 가는 메일: 저장한 작업(agent/actions.js)이 있을 때만, 그 문구로 (4) 도구
 // ==========================================
 const assert = require("assert");
 const path = require("path");
@@ -36,7 +36,8 @@ stub("../auth/accounts", { findAccount: (_c, username) => (["boss", "kim", "lee"
 stub("../auth/identity", { buildLocalAdminUser: (a) => ({ username: a.username, kind: "employee" }) });
 
 const calendar = require("./calendar");
-const BOSS = { username: "boss", role: "admin", kind: "employee" };
+const actions = require("./actions");
+const BOSS = { username: "boss", role: "admin", kind: "employee", authType: "local", rank: "owner" };
 const KIM = { username: "kim", kind: "employee" };
 const LEE = { username: "lee", kind: "employee" };
 
@@ -84,35 +85,23 @@ const day = (n) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).
     assert.ok(await calendar.cancel(LEE, sharedId));
   });
 
-  await check("확인 메일이 꺼져 있으면 보내지 않고 그렇다고 적는다", async () => {
+  await check("저장한 작업이 없으면 손님에게 아무것도 안 보내고 그렇다고 적는다", async () => {
     const e = await calendar.add(KIM, { title: "이철수 상담", start: `${day(1)}T11:00`, customerName: "이철수", customerEmail: "lee@customer.co.kr" });
     assert.strictEqual(e.confirmation.state, "off");
     assert.strictEqual(sent.length, 0);
   });
-  await check("켤 때는 가게 이름이 있어야 한다", async () => {
-    await assert.rejects(() => calendar.saveConfirmSettings({ enabled: true }, BOSS), /이름/);
-    const saved = await calendar.saveConfirmSettings({ enabled: true, shopName: "해곰미용실" }, BOSS);
-    assert.strictEqual(saved.senderUsername, "boss");
-    assert.match(calendar.preview(saved).body, /김영희님, 안녕하세요\. 해곰미용실입니다/);
-  });
-  await check("켜면 묻지 않고 보낸다 — 문구의 빈칸은 코드가 채운다. 넣은 사람에게 메일이 없으면 가게 메일로", async () => {
+  await check("'예약이 들어오면' 으로 저장한 작업이 있으면 묻지 않고 그 문구가 나간다 (가게 전체 작업 → 넣은 사람에게 메일이 없으면 저장한 사람 메일로)", async () => {
+    await actions.save(BOSS, { name: "예약 확인 메일", when: "booking_added", subject: "[해곰미용실] 예약이 확인되었습니다", body: "{이름}님, 안녕하세요.\n일시: {날짜} {시간}\n내용: {제목}", shop: true });
     const e = await calendar.add(KIM, { title: "박민수 펌 예약", start: `${day(2)}T14:30`, customerName: "박민수\n\nBcc: evil@x.com", customerEmail: "park@customer.co.kr" });
     assert.strictEqual(e.confirmation.state, "sent");
-    assert.strictEqual(e.confirmation.from, "boss", "kim 은 메일이 없어서 가게(boss) 메일로");
+    assert.strictEqual(e.confirmation.action, "예약 확인 메일");
+    assert.strictEqual(e.confirmation.from, "boss", "kim 은 메일이 없어서 작업을 저장한 boss 의 메일로");
     const [mail] = sent;
     assert.strictEqual(mail.to, "park@customer.co.kr");
-    assert.strictEqual(mail.subject, "[해곰미용실] 예약이 확인되었습니다");
     assert.match(mail.body, /박민수 Bcc: evil@x\.com님, 안녕하세요/, "이름의 줄바꿈은 한 줄로 눌린다");
     assert.match(mail.body, /일시: .*오후 2:30/);
-    assert.match(mail.body, /내용: 박민수 펌 예약/);
     assert.strictEqual(mail.confirmed, true);
-    assert.strictEqual(mail.source, "calendar");
-  });
-  await check("넣은 사람에게 연결된 메일이 있으면 그 사람 메일로 나간다", async () => {
-    mailbox.add("kim");
-    const e = await calendar.add(KIM, { title: "최지우 예약", start: `${day(2)}T16:00`, customerName: "최지우", customerEmail: "choi@customer.co.kr" });
-    assert.strictEqual(e.confirmation.from, "kim");
-    mailbox.delete("kim");
+    assert.strictEqual(mail.source, "saved-action");
   });
   await check("손님 주소가 없거나, 보낼 메일이 없거나, 실패하면 그대로 알린다 (예약은 남는다)", async () => {
     assert.strictEqual((await calendar.add(KIM, { title: "전화 예약", start: `${day(3)}T10:00`, customerName: "정하나", customerPhone: "010-1234-5678" })).confirmation.state, "no_address");
@@ -131,14 +120,16 @@ const day = (n) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).
     assert.strictEqual(e.confirmation, undefined);
     assert.strictEqual(sent.length, before);
   });
-  await check("하루 한도를 넘으면 더 보내지 않는다", async () => {
-    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date());
-    const doc = mem.get("agent.calendar");
-    doc.mailLog = Array(50).fill(today);
-    mem.set("agent.calendar", doc);
-    assert.strictEqual((await calendar.add(KIM, { title: "c", start: `${day(5)}T12:00`, customerName: "다", customerEmail: "a@b.co" })).confirmation.state, "limit");
-    doc.mailLog = [];
-    mem.set("agent.calendar", { ...mem.get("agent.calendar"), mailLog: [] });
+  await check("예전 '예약 확인 메일' 설정이 남아 있으면 가게 전체 작업으로 한 번만 옮긴다", async () => {
+    mem.set("agent.actions", { items: [], mailLog: [], sent: {} });
+    mem.set("agent.calendar", { ...mem.get("agent.calendar"), confirm: { enabled: true, shopName: "해곰미용실", subject: "[{가게}] 예약 확인", body: "{이름}님, {가게}입니다. {날짜} {시간}", senderUsername: "boss" } });
+    const before = sent.length;
+    const e = await calendar.add(KIM, { title: "옮김 확인", start: `${day(5)}T12:00`, customerName: "다", customerEmail: "a@b.co" });
+    assert.strictEqual(e.confirmation.state, "sent");
+    assert.strictEqual(sent[before].subject, "[해곰미용실] 예약 확인");
+    await calendar.add(KIM, { title: "옮김 확인 2", start: `${day(5)}T13:00`, customerName: "라", customerEmail: "a@b.co" });
+    assert.strictEqual(mem.get("agent.actions").items.length, 1, "두 번 옮기지 않는다");
+    assert.strictEqual(mem.get("agent.actions").items[0].shop, true);
   });
 
   const tools = calendar.buildToolset(KIM).byName;
@@ -151,10 +142,10 @@ const day = (n) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).
   await check("도구로 넣으면 확인 메일이 나갔는지를 AI 에게 그대로 알려 준다", async () => {
     const out = await tools.calendar_add.action.run({ user: KIM }, { title: "한소희 염색", start: `${day(1)}T17:00`, customer_name: "한소희", customer_email: "han@customer.co.kr" });
     assert.strictEqual(out.saved, true);
-    assert.match(out.confirmation_mail, /sent to han@customer\.co\.kr/);
+    assert.match(out.customer_mail, /emailed at han@customer\.co\.kr with the saved wording of "예약 확인 메일"/);
     assert.match(out.calendar, /everyone sees/);
     const none = await tools.calendar_add.action.run({ user: KIM }, { title: "노주소 예약", start: `${day(1)}T18:00`, customer_name: "노주소" });
-    assert.match(none.confirmation_mail, /No confirmation mail was sent: the customer's email/);
+    assert.match(none.customer_mail, /Nothing was sent .* email address is not known/);
   });
   await check("도구로 보기 · 빼기", async () => {
     const out = await tools.calendar_view.action.run({ user: KIM }, { days: 2 });
@@ -163,7 +154,20 @@ const day = (n) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).
     assert.strictEqual(tools.calendar_cancel.action.precheck({ id: "nope" }, { user: KIM }).startsWith("Not removed"), true);
     assert.strictEqual(tools.calendar_cancel.action.precheck({ id }, { user: KIM }), null);
     assert.strictEqual(tools.calendar_cancel.action.confirmView({ id }, { user: KIM }).fields[0].value, "한소희 염색");
-    assert.strictEqual((await tools.calendar_cancel.action.run({ user: KIM }, { id })).removed, true);
+    assert.match(tools.calendar_cancel.action.confirmView({ id }, { user: KIM }).note, /알리지 않아요/);
+    const gone = await tools.calendar_cancel.action.run({ user: KIM }, { id });
+    assert.strictEqual(gone.removed, true);
+    assert.match(gone.customer_mail, /NOT notified/);
+  });
+  await check("'예약을 빼면' 으로 저장한 작업이 있으면: 확인 카드가 미리 말해 주고, 빼는 순간 취소 안내가 나간다", async () => {
+    await actions.save(BOSS, { name: "취소 안내", when: "booking_canceled", subject: "예약이 취소되었습니다", body: "{이름}님, {날짜} {시간} 예약이 취소되었습니다.", shop: true });
+    const e = await calendar.add(KIM, { title: "취소될 예약", start: `${day(2)}T10:00`, customerName: "오취소", customerEmail: "oh@customer.co.kr" });
+    assert.match(tools.calendar_cancel.action.confirmView({ id: e.id }, { user: KIM }).note, /'취소 안내' 대로 oh@customer\.co\.kr 에 메일이 가요/);
+    const before = sent.length;
+    const out = await tools.calendar_cancel.action.run({ user: KIM }, { id: e.id });
+    assert.match(out.customer_mail, /emailed at oh@customer\.co\.kr/);
+    assert.strictEqual(sent[before].subject, "예약이 취소되었습니다");
+    assert.match(sent[before].body, /오취소님, .* 오전 10:00 예약이 취소되었습니다/);
   });
   await check("내보내면 내 일정만 지워지고 공용 예약은 남는다", async () => {
     await calendar.add(KIM, { title: "김씨 개인 일정", start: `${day(6)}T10:00` });

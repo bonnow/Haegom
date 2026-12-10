@@ -160,6 +160,8 @@ function pick(data) {
     answeredBy: data.answeredBy || null,
     process: data.process || null,
     remembered: data.remembered || null,
+    // 비슷한 메일을 세 번째 보냈다 — "저장한 작업으로 만들어 둘까요?" (이번 답에만 붙는다)
+    suggestAction: data.suggestAction || null,
     followUps: data.followUps || [],
     pending: data.pending || null,
     debug: data.debug || null,

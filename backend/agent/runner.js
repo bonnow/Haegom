@@ -13,6 +13,7 @@ const routines = require("./routines");
 const profile = require("./profile");
 const memory = require("./memory");
 const calendar = require("./calendar");
+const actions = require("./actions");
 const gateway = require("../llm/gateway");
 const store = require("../integrations/store");
 const toolsLib = require("../integrations/tools");
@@ -44,10 +45,12 @@ function buildToolset(user, settings, { unattended = false, temporary = false } 
   const memorySet = unattended || temporary ? { tools: [], byName: {} } : memory.buildToolset(user);
   // 해곰 캘린더 (agent/calendar.js) — 가게 공용 예약표와 내 일정
   const calendarSet = calendar.buildToolset(user);
+  // 저장한 작업 (agent/actions.js) — "예약이 들어오면 이런 메일을 보내 줘". 혼자 도는 실행과 임시 대화에서는 주지 않는다
+  const savedSet = unattended || temporary ? { tools: [], byName: {} } : actions.buildToolset(user);
   return {
     // Skills come first, so a matching one is what the model reaches for
-    tools: [...skillSet.tools, ...actionSet.tools, ...ownSet.tools, ...memorySet.tools, ...calendarSet.tools],
-    byName: { ...actionSet.byName, ...skillSet.byName, ...ownSet.byName, ...memorySet.byName, ...calendarSet.byName },
+    tools: [...skillSet.tools, ...actionSet.tools, ...ownSet.tools, ...memorySet.tools, ...calendarSet.tools, ...savedSet.tools],
+    byName: { ...actionSet.byName, ...skillSet.byName, ...ownSet.byName, ...memorySet.byName, ...calendarSet.byName, ...savedSet.byName },
     hasSkills: skillSet.tools.length > 0,
     // 외부(고객사) 사용자 — 시스템 지시와 모듈 안내가 달라진다 (auth/external.js)
     external: actionSet.external === true || (user && user.kind === "external"),
@@ -160,6 +163,9 @@ function buildSystemPrompt({ user, settings, toolset, exhausted, correction, pla
     //   임시 대화에서는 넣지 않는다: 남기지도, 꺼내 쓰지도 않는 대화다 (프로필의 호칭 · 말투는 그대로 쓴다)
     const notes = temporary ? null : memory.promptFor(user.username, question || "");
     if (notes) lines.push("", notes);
+    // 저장한 작업 중 "시킬 때 쓰는 문구" (agent/actions.js) — 그 메일을 부탁하면 저장해 둔 글 그대로 쓴다
+    const ways = actions.promptFor(user);
+    if (ways) lines.push("", ways);
   }
   // 작업 반장이 짠 순서 (llm/planner.js). 도구를 다 썼거나 도구 없이 다시 시킬 때는 붙이지 않는다
   if (planNote && !exhausted && toolset.tools.length) {
@@ -620,6 +626,12 @@ async function processCalls(conversation, calls, context, turn, approvedIndex = 
       if (!turn.remembered.some((r) => r.id === outcome.result.remembered.id)) turn.remembered.push(outcome.result.remembered);
     }
 
+    // 비슷한 메일을 세 번째 보냈으면 — 답 밑에 "저장한 작업으로 만들어 둘까요?" 를 한 번 권한다 (agent/actions.js)
+    if (!entry.builtin && outcome.ok && entry.action && entry.action.name === "send_mail") {
+      const repeat = await actions.noteSent(context.user, { subject: checked.value.subject, body: checked.value.body }).catch(() => null);
+      if (repeat) turn.suggestAction = repeat;
+    }
+
     // 커넥터가 "이렇게 보여 주라" 고 선언한 것만 화면으로 내보낸다 (카드 · 다음 한 걸음)
     let note;
     if (outcome.ok && !entry.builtin) {
@@ -909,6 +921,8 @@ async function offeredToolset(full, conversation, context, turn) {
   }
   // 기억해 두기는 어떤 질문에서든 쓸 수 있어야 한다 — "질문에 맞는 도구만" 에서 빠지지 않게
   if (full.byName[memory.TOOL] && !turn.discovered.includes(memory.TOOL)) turn.discovered.push(memory.TOOL);
+  // 저장한 작업으로 남기기도 마찬가지 — "앞으로 이렇게 해 줘" 는 어떤 대화에서든 나온다
+  if (full.byName[actions.SAVE_TOOL] && !turn.discovered.includes(actions.SAVE_TOOL)) turn.discovered.push(actions.SAVE_TOOL);
   if (settings.toolSelection === "all" || !full.tools.length) return full;
   const lastUser = [...(conversation.messages || [])].reverse().find((m) => m.role === "user");
   const question = (lastUser && lastUser.content) || "";
@@ -1220,6 +1234,7 @@ async function runLoop(conversation, context, turn) {
         ...(answeredView(turn) ? { answeredBy: answeredView(turn) } : {}),
         ...(processView(turn) ? { process: processView(turn) } : {}),
         ...(turn.remembered && turn.remembered.length ? { remembered: turn.remembered } : {}),
+        ...(turn.suggestAction ? { suggestAction: turn.suggestAction } : {}),
         ...(turn.cards && turn.cards.length ? { cards: turn.cards.slice(0, present.MAX_CARDS) } : {}),
         ...(present.publicSources(turn) ? { sources: present.publicSources(turn) } : {}),
       });
@@ -1292,6 +1307,8 @@ function result(conversation, context, turn, status, reply) {
     ...(answeredView(turn) ? { answeredBy: answeredView(turn) } : {}),
     // 이번에 기억해 둔 것 — 답 밑에 "기억했어요 · 취소"
     ...(turn.remembered && turn.remembered.length ? { remembered: turn.remembered } : {}),
+    // 비슷한 메일을 세 번째 보냈다 — 답 밑에 "저장한 작업으로 만들어 둘까요?"
+    ...(turn.suggestAction ? { suggestAction: turn.suggestAction } : {}),
     // 어떻게 답했는지 — 답 위의 접힌 줄
     ...(processView(turn) ? { process: processView(turn) } : {}),
     pending: conversation.pending ? { id: conversation.pending.id, ...conversation.pending.view } : null,
