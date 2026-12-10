@@ -20,6 +20,177 @@ const ERRORS = {
   google: 'Google 에 연결하지 못했어요. 잠시 뒤에 다시 해 보세요.',
 };
 
+// ------------------------------------------
+// 다른 메일 (네이버 · 다음 · 회사 메일 …) — 서비스를 고르고 메일 주소와 비밀번호를 넣는다 (backend/easy/mail.js)
+//   서버 주소는 해곰이 채운다. 메일 주소를 치면 서비스도 알아서 고른다 (naver.com → 네이버).
+// ------------------------------------------
+function OtherMail({ onChanged }) {
+  const [data, setData] = useState(null);
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState({ provider: '', email: '', password: '', imapHost: '', smtpHost: '' });
+  const [picked, setPicked] = useState(false); // 사람이 서비스를 직접 골랐으면 주소로 다시 짐작하지 않는다
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [confirming, setConfirming] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .get('/account/mail')
+      .then((res) => alive && setData(res.data))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  if (!data) return null;
+  const providers = data.providers || [];
+  const provider = providers.find((p) => p.id === form.provider) || null;
+
+  function setEmail(value) {
+    const domain = (value.split('@')[1] || '').toLowerCase();
+    const guess = picked ? null : providers.find((p) => (p.domains || []).includes(domain));
+    setForm({ ...form, email: value, ...(guess ? { provider: guess.id } : {}) });
+  }
+
+  async function connect(e) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api.post('/account/mail', form);
+      setData(res.data);
+      setOpen(false);
+      setForm({ provider: '', email: '', password: '', imapHost: '', smtpHost: '' });
+      onChanged();
+    } catch (err) {
+      const body = (err.response && err.response.data) || {};
+      setError({ message: body.error || '연결하지 못했어요. 다시 해 주세요.', steps: body.steps || [] });
+    }
+    setBusy(false);
+  }
+
+  async function disconnect() {
+    setBusy(true);
+    try {
+      const res = await api.delete('/account/mail');
+      setData(res.data);
+      setConfirming(false);
+      onChanged();
+    } catch (err) {
+      setError({ message: getErrorMessage(err, '연결을 끊지 못했어요.'), steps: [] });
+    }
+    setBusy(false);
+  }
+
+  if (data.connected) {
+    return (
+      <div className="mail-connected" id="my-other-mail">
+        <span className="mail-connected-dot" aria-hidden="true" />
+        <span className="mail-connected-text">
+          <strong>{data.connected.email}</strong>
+          <small>
+            {data.connected.provider} · 메일만{data.connected.enabled ? '' : ' · 관리자가 꺼 두었어요'}
+          </small>
+        </span>
+        {confirming ? (
+          <span className="mail-confirm">
+            <button type="button" className="adm-btn danger small" onClick={disconnect} disabled={busy}>
+              연결 끊기
+            </button>
+            <button type="button" className="adm-btn secondary small" onClick={() => setConfirming(false)}>
+              그만두기
+            </button>
+          </span>
+        ) : (
+          <button type="button" className="adm-btn ghost small" onClick={() => setConfirming(true)}>
+            연결 끊기
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  if (!open) {
+    return (
+      <button type="button" className="mail-other-toggle" id="mail-other-open" onClick={() => setOpen(true)}>
+        네이버 · 다음 · 회사 메일 연결하기
+      </button>
+    );
+  }
+
+  return (
+    <form className="mail-other" id="mail-other-form" onSubmit={connect}>
+      <label className="easy-field">
+        <span>메일 주소</span>
+        <input className="adm-input" id="mail-email" type="email" autoComplete="email" value={form.email} onChange={(e) => setEmail(e.target.value)} placeholder="예: hong@naver.com" required />
+      </label>
+      <div className="mail-providers" role="radiogroup" aria-label="메일 서비스">
+        {providers.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            role="radio"
+            aria-checked={form.provider === p.id}
+            className={form.provider === p.id ? 'mail-provider on' : 'mail-provider'}
+            onClick={() => {
+              setPicked(true);
+              setForm({ ...form, provider: p.id });
+            }}
+          >
+            {p.name}
+          </button>
+        ))}
+      </div>
+      {provider && (
+        <>
+          {provider.steps.length > 0 && (
+            <div className="mail-steps">
+              <strong>먼저 한 번만 해 주세요</strong>
+              <ol>
+                {provider.steps.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
+              </ol>
+            </div>
+          )}
+          {provider.needsServers && (
+            <>
+              <label className="easy-field">
+                <span>받는 메일 서버 (IMAP)</span>
+                <input className="adm-input" id="mail-imap" value={form.imapHost} onChange={(e) => setForm({ ...form, imapHost: e.target.value })} placeholder="예: imap.example.com" required />
+              </label>
+              <label className="easy-field">
+                <span>보내는 메일 서버 (SMTP)</span>
+                <input className="adm-input" id="mail-smtp" value={form.smtpHost} onChange={(e) => setForm({ ...form, smtpHost: e.target.value })} placeholder="예: smtp.example.com" required />
+              </label>
+            </>
+          )}
+          <label className="easy-field">
+            <span>{provider.passwordLabel}</span>
+            <input className="adm-input" id="mail-password" type="password" autoComplete="off" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
+          </label>
+        </>
+      )}
+      {error && (
+        <div className="adm-alert error" role="alert">
+          {error.message}
+        </div>
+      )}
+      <div className="profile-actions">
+        <button type="submit" className="adm-btn primary" disabled={busy || !provider || !form.email || !form.password}>
+          {busy ? '연결해 보는 중…' : '연결하기'}
+        </button>
+        <button type="button" className="adm-btn secondary" onClick={() => setOpen(false)} disabled={busy}>
+          그만두기
+        </button>
+      </div>
+      <p className="mail-note">비밀번호는 암호화해서 이 PC 에만 저장해요. 이 방식은 메일만 연결돼요 (일정은 아직이에요).</p>
+    </form>
+  );
+}
+
 export default function MailCard() {
   const [params, setParams] = useSearchParams();
   const [status, setStatus] = useState(null);
@@ -122,9 +293,7 @@ export default function MailCard() {
             </button>
           )}
         </div>
-      ) : !status.configured ? (
-        <p className="mail-note">아직 Google 연결을 쓸 수 없어요. 해곰을 설치한 분이 한 번 준비해 두면 여기에 버튼이 생겨요.</p>
-      ) : !status.here ? (
+      ) : !status.configured ? null : !status.here ? (
         <p className="mail-note">{ERRORS.other_device}</p>
       ) : (
         <>
@@ -140,6 +309,8 @@ export default function MailCard() {
           <p className="mail-note">Google 화면이 열리면 계정을 고르고 "허용" 을 누르면 끝나요. 비밀번호는 해곰이 받지 않아요.</p>
         </>
       )}
+
+      <OtherMail onChanged={() => {}} />
     </section>
   );
 }

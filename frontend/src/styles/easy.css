@@ -1364,3 +1364,90 @@
   display: inline-flex;
   gap: 8px;
 }
+
+/* 다른 메일 연결 (portal/MailCard.jsx 의 OtherMail) */
+.mail-other-toggle {
+  display: inline-flex;
+  margin: 14px 0 0;
+  padding: 11px 18px;
+  border: 1px solid var(--ds-line, #dde2ea);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ds-ink, #171a21);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mail-google-btn + .mail-note + .mail-other-toggle,
+.mail-connected + .mail-other-toggle {
+  margin-top: 12px;
+}
+
+.mail-other-toggle:hover {
+  background: #f6f8fb;
+}
+
+.mail-other {
+  display: grid;
+  gap: 12px;
+  max-width: 560px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--ds-line, #dde2ea);
+}
+
+.mail-providers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mail-provider {
+  margin: 0;
+  padding: 8px 14px;
+  border: 1px solid var(--ds-line, #dde2ea);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ds-ink-2, #4a5263);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.mail-provider.on {
+  border-color: var(--ds-accent-ink, #1f3bd6);
+  background: #eef1ff;
+  color: var(--ds-accent-ink, #1f3bd6);
+  font-weight: 600;
+}
+
+.mail-provider:focus-visible,
+.mail-other-toggle:focus-visible {
+  outline: 2px solid var(--ds-accent-ink, #1f3bd6);
+  outline-offset: 2px;
+}
+
+.mail-steps {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #f6f8fb;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.mail-steps strong {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 13px;
+}
+
+.mail-steps ol {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.mail-connected + .mail-connected {
+  margin-top: 10px;
+}

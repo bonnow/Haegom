@@ -225,6 +225,7 @@ router.delete("/:username", async (req, res) => {
   await require("../agent/routines").removeAllOf(result.username).catch(() => {});
   // 그 사람이 연결해 둔 메일 (로그인 토큰) 도 지운다
   await require("../easy/google").removeOf(result.username).catch(() => {});
+  await require("../easy/mail").removeOf(result.username).catch(() => {});
   // 그 사람이 적어 둔 내 프로필도 지운다
   await require("../agent/profile").removeOf(result.username).catch(() => {});
   // 해곰이 그 사람에 대해 기억해 둔 것도 지운다

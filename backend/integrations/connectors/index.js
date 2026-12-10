@@ -6,11 +6,12 @@ const slack = require("./slack");
 const teams = require("./teams");
 const m365 = require("./m365");
 const google = require("./google");
+const mail = require("./mail");
 const rest = require("./rest");
 const websearch = require("./websearch");
 
 // 화면에 보이는 순서
-const CONNECTORS = [servicenow, jira, confluence, m365, google, slack, teams, rest, websearch];
+const CONNECTORS = [servicenow, jira, confluence, m365, google, mail, slack, teams, rest, websearch];
 
 // 모든 연결 공통: 사내 CA 로 발급된 인증서를 쓰는 서버 / 상호 TLS(클라이언트 인증서)를 요구하는 서버
 const TLS_FIELDS = [

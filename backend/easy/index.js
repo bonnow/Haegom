@@ -794,6 +794,13 @@ function setupEasy(app) {
     (req, res, next) => (req.user.kind === "external" ? res.status(403).json({ error: "고객 계정에서는 쓸 수 없어요" }) : next()),
     googleSignIn.createRouter()
   );
+  app.use(
+    "/api/account/mail",
+    requireAuth,
+    (req, res, next) => (req.user.kind === "external" ? res.status(403).json({ error: "고객 계정에서는 쓸 수 없어요" }) : next()),
+    express.json({ limit: "16kb" }),
+    require("./mail").createRouter()
+  );
 }
 
 module.exports = {
