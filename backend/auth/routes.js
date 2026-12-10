@@ -204,6 +204,15 @@ router.post("/local/login", authLimiter, async (req, res, next) => {
     }
 
     const step = mfa.localNextStep(admin, config.mfa);
+    // 사무실 밖(회사.haegom.com)에서 비밀번호로 들어오려면 2단계 인증이 이미 등록되어 있어야 한다.
+    //   밖에서 새로 등록하게 두면, 비밀번호만 훔친 사람이 자기 휴대폰을 등록해 버린다.
+    if (req.haegomOutside && step !== "verify") {
+      audit("local.login.denied", { username: admin.username, ip: req.ip, reason: "outside_without_mfa" }, req);
+      return res.status(403).json({
+        code: "mfa_needed_outside",
+        error: "사무실 밖에서는 2단계 인증을 켠 계정만 들어올 수 있어요. 사무실 안에서 로그인한 뒤 내 계정에서 2단계 인증을 먼저 켜 주세요.",
+      });
+    }
     if (step !== "none") {
       await startMfaPending(req, { username: admin.username, step });
       audit("local.login.mfa.pending", { username: admin.username, ip: req.ip, step });

@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useEasyOverview } from './useEasyOverview';
 import LanAccessCard from './LanAccessCard';
+import OutsideAccessCard from './OutsideAccessCard';
 import PeopleCard from './PeopleCard';
 
 // ==========================================
@@ -62,6 +63,7 @@ export default function EasyPeoplePage() {
       </section>
 
       <LanAccessCard />
+      <OutsideAccessCard />
     </div>
   );
 }

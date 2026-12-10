@@ -1686,3 +1686,18 @@
     justify-self: start;
   }
 }
+
+/* 사무실 밖에서도 쓰기 — 주소 이름 칸 */
+.easy-outside-name { display: grid; gap: 6px; margin: 14px 0 4px; max-width: 460px; }
+.easy-outside-name label { font-size: 0.9rem; font-weight: 600; }
+.easy-outside-input { display: flex; align-items: center; border: 1px solid var(--adm-border, #d5d9e2); border-radius: 10px; background: #fff; overflow: hidden; }
+.easy-outside-input:focus-within { outline: 2px solid var(--haegom-blue, #2b4eff); outline-offset: 1px; }
+.easy-outside-input input { flex: 1; min-width: 0; border: 0; outline: 0; padding: 10px 12px; font: inherit; background: transparent; margin: 0; }
+.easy-outside-input span { padding: 0 12px; color: #5b6475; white-space: nowrap; }
+.easy-outside-plain { border: 1px solid var(--adm-border, #d5d9e2); border-radius: 10px; padding: 10px 12px; font: inherit; margin: 0; }
+.easy-outside-verdict { margin: 0; font-size: 0.86rem; color: #5b6475; min-height: 1.3em; }
+.easy-outside-verdict.ok { color: #12784a; }
+.easy-outside-verdict.no { color: #b42318; }
+.easy-outside-code { display: grid; gap: 8px; }
+.easy-outside-code p { margin: 0; }
+.easy-outside-code code { font-size: 1.15rem; letter-spacing: 0.06em; padding: 8px 12px; background: #fff; border-radius: 8px; width: fit-content; user-select: all; }

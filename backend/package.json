@@ -42,6 +42,7 @@
     "easy:check": "node easy/easyCheck.js && node easy/easyApiCheck.js",
     "google:check": "node easy/googleCheck.js",
     "lan:check": "node system/lanCheck.js",
+    "outside:check": "node system/outsideCheck.js",
     "bench:models": "node easy/modelBench.js",
     "bench:plan": "node easy/planBench.js"
   },
@@ -52,6 +53,7 @@
   "dependencies": {
     "@lancedb/lancedb": "^0.27.2",
     "@node-saml/node-saml": "^5.0.1",
+    "acme-client": "^5.4.0",
     "axios": "^1.16.1",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
@@ -62,7 +64,8 @@
     "node-cron": "^4.2.1",
     "nodemailer": "^7.0.13",
     "openid-client": "^6.6.2",
-    "pg": "^8.13.0"
+    "pg": "^8.13.0",
+    "ssh2": "^1.17.0"
   },
   "devDependencies": {
     "hoodiecrow-imap": "^3.3.1",

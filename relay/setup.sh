@@ -1,0 +1,97 @@
+#!/bin/bash
+# ==========================================
+# 해곰 중계 서버 설치 — Ubuntu 24.04 새 서버에서 root 로 한 번
+#   sudo bash setup.sh haegom.com you@example.com
+#
+#   먼저 해 둘 것 (DNS):
+#     *.haegom.com      A  <이 서버 주소>     ← 사무실 주소들 + api + relay
+#   서버 방화벽은 22(관리) · 80 · 443 만 연다.
+#
+#   하는 일: nginx · 터널 전용 sshd · 주소 등록 서버를 깔고 켠다.
+#   다시 돌려도 된다 (등록된 사무실과 서버 열쇠는 그대로 둔다).
+# ==========================================
+set -euo pipefail
+DOMAIN="${1:?쓰는 법: setup.sh <도메인> <인증서 알림 받을 메일>}"
+EMAIL="${2:?쓰는 법: setup.sh <도메인> <인증서 알림 받을 메일>}"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+DIR=/var/lib/haegom-relay
+ETC=/etc/haegom-relay
+APP=/opt/haegom-relay
+
+apt-get update -y
+apt-get install -y nginx libnginx-mod-stream openssh-server certbot nodejs
+
+# 계정: 등록 서버(haegom-relay), 터널(tunnel — 로그인 껍데기 없음, 비밀번호 없음)
+id haegom-relay >/dev/null 2>&1 || useradd --system --home "$DIR" --shell /usr/sbin/nologin haegom-relay
+id tunnel >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin tunnel
+usermod -p '*' tunnel   # UsePAM no 일 때 잠긴 계정(!)은 sshd 가 거절한다
+
+mkdir -p "$DIR" "$ETC" "$APP" /var/www/acme
+[ -f "$ETC/host_ed25519" ] || ssh-keygen -q -t ed25519 -N "" -C "relay.$DOMAIN" -f "$ETC/host_ed25519"
+chmod 600 "$ETC/host_ed25519"
+cp "$HERE/registry.js" "$HERE/names.js" "$APP/"
+touch "$DIR/authorized_keys" "$DIR/tenants.map"
+chown -R haegom-relay:haegom-relay "$DIR"
+chmod 755 "$DIR"
+
+sed "s#__DIR__#$DIR#g" "$HERE/sshd_config.template" > "$ETC/sshd_config"
+
+# 등록 서버의 인증서 (api.<도메인>) — 처음에는 80 으로 받는다
+if [ ! -d "/etc/letsencrypt/live/api.$DOMAIN" ]; then
+  systemctl stop nginx || true
+  certbot certonly --standalone -d "api.$DOMAIN" -m "$EMAIL" --agree-tos -n
+fi
+sed -e "s#__DOMAIN__#$DOMAIN#g" -e "s#__DIR__#$DIR#g" "$HERE/nginx.conf.template" > /etc/nginx/nginx.conf
+# 갱신은 nginx 를 켠 채로 (웹루트)
+cat > "/etc/letsencrypt/renewal-hooks/deploy/haegom-relay.sh" <<'HOOK'
+#!/bin/sh
+systemctl reload nginx
+HOOK
+chmod +x /etc/letsencrypt/renewal-hooks/deploy/haegom-relay.sh
+sed -i 's/^authenticator = standalone/authenticator = webroot/' "/etc/letsencrypt/renewal/api.$DOMAIN.conf"
+grep -q "^webroot_path" "/etc/letsencrypt/renewal/api.$DOMAIN.conf" || printf 'webroot_path = /var/www/acme,\n[[webroot_map]]\napi.%s = /var/www/acme\n' "$DOMAIN" >> "/etc/letsencrypt/renewal/api.$DOMAIN.conf"
+
+# 등록 서버가 nginx 설정을 다시 읽힐 수 있게 (그것만)
+echo 'haegom-relay ALL=(root) NOPASSWD: /usr/bin/systemctl reload nginx' > /etc/sudoers.d/haegom-relay
+chmod 440 /etc/sudoers.d/haegom-relay
+
+cat > /etc/systemd/system/haegom-relay-sshd.service <<UNIT
+[Unit]
+Description=Haegom relay tunnel sshd
+After=network.target
+[Service]
+ExecStartPre=/usr/bin/mkdir -p /run/sshd
+ExecStart=/usr/sbin/sshd -D -f $ETC/sshd_config
+Restart=always
+RestartSec=2
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+cat > /etc/systemd/system/haegom-registry.service <<UNIT
+[Unit]
+Description=Haegom address registry
+After=network.target
+[Service]
+User=haegom-relay
+Environment=RELAY_DOMAIN=$DOMAIN
+Environment=RELAY_DIR=$DIR
+Environment=RELAY_HOSTKEY_FILE=$ETC/host_ed25519.pub
+Environment="RELAY_RELOAD=sudo /usr/bin/systemctl reload nginx"
+ExecStart=/usr/bin/node $APP/registry.js
+Restart=always
+RestartSec=2
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+chmod 644 "$ETC/host_ed25519.pub"
+systemctl daemon-reload
+systemctl enable --now haegom-relay-sshd haegom-registry
+nginx -t && systemctl enable nginx && systemctl restart nginx
+
+echo
+echo "끝났어요."
+echo "  등록 서버:  https://api.$DOMAIN/healthz"
+echo "  사무실 PC 는 relay.$DOMAIN:443 으로 붙어요."
+echo "  자료(등록된 사무실): $DIR/offices.json — 이 파일과 $ETC/host_ed25519 를 백업해 두세요."

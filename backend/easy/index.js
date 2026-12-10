@@ -14,6 +14,10 @@
 //   POST /ai/external 가져온 AI 연결 (키 확인 → 모델 고르기 → 등록 → 기본 지정)
 //   GET  /lan         사무실 다른 기기에서도 쓰기: 켜져 있는지, 알려 줄 주소와 QR
 //   PUT  /lan         켜기 / 끄기
+//   GET  /outside             사무실 밖에서도 쓰기: 상태, 주소, QR
+//   GET  /outside/check?name= 그 이름을 쓸 수 있나
+//   PUT  /outside             켜기({ enabled: true, name }) / 끄기({ enabled: false, release })
+//   POST /outside/recover     PC 를 바꿨을 때 쓰던 주소 되찾기
 // ==========================================
 const os = require("os");
 const fs = require("fs");
@@ -35,6 +39,9 @@ const profile = require("./profile");
 const googleSignIn = require("./google");
 const engineControl = require("./engine");
 const lanAccess = require("../system/lanAccess");
+const outsideAccess = require("../system/outsideAccess");
+const mfaPolicy = require("../auth/mfa");
+const { requireOwner } = require("../auth/middleware");
 const qr = require("../auth/qr");
 
 const MODE_DOC = "app.experience";
@@ -671,6 +678,62 @@ function createRouter() {
       await lanAccess.setEnabled(enabled, { updatedBy: req.user && req.user.username });
       record(req, "easy.lan.changed", { enabled });
       res.json(lanView());
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+
+  // 사무실 밖에서도 쓰기 (system/outsideAccess.js) — 회사.haegom.com
+  //   보는 것은 관리자도, 켜고 끄고 이름을 정하는 것은 주인만.
+  const outsideView = (req, extra = {}) => {
+    const status = outsideAccess.status();
+    const config = authStore.readAuthConfig();
+    const me = (config.localAdmins || []).find((a) => a.username === (req.user && req.user.username));
+    return {
+      ...status,
+      qr: status.enabled && status.url ? qr.toDataUrl(status.url, { moduleSize: 6, margin: 3 }) : null,
+      // 밖에서 들어오려면 2단계 인증이 필요하다 — 켜는 사람 자신의 것부터 알려 준다
+      myMfa: mfaPolicy.isEnrolled(me),
+      mfaRequired: mfaPolicy.localRequired(config.mfa),
+      ...extra,
+    };
+  };
+  router.get("/outside", (req, res) => res.json(outsideView(req)));
+  router.get("/outside/check", async (req, res) => {
+    try {
+      res.json(await outsideAccess.checkName(req.query.name));
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+  router.put("/outside", requireOwner, async (req, res) => {
+    const body = req.body || {};
+    const actor = { updatedBy: req.user && req.user.username };
+    try {
+      if (body.enabled === true) {
+        const result = await outsideAccess.enable({ name: body.name }, actor);
+        // 인터넷에서 닿게 되는 순간부터 2단계 인증은 모두에게 필수다 (큰 그림 A-4)
+        await authStore.updateAuthConfig((config) => {
+          config.mfa = mfaPolicy.normalizePolicyInput({ local: { mode: "required" } }, config.mfa);
+        }, actor.updatedBy);
+        record(req, "easy.outside.changed", { enabled: true, address: result.address });
+        return res.json(outsideView(req, { recoveryCode: result.recoveryCode }));
+      }
+      await outsideAccess.disable({ release: body.release === true }, actor);
+      record(req, "easy.outside.changed", { enabled: false, released: body.release === true });
+      return res.json(outsideView(req));
+    } catch (err) {
+      return fail(res, err);
+    }
+  });
+  router.post("/outside/recover", requireOwner, async (req, res) => {
+    try {
+      const result = await outsideAccess.recover(req.body || {}, { updatedBy: req.user && req.user.username });
+      await authStore.updateAuthConfig((config) => {
+        config.mfa = mfaPolicy.normalizePolicyInput({ local: { mode: "required" } }, config.mfa);
+      }, req.user && req.user.username);
+      record(req, "easy.outside.recovered", { address: result.address });
+      res.json(outsideView(req, { recoveryCode: result.recoveryCode }));
     } catch (err) {
       fail(res, err);
     }

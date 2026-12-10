@@ -1,0 +1,74 @@
+# 해곰 중계 서버 — nginx
+#   setup.sh 가 __DOMAIN__ · __DIR__ 을 채워 /etc/nginx/nginx.conf 로 놓는다.
+#   이 서버에는 사무실 주소(회사.__DOMAIN__)의 인증서가 없다. 이름만 읽고 그 사무실 PC 로 그대로 넘긴다.
+load_module modules/ngx_stream_module.so;
+user www-data;
+worker_processes auto;
+pid /run/nginx.pid;
+events { worker_connections 8192; }
+
+stream {
+  log_format relay '$remote_addr sni="$ssl_preread_server_name" to=$upstream_addr bytes=$bytes_sent/$bytes_received $session_time';
+  access_log /var/log/nginx/relay.log relay;
+
+  # 한 주소에서 동시에 여는 연결 수 — 느린 연결로 자리를 차지하는 것을 막는다
+  limit_conn_zone $binary_remote_addr zone=perip:10m;
+
+  # 주소 이름 → 그 사무실의 자리. 모르는 이름은 닫힌 문으로
+  map $ssl_preread_server_name $tenant {
+    hostnames;
+    include __DIR__/tenants.map;
+    api.__DOMAIN__ 127.0.0.1:8444;   # 주소 등록 서버 (우리 것 — 이것만 인증서가 여기 있다)
+    default 127.0.0.1:1;
+  }
+  # TLS 가 아니면(이름이 없으면) SSH 로 본다 — 사무실 PC 가 거는 연결도 같은 443 으로 받는다
+  map $ssl_preread_protocol $upstream {
+    ""      127.0.0.1:2223;
+    default $tenant;
+  }
+  server {
+    listen 443;
+    listen [::]:443;
+    ssl_preread on;
+    preread_timeout 10s;
+    limit_conn perip 60;
+    proxy_connect_timeout 5s;
+    proxy_timeout 1h;
+    proxy_protocol on;       # 방문자 주소를 사무실 PC 까지 전달
+    proxy_pass $upstream;
+  }
+  # SSH 쪽은 PROXY 머리말을 여기서 떼어 내고 sshd 로 넘긴다 (sshd 는 그 머리말을 모른다)
+  server {
+    listen 127.0.0.1:2223 proxy_protocol;
+    proxy_timeout 1h;
+    proxy_pass 127.0.0.1:2222;
+  }
+}
+
+http {
+  access_log /var/log/nginx/api.log;
+  server_tokens off;
+  # 인증서 발급 확인(80)과, 주소를 http 로 친 사람을 https 로
+  server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    location /.well-known/acme-challenge/ { root /var/www/acme; }
+    location / { return 301 https://$host$request_uri; }
+  }
+  # 주소 등록 서버 앞단
+  server {
+    listen 127.0.0.1:8444 ssl proxy_protocol;
+    server_name api.__DOMAIN__;
+    ssl_certificate /etc/letsencrypt/live/api.__DOMAIN__/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/api.__DOMAIN__/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    set_real_ip_from 127.0.0.1;
+    real_ip_header proxy_protocol;
+    client_max_body_size 16k;
+    location / {
+      proxy_pass http://127.0.0.1:8787;
+      proxy_set_header X-Real-IP $remote_addr;
+      proxy_set_header Host $host;
+    }
+  }
+}

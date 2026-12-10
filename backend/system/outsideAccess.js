@@ -1,0 +1,577 @@
+// ==========================================
+// 사무실 밖 접속 — https://회사.haegom.com
+//   주인이 "사무실 밖에서도 쓰기" 를 켜면, 이 PC 가 해곰 중계 서버로 먼저 연결을 걸어 둔다.
+//   밖에서 그 주소로 들어온 사람은 중계 서버를 거쳐 그 연결을 타고 이 PC 까지 온다.
+//   공유기 설정이 필요 없다 (밖에서 안으로 뚫는 것이 아니라 안에서 밖으로 건 연결을 쓴다).
+//
+//   누가 무엇을 갖나
+//     · 이 PC: 터널 열쇠, 인증서와 그 비밀 열쇠. 암호(TLS)는 여기서 풀린다.
+//     · 중계 서버: 주소 이름, 이 PC 의 공개 열쇠, 자리 번호. 오가는 내용은 암호문으로만 지나간다.
+//
+//   어떻게 (실험판 기록: docs/internal 의 relay-spike)
+//     1) 등록: 이 PC 가 열쇠를 만들고, 공개 열쇠와 원하는 이름을 등록 서버에 서명해서 보낸다.
+//     2) 연결: 중계 서버로 SSH 를 걸고 내 자리(포트 하나)를 연다. 끊기면 다시 건다.
+//     3) 인증서: 이 PC 가 직접 받는다 (ACME TLS-ALPN-01 — 발급 기관의 확인도 같은 길로 여기까지 온다).
+//     4) 들어온 연결: 방문자 주소(PROXY 머리말)를 읽고 → TLS 를 풀고 → 해곰 앱에 넘긴다.
+//
+//   지키는 것
+//     · 우리가 알려 준 주소(Host)로 온 요청만 받는다.
+//     · 방문자가 적어 보낸 전달 머리말은 믿지 않는다. 방문자 주소는 중계가 붙여 준 것만 쓴다.
+//     · 밖에서 비밀번호로 들어오려면 2단계 인증이 이미 등록되어 있어야 한다 (auth/routes.js).
+//
+//   설치 파일로 깐 해곰(HAEGOM_DESKTOP=1)에서만 쓴다.
+// ==========================================
+const tls = require("tls");
+const http = require("http");
+const https = require("https");
+const crypto = require("crypto");
+
+const DOC = "app.outside";
+const RENEW_BEFORE_MS = 30 * 24 * 3600 * 1000; // 끝나기 30일 전부터 새로 받는다
+const RENEW_CHECK_MS = 12 * 3600 * 1000;
+const CERT_RETRY_MS = 60 * 60 * 1000; // 발급 기관은 실패를 시간당 몇 번만 받아 준다 — 서두르지 않는다
+
+const env = (name, fallback) => (process.env[name] ? process.env[name] : fallback);
+const apiBase = () => env("HAEGOM_RELAY_API", "https://api.haegom.com").replace(/\/+$/, "");
+const acmeDirectory = () => env("HAEGOM_ACME_DIRECTORY", "https://acme-v02.api.letsencrypt.org/directory");
+
+// ------------------------------------------
+// 방문자 주소 — 중계(nginx)가 붙여 준 PROXY v1 머리말 한 줄
+// ------------------------------------------
+function readProxyHeader(buffer) {
+  if (buffer.length < 6) return null; // 더 받아야 안다
+  if (buffer.subarray(0, 6).toString("latin1") !== "PROXY ") return { bad: true }; // 중계를 거치면 반드시 있다
+  const end = buffer.indexOf("\r\n");
+  if (end < 0) return buffer.length > 108 ? { bad: true } : null;
+  const parts = buffer.subarray(0, end).toString("latin1").split(" ");
+  const ip = parts[2] || "";
+  if (!/^[0-9a-fA-F:.]{2,45}$/.test(ip)) return { bad: true };
+  return { ip, rest: buffer.subarray(end + 2) };
+}
+
+// ------------------------------------------
+// TLS 첫 인사(ClientHello) 훑어보기 — 암호를 풀기 전에 이름과 ALPN 만 본다
+//   발급 기관의 확인 요청(acme-tls/1)인지 보통 방문자인지 여기서 갈린다
+// ------------------------------------------
+function peekClientHello(buffer) {
+  if (buffer.length < 5) return null;
+  if (buffer[0] !== 0x16) return { tls: false };
+  const recordLength = buffer.readUInt16BE(3);
+  if (recordLength > 16384) return { tls: false };
+  if (buffer.length < 5 + recordLength) return null; // 첫 레코드를 다 받을 때까지 기다린다
+  try {
+    let p = 5;
+    if (buffer[p] !== 0x01) return { tls: true, alpn: [], sni: null };
+    p += 4; // handshake type + length
+    p += 2 + 32; // version + random
+    p += 1 + buffer[p]; // session id
+    p += 2 + buffer.readUInt16BE(p); // cipher suites
+    p += 1 + buffer[p]; // compression
+    const end = p + 2 + buffer.readUInt16BE(p);
+    p += 2;
+    const alpn = [];
+    let sni = null;
+    while (p + 4 <= end) {
+      const type = buffer.readUInt16BE(p);
+      const length = buffer.readUInt16BE(p + 2);
+      const body = buffer.subarray(p + 4, p + 4 + length);
+      if (type === 16) {
+        let q = 2;
+        while (q < body.length) {
+          alpn.push(body.subarray(q + 1, q + 1 + body[q]).toString("latin1"));
+          q += 1 + body[q];
+        }
+      } else if (type === 0 && body.length > 5) {
+        sni = body.subarray(5, 5 + body.readUInt16BE(3)).toString("latin1").toLowerCase();
+      }
+      p += 4 + length;
+    }
+    return { tls: true, alpn, sni };
+  } catch {
+    return { tls: true, alpn: [], sni: null };
+  }
+}
+
+/** 밖에서 들어온 요청을 앱에 넘기기 전에 거른다 */
+function guard(app, address) {
+  return (req, res) => {
+    const host = String(req.headers.host || "").toLowerCase().replace(/:443$/, "");
+    if (host !== address()) {
+      res.writeHead(421, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", Connection: "close" });
+      return res.end("이 주소로는 해곰을 열 수 없어요.");
+    }
+    // 이 문 앞의 프록시(중계)는 암호문만 넘긴다 — 방문자가 적어 보낸 전달 머리말은 믿지 않는다
+    for (const name of Object.keys(req.headers)) if (name.startsWith("x-forwarded-") || name === "forwarded" || name === "x-real-ip") delete req.headers[name];
+    req.haegomOutside = true;
+    res.setHeader("Strict-Transport-Security", "max-age=15552000");
+    return app(req, res);
+  };
+}
+
+// ------------------------------------------
+// 실행 상태
+// ------------------------------------------
+const state = {
+  app: null,
+  documents: null,
+  front: null, // 밖에서 온 연결을 앱에 잇는 http 서버 (포트를 열지 않는다)
+  conn: null,
+  connected: false,
+  attempt: 0,
+  retryTimer: null,
+  renewTimer: null,
+  context: null, // 방문자에게 쓰는 인증서
+  challenges: new Map(), // 이름 → 발급 기관의 확인 요청에만 보여 주는 인증서
+  obtaining: null,
+  certRetryAt: 0,
+  problem: null, // relay_unreachable | relay_refused | relay_key | certificate_failed
+  detail: null,
+  sockets: new Set(),
+  stopped: true,
+};
+
+const secrets = () => require("../lib/secrets");
+function saved() {
+  return (state.documents && state.documents.get(DOC, null)) || {};
+}
+async function save(change, updatedBy = null) {
+  // documents.mutate 는 넘겨받은 초안을 "그 자리에서" 고친 것을 저장한다
+  return state.documents.mutate(
+    DOC,
+    (draft) => {
+      const next = change({ ...draft });
+      for (const key of Object.keys(draft)) delete draft[key];
+      Object.assign(draft, next);
+    },
+    { fallback: {}, updatedBy }
+  );
+}
+const unseal = (value) => (value ? secrets().decryptSecret(value) : "");
+
+function whyUnavailable() {
+  if (process.env.HAEGOM_DESKTOP !== "1") return "서버로 설치한 해곰은 세부 설정의 접속 주소와 TLS 로 정해요.";
+  if (!state.app) return "해곰이 아직 켜지는 중이에요.";
+  return null;
+}
+
+// ------------------------------------------
+// 열쇠와 등록 서버
+// ------------------------------------------
+function tunnelKey(doc = saved()) {
+  const { utils } = require("ssh2");
+  const parsed = utils.parseKey(unseal(doc.tunnelKey));
+  if (parsed instanceof Error) throw new Error("터널 열쇠를 읽지 못했어요.");
+  return { parsed, publicLine: `ssh-ed25519 ${parsed.getPublicSSH().toString("base64")}`, privateText: unseal(doc.tunnelKey) };
+}
+
+async function ensureKey(updatedBy) {
+  if (saved().tunnelKey) return;
+  const { utils } = require("ssh2");
+  const pair = utils.generateKeyPairSync("ed25519", { comment: "haegom" });
+  await save((doc) => ({ ...doc, tunnelKey: secrets().encryptSecret(pair.private) }), updatedBy);
+}
+
+const REASONS = {
+  too_short: "세 글자 이상으로 정해 주세요.",
+  too_long: "서른 글자까지 쓸 수 있어요.",
+  bad_characters: "영어 소문자, 숫자, 하이픈(-)만 쓸 수 있어요.",
+  bad_hyphen: "하이픈(-)은 가운데에 하나씩만 쓸 수 있어요.",
+  only_digits: "숫자만으로는 만들 수 없어요.",
+  reserved: "이 이름은 쓸 수 없어요.",
+  brand: "다른 회사 이름이 들어 있어서 쓸 수 없어요.",
+  taken: "이미 쓰고 있는 이름이에요.",
+  held: "얼마 전까지 다른 곳에서 쓰던 이름이라 아직 쓸 수 없어요.",
+  already_registered: "이 PC 는 이미 다른 주소로 등록되어 있어요.",
+  not_registered: "등록된 주소가 없어요.",
+  wrong_recovery_code: "주소 이름이나 되찾기 코드가 맞지 않아요.",
+  full: "지금은 새 주소를 받을 수 없어요. 잠시 뒤에 다시 해 주세요.",
+  slow_down: "너무 자주 물었어요. 잠시 뒤에 다시 해 주세요.",
+  clock: "이 PC 의 시계가 맞지 않아요. 시계를 맞추고 다시 해 주세요.",
+};
+
+function failure(code, status = 400) {
+  const err = new Error(REASONS[code] || "해곰 주소 서비스에 닿지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.");
+  // 화면에 이 말을 그대로 보여 준다 — 5xx 로 올리면 앞단이 "잠시 문제가 생겼어요" 로 바꿔 버린다
+  err.status = REASONS[code] && status < 500 ? status : 409;
+  err.code = code;
+  return err;
+}
+
+/** 등록 서버에 묻는다. sign 이면 이 PC 의 열쇠로 서명한다 */
+async function api(method, pathName, body = null, { sign = false } = {}) {
+  const base = apiBase();
+  // 암호 없는 연결은 이 PC 안의 시험 서버에만
+  if (!/^https:\/\//.test(base) && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(base)) throw failure("bad_api");
+  const text = body ? JSON.stringify(body) : "";
+  const headers = { Accept: "application/json" };
+  if (text) headers["Content-Type"] = "application/json";
+  if (sign) {
+    const key = tunnelKey();
+    const time = Date.now();
+    const digest = crypto.createHash("sha256").update(text).digest("hex");
+    const signature = key.parsed.sign(Buffer.from(`haegom-relay-v1\n${method}\n${pathName}\n${time}\n${digest}`));
+    headers["X-Haegom-Key"] = key.publicLine;
+    headers["X-Haegom-Time"] = String(time);
+    headers["X-Haegom-Signature"] = Buffer.from(signature).toString("base64");
+  }
+  let response;
+  try {
+    response = await fetch(`${base}${pathName}`, { method, headers, body: text || undefined, signal: AbortSignal.timeout(15000), redirect: "error" });
+  } catch {
+    throw failure("unreachable");
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw failure(data.error || "unreachable", response.status);
+  return data;
+}
+
+async function checkName(name) {
+  const result = await api("GET", `/v1/names/${encodeURIComponent(String(name || "").trim().toLowerCase())}`);
+  return { ...result, message: result.available ? "쓸 수 있어요." : REASONS[result.reason] || "쓸 수 없어요." };
+}
+const suggestName = () => api("GET", "/v1/suggest");
+
+// ------------------------------------------
+// 인증서
+// ------------------------------------------
+function loadCertificate(doc = saved()) {
+  if (!doc.cert || !doc.certKey) return false;
+  try {
+    state.context = tls.createSecureContext({ cert: doc.cert, key: unseal(doc.certKey) });
+    return true;
+  } catch {
+    state.context = null;
+    return false;
+  }
+}
+
+function certificateInfo(doc = saved()) {
+  if (!doc.cert) return null;
+  try {
+    const x509 = new crypto.X509Certificate(doc.cert);
+    return { notAfter: new Date(x509.validTo).getTime(), names: String(x509.subjectAltName || "") };
+  } catch {
+    return null;
+  }
+}
+
+function needsCertificate(doc = saved()) {
+  const info = certificateInfo(doc);
+  if (!info || !state.context) return true;
+  if (!info.names.includes(`DNS:${doc.address}`)) return true; // 이름을 바꿨다
+  return info.notAfter - Date.now() < RENEW_BEFORE_MS;
+}
+
+function obtainCertificate() {
+  if (state.obtaining) return state.obtaining;
+  if (Date.now() < state.certRetryAt) return Promise.resolve(false);
+  state.obtaining = (async () => {
+    const acme = require("acme-client");
+    const doc = saved();
+    const address = doc.address;
+    try {
+      // 시험용 발급 기관(Pebble)은 자기 서명 인증서를 쓴다
+      if (process.env.HAEGOM_ACME_CA) acme.axios.defaults.httpsAgent = new https.Agent({ ca: require("fs").readFileSync(process.env.HAEGOM_ACME_CA) });
+      let accountKey = unseal(doc.acmeAccountKey);
+      if (!accountKey) {
+        accountKey = (await acme.crypto.createPrivateEcdsaKey()).toString();
+        await save((d) => ({ ...d, acmeAccountKey: secrets().encryptSecret(accountKey) }));
+      }
+      // 발급 기관의 계정은 한 번 만들고 그 주소를 적어 둔다 (갱신 · 이름 바꾸기 때 다시 만들지 않는다)
+      const client = new acme.Client({ directoryUrl: acmeDirectory(), accountKey, ...(doc.acmeAccountUrl ? { accountUrl: doc.acmeAccountUrl } : {}) });
+      const [key, csr] = await acme.crypto.createCsr({ altNames: [address] }, await acme.crypto.createPrivateEcdsaKey());
+      const cert = await client.auto({
+        csr,
+        termsOfServiceAgreed: true,
+        challengePriority: ["tls-alpn-01"],
+        skipChallengeVerification: true, // 스스로 미리 확인하지 않는다 — 발급 기관이 중계를 거쳐 들어와서 확인한다
+        challengeCreateFn: async (authz, challenge, keyAuthorization) => {
+          const [challengeKey, challengeCert] = await acme.crypto.createAlpnCertificate(authz, keyAuthorization);
+          state.challenges.set(authz.identifier.value, tls.createSecureContext({ key: challengeKey, cert: challengeCert }));
+        },
+        challengeRemoveFn: async (authz) => void state.challenges.delete(authz.identifier.value),
+      });
+      let accountUrl = doc.acmeAccountUrl || null;
+      try {
+        accountUrl = client.getAccountUrl();
+      } catch {
+        // 못 읽으면 다음에 다시 만든다
+      }
+      if (accountUrl && accountUrl !== doc.acmeAccountUrl) await save((d) => ({ ...d, acmeAccountUrl: accountUrl }));
+      if (saved().address !== address) return false; // 받는 사이에 이름이 바뀌었다
+      await save((d) => ({ ...d, cert: String(cert), certKey: secrets().encryptSecret(key.toString()), certAt: new Date().toISOString() }));
+      loadCertificate();
+      if (state.problem === "certificate_failed") setProblem(null);
+      console.log(`[Haegom][outside] ${address} 의 인증서를 받았어요.`);
+      return true;
+    } catch (err) {
+      state.certRetryAt = Date.now() + CERT_RETRY_MS;
+      setProblem("certificate_failed", err.message);
+      console.warn(`[Haegom][outside] 인증서를 받지 못했어요: ${err.message}`);
+      return false;
+    } finally {
+      state.obtaining = null;
+    }
+  })();
+  return state.obtaining;
+}
+
+function setProblem(code, detail = null) {
+  state.problem = code;
+  state.detail = code ? String(detail || "").slice(0, 200) : null;
+}
+
+// ------------------------------------------
+// 들어온 연결 하나
+// ------------------------------------------
+function serve(stream) {
+  let buffered = Buffer.alloc(0);
+  let visitor;
+  const giveUp = setTimeout(() => stream.destroy(), 15000); // 첫 인사를 안 보내고 자리만 차지하는 연결
+  giveUp.unref();
+  const onData = (chunk) => {
+    buffered = Buffer.concat([buffered, chunk]);
+    if (buffered.length > 32768) return void stream.destroy();
+    if (visitor === undefined) {
+      const header = readProxyHeader(buffered);
+      if (!header) return;
+      if (header.bad) return void stream.destroy();
+      visitor = header.ip;
+      buffered = header.rest;
+    }
+    const hello = peekClientHello(buffered);
+    if (!hello) return;
+    clearTimeout(giveUp);
+    stream.removeListener("data", onData);
+    stream.pause();
+    if (!hello.tls) return void stream.destroy(); // 이 자리로는 TLS 만 받는다
+    const address = saved().address;
+    if (hello.sni !== address) return void stream.destroy();
+    const challenge = hello.alpn.includes("acme-tls/1") ? state.challenges.get(address) : null;
+    if (hello.alpn.includes("acme-tls/1") && !challenge) return void stream.destroy();
+    const context = challenge || state.context;
+    if (!context) return void stream.destroy(); // 아직 인증서가 없다
+    stream.unshift(buffered);
+    const secure = new tls.TLSSocket(stream, {
+      isServer: true,
+      secureContext: context,
+      ALPNProtocols: challenge ? ["acme-tls/1"] : ["http/1.1"],
+      minVersion: "TLSv1.2",
+    });
+    // 앱이 보는 "들어온 쪽 주소" 는 중계가 알려 준 방문자 주소다 (로그인 시도 제한 · 기록이 이것을 쓴다)
+    Object.defineProperty(secure, "remoteAddress", { value: visitor, configurable: true });
+    state.sockets.add(secure);
+    secure.on("close", () => state.sockets.delete(secure));
+    secure.on("error", () => secure.destroy());
+    if (challenge) return void secure.on("secure", () => secure.end()); // 확인 요청은 악수만 하고 끝난다
+    secure.on("secure", () => state.front.emit("connection", secure));
+  };
+  stream.on("data", onData);
+  stream.on("error", () => stream.destroy());
+  stream.on("close", () => clearTimeout(giveUp));
+}
+
+// ------------------------------------------
+// 중계 서버로 연결 걸기 (끊기면 다시)
+// ------------------------------------------
+function connect() {
+  clearTimeout(state.retryTimer);
+  const doc = saved();
+  if (state.stopped || !doc.enabled || !doc.address || !doc.relay) return;
+  const { Client } = require("ssh2");
+  let key;
+  try {
+    key = tunnelKey(doc);
+  } catch (err) {
+    return setProblem("relay_key", err.message);
+  }
+  if (!doc.relay.hostKey) return setProblem("relay_key", "중계 서버의 열쇠를 받지 못했어요.");
+  // 시험할 때만: 중계의 실제 위치를 바꿔 건다 (이 PC 안의 시험 중계)
+  const override = /^(127\.0\.0\.1|localhost):(\d+)$/.exec(process.env.HAEGOM_RELAY_CONNECT || "");
+  const conn = new Client();
+  state.conn = conn;
+  let ready = false;
+  let refused = false;
+  conn.on("ready", () => {
+    conn.forwardIn("127.0.0.1", doc.slot, (err) => {
+      if (err) {
+        refused = true;
+        setProblem("relay_refused", err.message);
+        return conn.end();
+      }
+      ready = true;
+      state.connected = true;
+      state.attempt = 0;
+      if (state.problem && state.problem !== "certificate_failed") setProblem(null);
+      console.log(`[Haegom][outside] 중계에 붙었어요 → https://${doc.address}`);
+      if (needsCertificate()) obtainCertificate();
+    });
+  });
+  conn.on("tcp connection", (info, accept) => serve(accept()));
+  conn.on("error", (err) => {
+    if (/authentication|All configured/i.test(err.message)) {
+      refused = true;
+      setProblem("relay_refused", err.message);
+    } else if (/host.*verif|handshake/i.test(err.message)) setProblem("relay_key", err.message);
+    else if (!ready) setProblem("relay_unreachable", err.message);
+  });
+  conn.on("close", () => {
+    if (state.conn !== conn) return;
+    state.conn = null;
+    state.connected = false;
+    if (state.stopped || !saved().enabled) return;
+    // 거절당했으면 천천히 (등록이 풀렸거나 멈춘 주소다), 그냥 끊겼으면 빨리
+    const wait = refused ? 5 * 60 * 1000 : Math.min(30000, 1000 * 2 ** Math.min(state.attempt++, 5));
+    state.retryTimer = setTimeout(connect, wait);
+    state.retryTimer.unref();
+  });
+  conn.connect({
+    host: override ? override[1] : doc.relay.host,
+    port: override ? Number(override[2]) : doc.relay.port,
+    username: doc.relay.user || "tunnel",
+    privateKey: key.privateText,
+    keepaliveInterval: 15000,
+    keepaliveCountMax: 3,
+    readyTimeout: 20000,
+    // 등록할 때 받아 둔 중계의 열쇠와 다르면 붙지 않는다
+    hostVerifier: (hostKey) => Buffer.from(hostKey).toString("base64") === doc.relay.hostKey,
+  });
+}
+
+function disconnect() {
+  clearTimeout(state.retryTimer);
+  const conn = state.conn;
+  state.conn = null;
+  state.connected = false;
+  if (conn) conn.end();
+  for (const socket of state.sockets) socket.destroy();
+  state.sockets.clear();
+}
+
+// ------------------------------------------
+// 켜기 · 끄기 · 이름 바꾸기 · 되찾기
+// ------------------------------------------
+function ensureAvailable() {
+  const why = whyUnavailable();
+  if (why) {
+    const err = new Error(why);
+    err.status = 409;
+    throw err;
+  }
+}
+
+async function applyRegistration(result, updatedBy) {
+  const nameChanged = saved().address && saved().address !== result.office.address;
+  await save(
+    (doc) => ({
+      ...doc,
+      enabled: true,
+      name: result.office.name,
+      address: result.office.address,
+      slot: result.office.slot,
+      relay: result.relay,
+      registeredAt: doc.registeredAt || new Date().toISOString(),
+      ...(nameChanged ? { cert: null, certKey: null } : {}),
+    }),
+    updatedBy
+  );
+  if (nameChanged) state.context = null;
+  state.certRetryAt = 0;
+  setProblem(null);
+  disconnect();
+  loadCertificate();
+  state.stopped = false;
+  connect();
+}
+
+/** 켠다. 이름이 없으면 임의 이름을 받는다. 되찾기 코드는 처음 등록할 때 한 번만 돌아온다 */
+async function enable({ name = "" } = {}, { updatedBy = null } = {}) {
+  ensureAvailable();
+  await ensureKey(updatedBy);
+  const current = saved();
+  let wanted = String(name || "").trim().toLowerCase() || current.name;
+  if (!wanted) wanted = (await suggestName()).name;
+  let result;
+  if (current.name && current.name !== wanted) result = await api("POST", "/v1/office/rename", { name: wanted }, { sign: true });
+  else result = await api("POST", "/v1/offices", { name: wanted }, { sign: true });
+  await applyRegistration(result, updatedBy);
+  return { ...status(), recoveryCode: result.recoveryCode || null };
+}
+
+/** 끈다. 주소는 남겨 둔다 (다시 켜면 같은 주소). release 면 주소까지 돌려준다 */
+async function disable({ release = false } = {}, { updatedBy = null } = {}) {
+  disconnect();
+  if (release && saved().name) {
+    await api("DELETE", "/v1/office", null, { sign: true });
+    await save((doc) => ({ tunnelKey: doc.tunnelKey, acmeAccountKey: doc.acmeAccountKey, acmeAccountUrl: doc.acmeAccountUrl, enabled: false }), updatedBy);
+    state.context = null;
+  } else {
+    await save((doc) => ({ ...doc, enabled: false }), updatedBy);
+  }
+  setProblem(null);
+  return status();
+}
+
+/** PC 를 바꿨을 때 — 쓰던 주소를 되찾기 코드로 이 PC 에 옮긴다 */
+async function recover({ name, recoveryCode }, { updatedBy = null } = {}) {
+  ensureAvailable();
+  await ensureKey(updatedBy);
+  const result = await api("POST", "/v1/recover", { name: String(name || "").trim().toLowerCase(), recoveryCode: String(recoveryCode || "").trim() }, { sign: true });
+  await applyRegistration(result, updatedBy);
+  return { ...status(), recoveryCode: result.recoveryCode || null };
+}
+
+function status() {
+  const why = whyUnavailable();
+  const doc = saved();
+  const enabled = Boolean(doc.enabled && doc.address);
+  const info = certificateInfo(doc);
+  const hasCert = Boolean(state.context && info && info.names.includes(`DNS:${doc.address}`) && info.notAfter > Date.now());
+  let stage = "off";
+  if (enabled) stage = state.problem ? "problem" : !state.connected ? "connecting" : !hasCert ? "certificate" : "ready";
+  return {
+    available: !why,
+    reason: why,
+    enabled,
+    name: doc.name || null,
+    address: doc.address || null,
+    url: doc.address ? `https://${doc.address}` : null,
+    domain: doc.address && doc.name ? doc.address.slice(doc.name.length + 1) : new URL(apiBase()).hostname.replace(/^api\./, ""),
+    stage, // off | connecting | certificate | ready | problem
+    problem: enabled ? state.problem : null,
+    detail: enabled ? state.detail : null,
+    certificateUntil: hasCert ? new Date(info.notAfter).toISOString() : null,
+  };
+}
+
+/** 서버가 뜬 뒤 한 번 부른다 */
+async function start(app, { documents = require("../db/documents") } = {}) {
+  state.app = app;
+  state.documents = documents;
+  state.stopped = false;
+  if (!state.front) {
+    state.front = http.createServer(guard(app, () => saved().address));
+    state.front.requestTimeout = 15 * 60 * 1000;
+    state.front.headersTimeout = 60 * 1000;
+  }
+  if (whyUnavailable()) return;
+  loadCertificate();
+  connect();
+  if (!state.renewTimer) {
+    state.renewTimer = setInterval(() => {
+      if (state.connected && saved().enabled && needsCertificate()) obtainCertificate();
+    }, RENEW_CHECK_MS);
+    state.renewTimer.unref();
+  }
+}
+
+async function stop() {
+  state.stopped = true;
+  if (state.renewTimer) clearInterval(state.renewTimer);
+  state.renewTimer = null;
+  disconnect();
+}
+
+const isEnabled = () => Boolean(saved().enabled && saved().address);
+
+module.exports = { start, stop, status, enable, disable, recover, checkName, suggestName, isEnabled, DOC, REASONS, internals: { readProxyHeader, peekClientHello, guard, state, needsCertificate } };

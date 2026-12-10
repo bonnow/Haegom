@@ -1,0 +1,28 @@
+# 해곰 중계 서버 — 사무실 PC 가 붙는 sshd (서버 관리용 sshd 와 따로 돈다)
+#   이 문으로는 "자기 자리 하나를 여는 것" 말고 아무것도 못 한다: 명령 실행 · 터미널 · 다른 포트 전부 막는다.
+Port 2222
+ListenAddress 127.0.0.1
+HostKey /etc/haegom-relay/host_ed25519
+PidFile /run/haegom-relay-sshd.pid
+AuthorizedKeysFile __DIR__/authorized_keys
+StrictModes no
+AllowUsers tunnel
+PubkeyAuthentication yes
+PubkeyAcceptedAlgorithms ssh-ed25519
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+AllowTcpForwarding remote
+GatewayPorts no
+PermitTTY no
+PermitTunnel no
+X11Forwarding no
+AllowAgentForwarding no
+AllowStreamLocalForwarding no
+PermitUserRC no
+MaxSessions 0
+MaxStartups 30:30:200
+ClientAliveInterval 15
+ClientAliveCountMax 3
+LoginGraceTime 20
+LogLevel INFO
