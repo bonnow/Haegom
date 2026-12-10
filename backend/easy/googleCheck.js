@@ -113,7 +113,7 @@ async function main() {
   console.log("Google 로 로그인");
   await check("연결 전 상태", async () => {
     const body = await (await get("/status")).json();
-    assert.deepStrictEqual(body, { configured: true, connected: null });
+    assert.deepStrictEqual(body, { configured: true, here: true, connected: null });
   });
   let state;
   await check("시작: 동의 화면으로 보내고 state · PKCE 를 세션에 적는다", async () => {
@@ -124,13 +124,13 @@ async function main() {
     assert.strictEqual(to.searchParams.get("access_type"), "offline");
     assert.strictEqual(to.searchParams.get("code_challenge_method"), "S256");
     assert.ok(to.searchParams.get("scope").includes("gmail.readonly"));
-    assert.ok(to.searchParams.get("redirect_uri").endsWith("/api/admin/easy/google/callback"));
+    assert.ok(to.searchParams.get("redirect_uri").endsWith("/api/account/google/callback"));
     state = to.searchParams.get("state");
     assert.strictEqual(session.googleFlow.state, state);
     assert.strictEqual(to.searchParams.get("code_challenge"), crypto.createHash("sha256").update(session.googleFlow.verifier).digest("base64url"));
   });
   await check("돌아갈 곳은 같은 사이트 안의 경로만", async () => {
-    for (const bad of ["https://evil.example", "//evil.example", "/\\evil"]) assert.strictEqual(signIn._internals.safeReturnTo(bad), "/admin/easy/tools");
+    for (const bad of ["https://evil.example", "//evil.example", "/\\evil"]) assert.strictEqual(signIn._internals.safeReturnTo(bad), "/account");
     assert.strictEqual(signIn._internals.safeReturnTo("/welcome?step=mail"), "/welcome?step=mail");
   });
   await check("state 가 다르면 거절하고, 같은 흐름은 다시 쓸 수 없다", async () => {
@@ -173,6 +173,45 @@ async function main() {
     currentUser = { username: "manager", role: "admin" };
     assert.strictEqual((await (await get("/status")).json()).connected, null);
     currentUser = { username: "owner", role: "admin" };
+  });
+
+  console.log("사람마다 자기 연결");
+  await check("직원이 연결하면 그 사람 것이 따로 생긴다", async () => {
+    currentUser = { username: "staff1", role: "user", kind: "employee" };
+    const start = new URL((await get("/start?returnTo=/account")).headers.get("location"));
+    const res = await get(`/callback?code=good-code&state=${start.searchParams.get("state")}`);
+    assert.strictEqual(res.headers.get("location"), "/account?connected=google");
+    const all = store.listIntegrations();
+    assert.strictEqual(all.length, 2);
+    assert.deepStrictEqual(all.map((i) => i.config.ownerUsername).sort(), ["owner", "staff1"]);
+    assert.notStrictEqual(all[0].id, all[1].id);
+    const mineNow = all.find((i) => i.config.ownerUsername === "staff1");
+    assert.strictEqual(google.allowedFor(mineNow, google.actions[0], { username: "owner" }), false, "주인도 직원의 편지함은 못 쓴다");
+    assert.strictEqual(google.personal, true);
+    assert.strictEqual(google.ownerOf(mineNow), "staff1");
+  });
+  await check("내 연결만 끊긴다", async () => {
+    const res = await fetch(base + "/", { method: "DELETE" });
+    assert.strictEqual(res.status, 200);
+    const all = store.listIntegrations();
+    assert.strictEqual(all.length, 1);
+    assert.strictEqual(all[0].config.ownerUsername, "owner");
+    assert.strictEqual((await (await get("/status")).json()).connected, null);
+    assert.ok(events.includes("easy.google.disconnect:ok"));
+  });
+  await check("내보내면 그 사람 연결이 지워진다", async () => {
+    const start = new URL((await get("/start")).headers.get("location"));
+    await get(`/callback?code=good-code&state=${start.searchParams.get("state")}`);
+    assert.strictEqual(store.listIntegrations().length, 2);
+    await signIn.removeOf("staff1");
+    assert.deepStrictEqual(store.listIntegrations().map((i) => i.config.ownerUsername), ["owner"]);
+    currentUser = { username: "owner", role: "admin" };
+  });
+  await check("사무실의 다른 기기에서는 시작하지 않는다 (Google 이 이 PC 주소로 돌려보내서 길을 잃는다)", async () => {
+    const { canConnectHere } = signIn._internals;
+    assert.strictEqual(canConnectHere({ hostname: "localhost" }), true);
+    assert.strictEqual(canConnectHere({ hostname: "192.168.0.7" }), false);
+    assert.strictEqual(canConnectHere({ hostname: "" }), false);
   });
 
   console.log("Gmail · 캘린더 도구");

@@ -223,6 +223,8 @@ router.delete("/:username", async (req, res) => {
   }
   // 그 사람이 등록해 둔 반복 작업도 지운다 — 나간 사람 이름으로 메일이 계속 나가면 안 된다
   await require("../agent/routines").removeAllOf(result.username).catch(() => {});
+  // 그 사람이 연결해 둔 메일 (로그인 토큰) 도 지운다
+  await require("../easy/google").removeOf(result.username).catch(() => {});
   // 그 사람이 적어 둔 내 프로필도 지운다
   await require("../agent/profile").removeOf(result.username).catch(() => {});
   // 해곰이 그 사람에 대해 기억해 둔 것도 지운다

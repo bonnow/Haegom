@@ -19,7 +19,7 @@ const os = require("os");
 const fs = require("fs");
 const crypto = require("crypto");
 const express = require("express");
-const { requireRole } = require("../auth/middleware");
+const { requireRole, requireAuth } = require("../auth/middleware");
 const documents = require("../db/documents");
 const audit = require("../security/audit");
 const policy = require("../security/policy");
@@ -787,6 +787,13 @@ function createRouter() {
 
 function setupEasy(app) {
   app.use("/api/admin/easy", requireRole("admin"), createRouter());
+  // 내 메일 · 일정 연결 — 직원 누구나 자기 것을 (고객 계정은 아니다)
+  app.use(
+    "/api/account/google",
+    requireAuth,
+    (req, res, next) => (req.user.kind === "external" ? res.status(403).json({ error: "고객 계정에서는 쓸 수 없어요" }) : next()),
+    googleSignIn.createRouter()
+  );
 }
 
 module.exports = {

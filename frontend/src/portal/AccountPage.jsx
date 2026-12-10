@@ -5,6 +5,7 @@ import MyMfaCard from '../admin/components/MyMfaCard';
 import RoutinesCard from './RoutinesCard';
 import ProfileCard from './ProfileCard';
 import MemoryCard from './MemoryCard';
+import MailCard from './MailCard';
 
 // ==========================================
 // 내 계정 — 본인이 비밀번호를 바꾸고 2단계 인증을 켜고 끄는 곳
@@ -50,6 +51,8 @@ export default function AccountPage() {
             {user.displayName} · {user.email || user.username} · {rankLabel}
           </p>
         </header>
+
+        {user.kind !== 'external' && <MailCard />}
 
         {user.kind !== 'external' && <ProfileCard />}
 

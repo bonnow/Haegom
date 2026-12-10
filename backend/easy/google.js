@@ -1,11 +1,14 @@
 // ==========================================
-// "Google 로 로그인" — Gmail · 캘린더를 버튼 한 번으로 연결 (/api/admin/easy/google/*)
+// "Google 로 로그인" — Gmail · 캘린더를 버튼 한 번으로 연결
+//   사람마다 자기 것을 연결한다 (2026-12-10): /api/account/google/*  — 직원 누구나, 내 계정 화면에서
+//   처음 켜기 화면은 예전 주소를 그대로 쓴다:  /api/admin/easy/google/status · /start
 //   GET /status    연결할 수 있는 상태인지, 이미 연결했는지
 //   GET /start     Google 동의 화면으로 보낸다 (state + PKCE 를 세션에 적어 둔다)
-//   GET /callback  Google 이 돌려보낸 code 를 토큰으로 바꾸고, 연결(integration)을 만들거나 고친다
+//   GET /callback  Google 이 돌려보낸 code 를 토큰으로 바꾸고, 내 연결(integration)을 만들거나 고친다
+//   DELETE /       내 연결을 끊는다
 //
 //   OAuth 앱 정보는 환경 변수 GOOGLE_OAUTH_CLIENT_ID / GOOGLE_OAUTH_CLIENT_SECRET.
-//   Google 에 등록할 리디렉션 주소: <Public base URL>/api/admin/easy/google/callback
+//   Google 에 등록할 리디렉션 주소는 하나다: <Public base URL>/api/account/google/callback
 //   (Google 은 http 주소를 localhost / 127.0.0.1 에만 허용한다 — 다른 PC·휴대폰에서 접속해 연결하려면 https 가 필요하다)
 // ==========================================
 const crypto = require("crypto");
@@ -20,6 +23,7 @@ const google = require("../integrations/connectors/google");
 const AUTH_URL = process.env.GOOGLE_AUTH_URL || "https://accounts.google.com/o/oauth2/v2/auth";
 const GMAIL_BASE = (process.env.GOOGLE_GMAIL_BASE || "https://gmail.googleapis.com").replace(/\/+$/, "");
 const FLOW_TTL_MS = 10 * 60 * 1000;
+const CALLBACK_PATH = "/api/account/google/callback";
 
 function record(req, event, detail, outcome = "ok") {
   return audit.record({ event, req, outcome, detail: detail || {} }).catch(() => {});
@@ -27,13 +31,26 @@ function record(req, event, detail, outcome = "ok") {
 
 function redirectUri() {
   const base = String(authStore.readAuthConfig().publicBaseUrl || "").replace(/\/+$/, "");
-  return `${base}/api/admin/easy/google/callback`;
+  return `${base}${CALLBACK_PATH}`;
+}
+
+// 지금 보고 있는 주소에서 연결할 수 있나 — Google 은 등록해 둔 주소로만 돌려보낸다.
+// 사무실의 다른 기기(http://192.168.x.x:4747)에서 누르면 Google 이 "이 PC 의 주소" 로 돌려보내서 그 기기에서는 길을 잃는다.
+function canConnectHere(req) {
+  try {
+    const base = new URL(authStore.readAuthConfig().publicBaseUrl);
+    const here = String(req.hostname || "").toLowerCase();
+    const local = (h) => h === "localhost" || h === "127.0.0.1" || h === "[::1]" || h === "::1";
+    return here === base.hostname.toLowerCase() || (local(here) && local(base.hostname.toLowerCase()));
+  } catch {
+    return false;
+  }
 }
 
 // 돌아갈 곳: 같은 사이트 안의 경로만 (열린 리디렉션 방지)
 function safeReturnTo(value) {
   const v = typeof value === "string" ? value : "";
-  if (!v.startsWith("/") || v.startsWith("//") || v.startsWith("/\\") || /[\r\n]/.test(v) || v.length > 300) return "/admin/easy/tools";
+  if (!v.startsWith("/") || v.startsWith("//") || v.startsWith("/\\") || /[\r\n]/.test(v) || v.length > 300) return "/account";
   return v;
 }
 
@@ -58,6 +75,8 @@ function createRouter() {
     const existing = mine(req.user);
     res.json({
       configured: Boolean(google.oauth.client()),
+      // 이 기기에서 바로 연결할 수 있는지 (아니면 해곰이 깔린 PC 에서 하라고 안내한다)
+      here: canConnectHere(req),
       connected: existing ? { id: existing.id, email: existing.config.email, enabled: existing.enabled !== false } : null,
     });
   });
@@ -66,6 +85,7 @@ function createRouter() {
     const returnTo = safeReturnTo(req.query.returnTo);
     const client = google.oauth.client();
     if (!client) return res.redirect(withParam(returnTo, "connect_error", "not_configured"));
+    if (!canConnectHere(req)) return res.redirect(withParam(returnTo, "connect_error", "other_device"));
     const state = crypto.randomBytes(24).toString("base64url");
     const verifier = crypto.randomBytes(48).toString("base64url");
     req.session.googleFlow = { state, verifier, returnTo, createdAt: Date.now() };
@@ -127,7 +147,8 @@ function createRouter() {
         config: { email, ownerUsername: req.user.username },
         secrets: tokens.refresh_token ? { refreshToken: tokens.refresh_token } : {},
       };
-      const saved = existing ? await integrationStore.updateIntegration(existing.id, input) : await integrationStore.createIntegration({ ...input, id: "google" });
+      // 사람마다 하나씩 — 이름표에 누구 것인지 넣어 둔다 (관리자의 연결 목록에서 구분된다)
+      const saved = existing ? await integrationStore.updateIntegration(existing.id, input) : await integrationStore.createIntegration({ ...input, id: `google-${req.user.username}` });
       google._internals.tokenCache.clear();
       record(req, "easy.google.connect", { id: saved.id, email });
       res.redirect(withParam(returnTo, "connected", "google"));
@@ -137,7 +158,29 @@ function createRouter() {
     }
   });
 
+  // 내 연결 끊기 — 저장해 둔 로그인 토큰도 같이 지워진다
+  router.delete("/", async (req, res) => {
+    const existing = mine(req.user);
+    if (!existing) return res.json({ success: true });
+    try {
+      await integrationStore.deleteIntegration(existing.id);
+      google._internals.tokenCache.clear();
+      record(req, "easy.google.disconnect", { id: existing.id });
+      res.json({ success: true });
+    } catch (err) {
+      res.status(500).json({ error: "연결을 끊지 못했어요" });
+    }
+  });
+
   return router;
 }
 
-module.exports = { createRouter, _internals: { safeReturnTo, redirectUri } };
+// 내보낼 때 — 그 사람의 Google 연결을 지운다
+async function removeOf(username) {
+  for (const i of integrationStore.listIntegrations()) {
+    if (i.type === "google" && i.config && i.config.ownerUsername === username) await integrationStore.deleteIntegration(i.id);
+  }
+  google._internals.tokenCache.clear();
+}
+
+module.exports = { createRouter, removeOf, CALLBACK_PATH, _internals: { safeReturnTo, redirectUri, canConnectHere } };

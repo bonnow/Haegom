@@ -207,7 +207,30 @@ function createAdminRouter() {
     res.json(publicIntegration(integration, await activity.stats()));
   });
 
+  // 한 사람의 연결 (Gmail 처럼 personal 인 것) 은 본인 것만 고치고 시험한다.
+  // 관리자가 남의 편지함 주인을 자기로 바꾸거나 "직접 실행" 으로 읽는 길을 막는다. 끄기 · 지우기는 관리자도 된다.
+  function ownerOnly(req, res) {
+    const integration = store.getIntegration(req.params.id);
+    let connector = null;
+    try {
+      connector = getConnector(integration.type);
+    } catch {
+      return true;
+    }
+    if (!connector.personal) return true;
+    if (connector.ownerOf(integration) === req.user.username) return true;
+    res.status(403).json({ error: "이 연결은 연결한 본인만 고칠 수 있어요. 관리자는 끄거나 지울 수만 있어요." });
+    return false;
+  }
+
   router.put("/:id", async (req, res) => {
+    if (!ownerOnly(req, res)) return;
+    // 본인이어도 주인은 못 바꾼다 — 남에게 넘기는 길이 된다
+    const before = store.getIntegration(req.params.id);
+    const conn = getConnector(before.type);
+    if (conn.personal && req.body && req.body.config && req.body.config.ownerUsername && req.body.config.ownerUsername !== conn.ownerOf(before)) {
+      return res.status(400).json({ error: "연결의 주인은 바꿀 수 없어요. 그 사람이 직접 다시 연결해야 해요." });
+    }
     const integration = await store.updateIntegration(req.params.id, req.body);
     audit(req, "integration.updated", { id: integration.id });
     res.json(publicIntegration(integration, await activity.stats()));
@@ -220,6 +243,7 @@ function createAdminRouter() {
   });
 
   router.post("/:id/test", async (req, res) => {
+    if (!ownerOnly(req, res)) return;
     const integration = store.getIntegration(req.params.id);
     try {
       res.json({ ok: true, ...(await runTest(integration)) });
@@ -241,6 +265,7 @@ function createAdminRouter() {
   });
 
   router.put("/:id/tools", async (req, res) => {
+    if (!ownerOnly(req, res)) return;
     const integration = await store.updateTools(req.params.id, req.body);
     audit(req, "integration.tools.updated", { id: integration.id });
     res.json(publicIntegration(integration, await activity.stats()));
@@ -248,6 +273,7 @@ function createAdminRouter() {
 
   // 관리자가 도구 하나를 직접 실행해 보기 (본인 계정 기준, 실행 기록에 'try' 로 남음)
   router.post("/:id/tools/:action/try", async (req, res) => {
+    if (!ownerOnly(req, res)) return;
     const integration = store.getIntegration(req.params.id);
     const action = actionsOf(integration).find((a) => a.name === req.params.action);
     if (!action) return res.status(404).json({ error: "Action not found" });

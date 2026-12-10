@@ -184,6 +184,9 @@ module.exports = {
   // 데이터가 Google 서버에 있고, 요청이 사무실 밖으로 나간다
   leavesOffice: true,
   oauth: { scopes: SCOPES, tokenUrl: TOKEN_URL, client: oauthClient },
+  // 한 사람의 것이다 — 관리자도 남의 연결을 고치거나 시험해 볼 수 없다 (integrations/index.js 의 ownerOnly)
+  personal: true,
+  ownerOf: (integration) => (integration.config && integration.config.ownerUsername) || null,
   // 연결한 본인만 쓴다 — 한 사람의 편지함이다
   allowedFor(integration, _action, user) {
     const owner = integration.config && integration.config.ownerUsername;
