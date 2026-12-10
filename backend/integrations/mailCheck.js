@@ -101,7 +101,7 @@ async function main() {
   });
   await check("고른 서비스는 표의 주소를 쓰고, 넣은 주소는 무시한다", () => {
     const s = mail._internals.resolveServers({ provider: "naver", imapHost: "evil.example", smtpHost: "evil.example" });
-    assert.deepStrictEqual(s, { imapHost: "imap.naver.com", imapPort: 993, smtpHost: "smtp.naver.com", smtpPort: 465 });
+    assert.deepStrictEqual(s, { imapHost: "imap.naver.com", imapPort: 993, smtpHost: "smtp.naver.com", smtpPort: 587 });
   });
   await check("직접 입력: 보안 연결 포트만, 이상한 주소는 거절", () => {
     const { resolveServers } = mail._internals;
