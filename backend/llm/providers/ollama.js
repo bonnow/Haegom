@@ -236,7 +236,8 @@ async function chat(connection, model, { messages, tools, options = {} }) {
   if (tools && tools.length) {
     body.tools = tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }));
   }
-  if (modelOptions.keepAlive) body.keep_alive = modelOptions.keepAlive;
+  // 엔진은 5분 안 쓰면 모델을 내린다 — 그러면 다음 첫 질문이 모델 올리는 시간만큼 느리다. 따로 정하지 않았으면 30분 둔다
+  body.keep_alive = modelOptions.keepAlive || "30m";
   // 답의 모양을 정해 준다 (JSON 스키마) — 작업 반장이 쓴다 (llm/planner.js)
   if (options.format) body.format = options.format;
   // 생각 단계 끄기. gpt-oss 는 끌 수 없어서 가장 짧게 둔다 (false 를 보내면 무시하거나 오류를 낸다)
@@ -255,6 +256,14 @@ async function chat(connection, model, { messages, tools, options = {} }) {
     text: message.content || "",
     finishReason: data.done_reason || null,
     contextWindow: ollamaOptions.num_ctx,
+    // 시간을 어디에 썼는지 — 엔진이 알려 주는 그대로 (나노초 → 밀리초). 올리기 / 읽기 / 쓰기
+    timing: {
+      loadMs: Math.round((data.load_duration || 0) / 1e6),
+      readMs: Math.round((data.prompt_eval_duration || 0) / 1e6),
+      writeMs: Math.round((data.eval_duration || 0) / 1e6),
+      readTokens: data.prompt_eval_count || 0,
+      writeTokens: data.eval_count || 0,
+    },
     toolCalls: calls
       .filter((tc) => tc && tc.function && tc.function.name)
       .map((tc, i) => {

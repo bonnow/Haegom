@@ -460,7 +460,11 @@ function HowAnswered({ message, trace }) {
                 <p>
                   모두 {process.seconds}초 —{' '}
                   {process.timeline
-                    .map((t) => `${t.kind === 'plan' ? '순서 짜기' : t.kind === 'ai' ? 'AI 답' : '도구'}${t.name ? `(${t.name})` : ''} ${t.seconds}초`)
+                    .map(
+                      (t) =>
+                        `${t.kind === 'plan' ? '순서 짜기' : t.kind === 'ai' ? 'AI 답' : '도구'}${t.name ? `(${t.name})` : ''} ${t.seconds}초` +
+                        (t.read !== undefined ? ` [모델 올리기 ${t.load}초 · 읽기 ${t.read}초(${t.readTokens}토큰) · 쓰기 ${t.write}초(${t.writeTokens}토큰)]` : '')
+                    )
                     .join(' · ')}
                 </p>
               </li>

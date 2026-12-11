@@ -1029,10 +1029,11 @@ function newTurn() {
 }
 
 // 어디서 시간을 썼는지 — 느릴 때 추측하지 않고 숫자로 본다 (답 위의 "어떻게 답했는지" 와 서버 기록에 나온다)
-function spent(turn, kind, name, ms) {
+function spent(turn, kind, name, ms, timing) {
   if (!turn) return;
   if (!turn.timeline) turn.timeline = [];
-  if (turn.timeline.length < 40) turn.timeline.push({ kind, name: String(name || "").slice(0, 60), ms: Math.max(0, Math.round(ms)) });
+  const detail = timing && (timing.loadMs || timing.readMs || timing.writeMs) ? { load: timing.loadMs || 0, read: timing.readMs || 0, write: timing.writeMs || 0, readTokens: timing.readTokens || 0, writeTokens: timing.writeTokens || 0 } : null;
+  if (turn.timeline.length < 40) turn.timeline.push({ kind, name: String(name || "").slice(0, 60), ms: Math.max(0, Math.round(ms)), ...(detail ? { detail } : {}) });
 }
 
 function addUsage(turn, response) {
@@ -1121,7 +1122,7 @@ async function runLoop(conversation, context, turn) {
     stop.check();
     const askedAt = Date.now();
     const response = await modelStep(conversation, toolset, context, exhausted, correction, turn);
-    spent(turn, "ai", response.model || response.modelId || "", Date.now() - askedAt);
+    spent(turn, "ai", response.model || response.modelId || "", Date.now() - askedAt, response.timing);
     stop.check(); // 끊긴 호출을 "실패" 로 보고 다른 AI 로 넘어갔더라도 여기서 그만둔다
     correction = null;
     addUsage(turn, response);
@@ -1341,11 +1342,17 @@ function processView(turn) {
   if (route.why) view.why = route.why;
   if (Array.isArray(turn.timeline) && turn.timeline.length) {
     const sec = (ms) => Math.round(ms / 100) / 10;
-    view.timeline = turn.timeline.map((t) => ({ kind: t.kind, name: t.name, seconds: sec(t.ms) }));
+    view.timeline = turn.timeline.map((t) => ({
+      kind: t.kind,
+      name: t.name,
+      seconds: sec(t.ms),
+      // 이 PC 의 AI 만 알려 준다: 모델 올리기 / 읽기 / 쓰기
+      ...(t.detail ? { load: sec(t.detail.load), read: sec(t.detail.read), write: sec(t.detail.write), readTokens: t.detail.readTokens, writeTokens: t.detail.writeTokens } : {}),
+    }));
     const sum = (kind) => sec(turn.timeline.filter((t) => t.kind === kind).reduce((a, t) => a + t.ms, 0));
     if (!turn.timeLogged) {
       turn.timeLogged = true;
-      console.log(`[Haegom][time] 모두 ${view.seconds}초 = 순서 ${sum("plan")} + AI ${sum("ai")} (${turn.timeline.filter((t) => t.kind === "ai").length}번) + 도구 ${sum("tool")} | ${turn.timeline.map((t) => `${t.kind}:${t.name} ${sec(t.ms)}`).join(", ")}`);
+      console.log(`[Haegom][time] 모두 ${view.seconds}초 = 순서 ${sum("plan")} + AI ${sum("ai")} (${turn.timeline.filter((t) => t.kind === "ai").length}번) + 도구 ${sum("tool")} | ${turn.timeline.map((t) => `${t.kind}:${t.name} ${sec(t.ms)}${t.detail ? ` (올리기 ${sec(t.detail.load)} · 읽기 ${sec(t.detail.read)}/${t.detail.readTokens}토큰 · 쓰기 ${sec(t.detail.write)}/${t.detail.writeTokens}토큰)` : ""}`).join(", ")}`);
     }
   }
   // 답을 고쳐 쓰게 한 일이 있었으면 그것도 적는다 (예: 찾아보지 않고 답해서 다시 시켰다)
