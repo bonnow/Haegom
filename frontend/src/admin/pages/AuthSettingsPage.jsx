@@ -83,7 +83,7 @@ export default function AuthSettingsPage() {
     <div className="adm-page">
       <header className="adm-page-header">
         <div>
-          <h2 className="adm-page-title">로그인</h2>
+          <h2 className="adm-page-title">로그인 · 2단계 인증</h2>
           <p className="adm-page-desc">
             회사의 로그인 시스템을 연결하면 직원이 SSO 로 로그인해요. 그룹에 따라 관리자 권한이 정해져요.
           </p>

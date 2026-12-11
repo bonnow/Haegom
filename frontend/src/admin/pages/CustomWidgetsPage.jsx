@@ -30,7 +30,7 @@ export default function CustomWidgetsPage() {
   return (
     <div className="adm-page wide">
       <header className="adm-page-header">
-        <h2 className="adm-page-title">위젯</h2>
+        <h2 className="adm-page-title">직접 만든 위젯</h2>
         <p className="adm-page-desc">
           위젯을 HTML 파일 하나로 만들어 여기에 올리세요. 게시한 위젯은 모두의(또는 고른 그룹의) 위젯 고르기 화면에 나타나고, 격리된 공간에서 실행돼요.
         </p>

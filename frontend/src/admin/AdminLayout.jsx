@@ -1,61 +1,55 @@
-import { Link, NavLink, Outlet } from 'react-router-dom';
+import { Link, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth';
 import { BrandMark } from '../brand/Brand';
-
-// 설정 메뉴는 하나다 (2026-12-03). 자주 쓰는 간단 설정을 위에, IT 담당자용 세부 설정을 아래에 둔다
-const MAIN_NAV = [
-  { to: '/admin/easy', label: '홈', end: true },
-  { to: '/admin/easy/ai', label: 'AI' },
-  { to: '/admin/easy/tools', label: '업무 도구' },
-  { to: '/admin/easy/people', label: '직원' },
-  { to: '/admin/easy/safety', label: '안심' },
-];
-
-const DETAIL_NAV = [
-  { to: '/admin/models', label: 'AI 모델' },
-  { to: '/admin/integrations', label: '연결' },
-  { to: '/admin/auth', label: '로그인 · 2단계 인증' },
-  { to: '/admin/flows', label: '플로우 · 동작' },
-  { to: '/admin/widgets', label: '위젯' },
-  { to: '/admin/data', label: '데이터 · 저장 공간' },
-  { to: '/admin/security', label: '보안' },
-  { to: '/admin/system', label: '시스템' },
-];
-
-function navClass({ isActive }) {
-  return isActive ? 'nav-item active' : 'nav-item';
-}
+import { ADMIN_NAV, firstPath, locate } from './adminNav';
 
 // ==========================================
-// 관리자 콘솔 레이아웃 (/admin/*)
-//   예전에는 쉬운 설정과 세부 설정을 모드로 나눠 메뉴를 바꿔 보여 줬다. 지금은 한 메뉴에 위아래로 둔다
+// 설정 화면의 틀 (/admin/*)
+//   왼쪽: 큰 갈래(AI · 연결 · 구성원 · 보안 · 시스템)와 그 안의 세부 메뉴
+//   위:   지금 어디인지 한 줄 + 그 세부 메뉴가 여러 화면이면 탭
+//   메뉴의 뼈대는 adminNav.js 한 곳에 있다
 // ==========================================
 export default function AdminLayout() {
   const { user, logout } = useAuth();
+  const { pathname } = useLocation();
+  const here = locate(pathname);
 
   return (
     <div className="app-container easy">
-      <nav className="sidebar" aria-label="설정 메뉴">
+      <nav className="sidebar settings-nav" aria-label="설정 메뉴">
         <div className="sidebar-logo">
           <BrandMark size={26} />
           <span>설정</span>
         </div>
-        {MAIN_NAV.map((item) => (
-          <NavLink key={item.to} to={item.to} end={item.end} className={navClass}>
-            {item.label}
-          </NavLink>
-        ))}
 
-        <div className="nav-group-label" id="detail-nav-label">
-          세부 설정
-        </div>
-        <div className="nav-group" aria-labelledby="detail-nav-label">
-          {DETAIL_NAV.map((item) => (
-            <NavLink key={item.to} to={item.to} end={item.end} className={(state) => `${navClass(state)} sub`}>
-              {item.label}
-            </NavLink>
-          ))}
-        </div>
+        {ADMIN_NAV.map((category) => {
+          const open = here.category.id === category.id;
+          if (!category.items) {
+            return (
+              <Link key={category.id} to={category.to} className={`nav-item nav-top${open ? ' active' : ''}`} aria-current={open ? 'page' : undefined}>
+                {category.label}
+              </Link>
+            );
+          }
+          return (
+            <div key={category.id} className={`nav-cat${open ? ' open' : ''}`}>
+              {/* 좁은 화면에서는 갈래 이름이 단추가 된다 (그 갈래의 첫 화면으로) */}
+              <Link to={firstPath(category)} className="nav-cat-label" id={`nav-cat-${category.id}`}>
+                {category.label}
+              </Link>
+              <div className="nav-cat-items" role="group" aria-labelledby={`nav-cat-${category.id}`}>
+                {category.items.map((item) => {
+                  const active = here.item === item;
+                  return (
+                    <Link key={item.label} to={firstPath(item)} className={`nav-item sub${active ? ' active' : ''}`} aria-current={active ? 'page' : undefined}>
+                      {item.label}
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
 
         <div className="admin-sidebar-footer">
           <div className="admin-sidebar-user">
@@ -70,7 +64,26 @@ export default function AdminLayout() {
           </button>
         </div>
       </nav>
+
       <main className="content-area">
+        {here.item && (
+          <div className="settings-where">
+            <p className="settings-crumb">
+              <span>{here.category.label}</span>
+              <span aria-hidden="true">›</span>
+              <strong>{here.item.label}</strong>
+            </p>
+            {here.item.tabs && (
+              <nav className="adm-tabs settings-tabs" aria-label={`${here.item.label} 안의 화면`}>
+                {here.item.tabs.map((tab) => (
+                  <Link key={tab.to} to={tab.to} className={`adm-tab${here.tab === tab ? ' active' : ''}`} aria-current={here.tab === tab ? 'page' : undefined}>
+                    {tab.label}
+                  </Link>
+                ))}
+              </nav>
+            )}
+          </div>
+        )}
         <Outlet />
       </main>
     </div>

@@ -294,7 +294,7 @@ export default function EasyAiPage() {
   return (
     <div className="adm-page easy-page">
       <header>
-        <h1 className="adm-page-title">AI</h1>
+        <h1 className="adm-page-title">연결한 AI</h1>
         <p className="adm-page-desc">가진 AI 를 연결만 해 두세요. 어느 AI 에게 맡길지는 해곰이 질문마다 골라요.</p>
       </header>
 
@@ -466,7 +466,7 @@ export default function EasyAiPage() {
       </section>
 
       <p className="easy-expert-hint">
-        어느 AI 에게 맡길지 직접 정하거나 사용량 · 단가를 보려면 <Link to="/admin/models">세부 설정 (AI 모델)</Link> 에서 할 수 있어요.
+        어느 AI 에게 맡길지 직접 정하거나 사용량 · 단가를 보려면 위의 <Link to="/admin/models">모델 · 맡길 일</Link> 탭에서 할 수 있어요.
       </p>
     </div>
   );

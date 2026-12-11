@@ -100,7 +100,7 @@ export default function EasyHomePage() {
           <span>{tools.enabled ? tools.items.filter((i) => i.enabled).map((i) => i.name).slice(0, 3).join(', ') : '연결하면 해곰이 대신 처리해요'}</span>
         </Link>
         <Link to="/admin/easy/people" className="easy-tile">
-          <span className="easy-tile-label">직원</span>
+          <span className="easy-tile-label">구성원</span>
           <strong>함께 쓰는 사람 {people.adminCount + (people.memberCount || 0)}명</strong>
           <span>
             {people.loginMethods.length

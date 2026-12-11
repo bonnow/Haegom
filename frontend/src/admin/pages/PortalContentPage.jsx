@@ -79,7 +79,7 @@ export default function PortalContentPage() {
   return (
     <div className="adm-page wide">
       <header className="adm-page-header">
-        <h2 className="adm-page-title">위젯</h2>
+        <h2 className="adm-page-title">화면 내용</h2>
         <p className="adm-page-desc">
           ServiceNow, Jira, Microsoft 365 에서 가져오는 위젯은 알아서 채워져요. 이 세 가지는 직접 쓰는 것이고, 여기 저장한 내용이 홈 화면에 보여요.
         </p>

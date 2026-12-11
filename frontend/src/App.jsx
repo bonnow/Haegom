@@ -59,6 +59,7 @@ import EasyHomePage from './admin/easy/EasyHomePage';
 import EasyAiPage from './admin/easy/EasyAiPage';
 import EasyToolsPage from './admin/easy/EasyToolsPage';
 import EasyPeoplePage from './admin/easy/EasyPeoplePage';
+import AccessPage from './admin/easy/AccessPage';
 import EasySafetyPage from './admin/easy/EasySafetyPage';
 
 // ==========================================
@@ -128,6 +129,7 @@ export default function App() {
         <Route path="easy/tools" element={<EasyToolsPage />} />
         <Route path="easy/people" element={<EasyPeoplePage />} />
         <Route path="easy/safety" element={<EasySafetyPage />} />
+        <Route path="access" element={<AccessPage />} />
         <Route path="auth" element={<AuthSettingsPage />} />
         <Route path="widgets" element={<WidgetDefaultsPage />} />
         <Route path="widgets/content" element={<PortalContentPage />} />

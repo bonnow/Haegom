@@ -339,7 +339,7 @@ export default function PeopleCard() {
             </form>
           </>
         ) : (
-          <div className="adm-alert info">해곰 계정 로그인이 꺼져 있어서 초대할 수 없어요. 세부 설정의 로그인 화면에서 켤 수 있어요.</div>
+          <div className="adm-alert info">해곰 계정 로그인이 꺼져 있어서 초대할 수 없어요. 구성원 › 로그인 · 2단계 인증에서 켤 수 있어요.</div>
         )}
 
         {created && (

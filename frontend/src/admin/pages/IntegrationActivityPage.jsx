@@ -67,7 +67,7 @@ export default function IntegrationActivityPage() {
   return (
     <div className="adm-page wide">
       <header className="adm-page-header">
-        <h2 className="adm-page-title">연결</h2>
+        <h2 className="adm-page-title">사용 기록</h2>
         <p className="adm-page-desc">해곰이 부른 모든 동작이에요. 누가 요청했는지, 무엇이 실행됐는지, 사람이 확인했는지, 결과가 어땠는지. 90일 동안 보관해요.</p>
       </header>
       <IntegrationsTabs />

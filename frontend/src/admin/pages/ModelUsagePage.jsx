@@ -60,7 +60,7 @@ export default function ModelUsagePage() {
   return (
     <div className="adm-page wide">
       <header className="adm-page-header">
-        <h2 className="adm-page-title">AI 모델</h2>
+        <h2 className="adm-page-title">사용량</h2>
         <p className="adm-page-desc">
           모델마다 얼마나 쓰였고 비용이 얼마인지. 실패한 요청과 관리자 시험도 포함해요.
         </p>

@@ -52,7 +52,7 @@ export default function DirectoryPage() {
   return (
     <div className="adm-page wide">
       <header className="adm-page-header">
-        <h2 className="adm-page-title">연결</h2>
+        <h2 className="adm-page-title">주소록</h2>
         <p className="adm-page-desc">
           누구에게 연락해야 하는지 물으면 묻는 사람에 따라 답이 달라야 해요. IT 담당자에게는 이름을 알려 줄 수 있지만, 나머지 사람에게는 요청을 대신 올려 주는 편이 좋아요. 그 판단에 쓰는 정보를 여기서 정해요.
         </p>

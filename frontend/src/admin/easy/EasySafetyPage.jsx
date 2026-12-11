@@ -42,7 +42,7 @@ export default function EasySafetyPage() {
   return (
     <div className="adm-page easy-page">
       <header>
-        <h1 className="adm-page-title">안심</h1>
+        <h1 className="adm-page-title">안심 설정</h1>
         <p className="adm-page-desc">해곰이 마음대로 하지 않도록, 그리고 회사 정보가 새지 않도록 걸려 있는 보호예요.</p>
       </header>
 
@@ -77,7 +77,7 @@ export default function EasySafetyPage() {
       </section>
 
       <p className="easy-expert-hint">
-        암호화할 항목, 접속 허용 목록, 2단계 인증 같은 세부 보안은 <Link to="/admin/security">세부 설정 (Security)</Link> 에서 정할 수 있어요.
+        암호화할 항목, 접속 허용 목록, 2단계 인증 같은 세부 보안은 <Link to="/admin/security">보호 상태</Link> 에서 정할 수 있어요.
       </p>
     </div>
   );

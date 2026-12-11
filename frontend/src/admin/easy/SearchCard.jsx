@@ -108,7 +108,7 @@ export default function SearchCard({ onChanged }) {
               </button>
             )}
             <Link to={`/admin/integrations/${encodeURIComponent(status.id)}`} className="adm-btn ghost">
-              세부 설정
+              자세히
             </Link>
           </div>
         </div>

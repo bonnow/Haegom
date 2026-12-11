@@ -1016,23 +1016,41 @@
   color: var(--ds-ink-2, #4a5263);
 }
 
-/* ---------- 설정 메뉴: 위는 간단 설정, 아래는 세부 설정 ---------- */
-.sidebar .nav-group-label {
-  margin: 22px 12px 6px;
+/* ---------- 설정 메뉴: 큰 갈래 → 세부 메뉴 (admin/adminNav.js) ---------- */
+.settings-nav .nav-cat { margin-top: 18px; }
+.settings-nav .nav-cat-label {
+  display: block;
+  margin: 0 12px 4px;
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: 0.01em;
   color: var(--ds-ink-3, #6b7385);
+  text-decoration: none;
 }
-
+.settings-nav .nav-cat.open .nav-cat-label { color: var(--ds-ink-1, #1c2333); }
+.settings-nav .nav-cat-items { display: flex; flex-direction: column; }
 .app-container.easy .sidebar .nav-item.sub {
   font-size: 14px;
   padding-top: 7px;
   padding-bottom: 7px;
   color: var(--ds-ink-2, #4a5263);
 }
+.app-container.easy .sidebar .nav-item.sub.active { color: var(--ds-accent-ink, #1f3bd6); }
 
-.app-container.easy .sidebar .nav-item.sub.active {
-  color: var(--ds-accent-ink, #1f3bd6);
+/* 지금 어디인지 한 줄 + 그 메뉴의 탭 */
+.settings-where { max-width: 880px; margin: 0 0 20px; padding: 0; }
+.settings-crumb { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; color: var(--ds-ink-3, #6b7385); }
+.settings-crumb strong { color: var(--ds-ink-2, #4a5263); font-weight: 600; }
+.settings-tabs { margin: 12px 0 0; }
+
+@media (max-width: 760px) {
+  /* 좁은 화면: 갈래 이름이 단추가 되고, 지금 갈래의 세부 메뉴만 그 아래 한 줄로 보인다 */
+  .settings-nav .nav-cat { margin-top: 0; display: contents; }
+  .settings-nav .nav-cat-label { margin: 0; padding: 10px 14px; min-height: 44px; display: flex; align-items: center; border-radius: 8px; font-size: 15px; font-weight: 600; color: var(--ds-ink-2, #4a5263); }
+  .settings-nav .nav-cat.open .nav-cat-label { background: var(--ds-accent-soft, #eef2ff); color: var(--ds-accent-ink, #1f3bd6); }
+  .settings-nav .nav-cat-items { display: none; }
+  .settings-nav .nav-cat.open .nav-cat-items { display: flex; flex-direction: row; flex-wrap: wrap; order: 9; width: 100%; gap: 4px; padding-top: 6px; border-top: 1px solid var(--ds-line, #e3e7ef); }
+  .settings-nav .admin-sidebar-footer { order: 10; }
 }
 
 /* ---------- AI: 연결된 AI ---------- */

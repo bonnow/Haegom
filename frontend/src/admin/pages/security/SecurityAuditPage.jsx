@@ -38,7 +38,7 @@ export default function SecurityAuditPage() {
 
   return (
     <div className="adm-page wide">
-      <SecurityHeader>로그인, 보안 설정 변경, 키 교체, 토큰 사용 기록이에요. 각 항목이 앞 항목과 사슬처럼 이어져 있어서, 고치거나 지운 항목이 있으면 여기에 드러나요.</SecurityHeader>
+      <SecurityHeader title="감사 기록">로그인, 보안 설정 변경, 키 교체, 토큰 사용 기록이에요. 각 항목이 앞 항목과 사슬처럼 이어져 있어서, 고치거나 지운 항목이 있으면 여기에 드러나요.</SecurityHeader>
       {error && <div className="adm-alert error">{error}</div>}
       {chain && (
         <div className={chain.ok ? 'adm-alert success' : 'adm-alert error'} role="status">

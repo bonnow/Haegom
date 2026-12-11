@@ -73,7 +73,7 @@ export default function IntegrationsPage() {
   return (
     <div className="adm-page wide">
       <header className="adm-page-header">
-        <h2 className="adm-page-title">연결</h2>
+        <h2 className="adm-page-title">모든 연결</h2>
         <p className="adm-page-desc">
           회사에서 이미 쓰는 시스템을 연결하세요. 해곰이 직원 대신 찾아보고 일을 처리하고, 무언가를 바꾸기 전에는 먼저 확인을 받아요.
         </p>

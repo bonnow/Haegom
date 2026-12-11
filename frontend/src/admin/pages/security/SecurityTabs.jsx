@@ -1,38 +1,15 @@
-import { NavLink } from 'react-router-dom';
-
-const tabClass = ({ isActive }) => (isActive ? 'adm-tab active' : 'adm-tab');
-
-// 관리자 > Security 하위 탭
+// 탭은 이제 설정 화면의 틀이 그린다 (admin/AdminLayout.jsx · adminNav.js)
 export default function SecurityTabs() {
-  return (
-    <nav className="adm-tabs" aria-label="보안 설정">
-      <NavLink to="/admin/security" end className={tabClass}>
-        한눈에 보기
-      </NavLink>
-      <NavLink to="/admin/security/encryption" className={tabClass}>
-        암호화
-      </NavLink>
-      <NavLink to="/admin/security/network" className={tabClass}>
-        네트워크
-      </NavLink>
-      <NavLink to="/admin/security/tokens" className={tabClass}>
-        서비스 토큰
-      </NavLink>
-      <NavLink to="/admin/security/audit" className={tabClass}>
-        감사 기록
-      </NavLink>
-    </nav>
-  );
+  return null;
 }
 
-export function SecurityHeader({ children }) {
+export function SecurityHeader({ children, title = '보호 상태' }) {
   return (
     <>
       <header className="adm-page-header">
-        <h2 className="adm-page-title">보안</h2>
+        <h2 className="adm-page-title">{title}</h2>
         <p className="adm-page-desc">{children}</p>
       </header>
-      <SecurityTabs />
     </>
   );
 }

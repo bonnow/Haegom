@@ -120,7 +120,7 @@ export default function ModelsPage() {
   return (
     <div className="adm-page wide">
       <header className="adm-page-header">
-        <h2 className="adm-page-title">AI 모델</h2>
+        <h2 className="adm-page-title">모델 · 맡길 일</h2>
         <p className="adm-page-desc">
           해곰은 기본으로 내장 Ollama 서버에서 돌아가요. Ollama 서버를 더 연결하거나 외부 서비스(OpenAI 호환 API, Anthropic Claude, Google Gemini, Azure OpenAI)를 연결하세요. 답변은 기본으로 해곰이 질문마다 골라요.
         </p>

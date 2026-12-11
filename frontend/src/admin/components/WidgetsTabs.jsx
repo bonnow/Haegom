@@ -1,18 +1,4 @@
-import { NavLink } from 'react-router-dom';
-
-// 관리자 > Widgets 하위 탭
+// 탭은 이제 설정 화면의 틀이 그린다 (admin/AdminLayout.jsx · adminNav.js). 이 자리는 비워 둔다
 export default function WidgetsTabs() {
-  return (
-    <nav className="adm-tabs" aria-label="위젯 설정">
-      <NavLink to="/admin/widgets" end className={({ isActive }) => (isActive ? 'adm-tab active' : 'adm-tab')}>
-        기본 배치
-      </NavLink>
-      <NavLink to="/admin/widgets/content" className={({ isActive }) => (isActive ? 'adm-tab active' : 'adm-tab')}>
-        포털 내용
-      </NavLink>
-      <NavLink to="/admin/widgets/custom" className={({ isActive }) => (isActive ? 'adm-tab active' : 'adm-tab')}>
-        직접 만든 위젯
-      </NavLink>
-    </nav>
-  );
+  return null;
 }

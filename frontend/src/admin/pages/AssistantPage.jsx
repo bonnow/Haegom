@@ -307,7 +307,7 @@ export default function AssistantPage() {
   return (
     <div className="adm-page wide">
       <header className="adm-page-header">
-        <h2 className="adm-page-title">연결</h2>
+        <h2 className="adm-page-title">해곰이 일하는 방식</h2>
         <p className="adm-page-desc">
           해곰은 질문을 읽고, 어떤 도구를 부를지 정하고, 연결한 시스템이 돌려준 내용으로 답해요.
         </p>

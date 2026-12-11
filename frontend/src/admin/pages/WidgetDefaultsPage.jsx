@@ -95,7 +95,7 @@ export default function WidgetDefaultsPage() {
   return (
     <div className="adm-page wide">
       <header className="adm-page-header">
-        <h2 className="adm-page-title">위젯</h2>
+        <h2 className="adm-page-title">기본 배치</h2>
         <p className="adm-page-desc">
           모든 직원이 처음 보는 홈 화면을 정해요. 위젯을 따로 바꾸지 않은 사람에게는 바로 적용돼요. 잠근 위젯은 모두의 화면에 들어가고 뺄 수 없지만, 옮기거나 크기를 바꿀 수는 있어요.
         </p>
