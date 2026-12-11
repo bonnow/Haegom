@@ -66,6 +66,9 @@ function haegomEvents(user, fromMs, toMs) {
       .map((e) => ({
         subject: e.title,
         start: e.start,
+        // 날짜와 시각은 사무실 시간으로 미리 적어 준다 — 보는 사람의 기기 시간대에 따라 달라지지 않게
+        day: String(e.start).slice(0, 10),
+        timeLabel: e.allDay === true ? "종일" : formatTime(e.start),
         allDay: e.allDay === true,
         location: e.location || "",
         organizer: (e.customer && e.customer.name) || (e.where === "shared" ? "공용 일정" : "내 일정"),

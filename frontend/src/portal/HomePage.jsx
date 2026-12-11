@@ -14,7 +14,8 @@ import { BrandMark, Icon } from '../brand/Brand';
 // 무언가를 바꾸는 동작은 실행 전에 확인 카드를 보여준다
 // ==========================================
 // 처음 화면의 말 걸기 예시 — 누르면 입력창에 채워질 뿐, 바로 보내지는 않는다
-const STARTERS = ['오늘 일정 알려줘', '안 읽은 메일 정리해줘', '내가 올린 요청 어디까지 됐어?'];
+// 어느 회사에서나 통하는 것만 (특정 업무 시스템이 있어야 하는 말은 넣지 않는다)
+const STARTERS = ['오늘 일정 알려줘', '안 읽은 메일 정리해줘', '이번 주 할 일 정리해줘'];
 
 export default function HomePage() {
   const { user } = useAuth();
@@ -41,6 +42,23 @@ export default function HomePage() {
     if (inputRef.current) inputRef.current.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [returnedN]);
+
+  // 글의 양에 맞춰 입력 칸 높이를 맞춘다 (최대 높이는 CSS 가 정하고, 넘으면 칸 안에서 스크롤)
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [query]);
+
+  function handleKeyDown(event) {
+    // 한글을 조합하는 중의 Enter 는 글자를 확정하는 것이다 — 보내지 않는다
+    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    if (!query.trim() || chat.busy) return;
+    chat.send(query);
+    setQuery('');
+  }
 
   function handleSubmit(event) {
     event.preventDefault();
@@ -187,13 +205,15 @@ export default function HomePage() {
       <div className="minimal-input-area">
         {/* "새 대화" 단추는 옆 메뉴로 옮겼다 (2026-12-09) */}
         <form className="minimal-search-bar" onSubmit={handleSubmit}>
-          <input
-            type="text"
+          {/* 여러 줄을 쓸 수 있다: Enter 는 보내기, Shift+Enter 는 줄바꿈. 글이 늘면 칸이 따라 커진다 */}
+          <textarea
+            rows={1}
             className="minimal-input"
             aria-label="해곰에게 할 말"
             placeholder={lastMessage && lastMessage.pending ? '다른 말을 해도 돼요…' : temporary ? '남지 않는 대화예요 — 해곰에게 말해 보세요' : '해곰에게 말해 보세요'}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={handleKeyDown}
             disabled={chat.busy}
             ref={inputRef}
           />

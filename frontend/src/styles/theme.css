@@ -219,7 +219,25 @@ h1, h2, h3 {
   font-size: 17px;
   padding: 12px 0;
   color: var(--ds-ink);
+  /* 여러 줄 입력 칸 — 전역 textarea 규칙(최소 높이 120px · 테두리 · 흰 바탕)을 지운다 */
+  width: auto;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-family: inherit;
+  line-height: 1.45;
+  resize: none;
+  max-height: 200px;
+  overflow-y: auto;
+  margin: 0;
+  min-width: 0;
 }
+.minimal-input:focus { box-shadow: none; border: 0; } /* 테두리는 바깥 칸(.minimal-search-bar)이 그린다 */
+/* 여러 줄이 되면 보내기 단추는 아래쪽에 붙는다 */
+.minimal-search-bar { align-items: flex-end; border-radius: 28px; }
+/* 보낸 글의 줄바꿈을 그대로 보여 준다 */
+.minimal-bubble.user { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .minimal-input::placeholder {
   color: var(--ds-ink-3);

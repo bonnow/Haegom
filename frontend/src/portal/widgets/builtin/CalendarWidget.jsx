@@ -21,7 +21,7 @@ export default function CalendarWidget() {
   const eventsByDay = useMemo(() => {
     const map = new Map();
     for (const event of (data && data.events) || []) {
-      const key = dayKey(event.start);
+      const key = event.day || dayKey(event.start);
       if (!key) continue;
       if (!map.has(key)) map.set(key, []);
       map.get(key).push(event);
@@ -82,7 +82,7 @@ export default function CalendarWidget() {
             .sort((a, b) => (toDate(a.start) || 0) - (toDate(b.start) || 0))
             .map((event, index) => (
               <li key={`${event.subject}-${index}`} className="w-row">
-                <span className="w-cal-time">{event.allDay ? '종일' : shortTime(event.start)}</span>
+                <span className="w-cal-time">{event.timeLabel || (event.allDay ? '종일' : shortTime(event.start))}</span>
                 <div className="w-row-main">
                   <ExternalLink className="w-row-title" href={event.joinUrl || event.url}>
                     {event.subject}
