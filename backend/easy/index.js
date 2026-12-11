@@ -42,6 +42,7 @@ const lanAccess = require("../system/lanAccess");
 const outsideAccess = require("../system/outsideAccess");
 const mfaPolicy = require("../auth/mfa");
 const { requireOwner } = require("../auth/middleware");
+const localUse = require("../llm/localUse");
 const qr = require("../auth/qr");
 
 const MODE_DOC = "app.experience";
@@ -757,10 +758,23 @@ function createRouter() {
         planner: { ...planner.status(), advice: planner.adviseFor(hardware) },
         engine,
         job: running,
+        // 이 PC 를 어떻게 쓰는지 — 모델을 메모리에 얼마나 둘지 (llm/localUse.js)
+        localUse: await localUse.status().catch(() => ({ use: localUse.use(), models: [] })),
         // 지금 연결되어 있는 바깥 AI
         connected: connectedAis(),
         external: Object.entries(profile.EXTERNAL_PROVIDERS).map(([id, p]) => ({ id, title: p.title, keyHint: p.keyHint, keyUrl: p.keyUrl, custom: Boolean(p.custom) })),
       });
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+
+  // 이 PC 를 어떻게 쓰나요? — 해곰 전용 / 다른 일도 같이 / 메모리 아끼기
+  router.put("/ai/local-use", async (req, res) => {
+    try {
+      const use = await localUse.set(String((req.body && req.body.use) || ""), { updatedBy: req.user.username });
+      await record(req, "easy.ai.local_use", { use });
+      res.json({ use });
     } catch (err) {
       fail(res, err);
     }

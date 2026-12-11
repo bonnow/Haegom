@@ -1823,3 +1823,9 @@
 .voice-engine legend { padding: 0; font-size: 0.9rem; font-weight: 600; float: left; width: 100%; margin-bottom: 2px; }
 .voice-engine label:first-of-type { border-top: 0; clear: both; }
 .voice-engine label.disabled { opacity: 0.55; cursor: default; }
+
+/* 이 PC 를 어떻게 쓰나요? — 지금 메모리에 올라와 있는지 */
+.local-use-now { list-style: none; margin: 12px 0 0; padding: 12px 0 0; border-top: 1px solid #eef0f4; display: grid; gap: 6px; font-size: 0.9rem; color: #5b6475; }
+.local-use-now li { display: flex; align-items: center; gap: 8px; }
+.local-use-dot { width: 8px; height: 8px; border-radius: 50%; background: #c5cad6; flex: none; }
+.local-use-dot.on { background: #12a150; }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, getErrorMessage } from '../../lib/api';
+import LocalUseCard from './LocalUseCard';
 
 const PHASE_TEXT = {
   'engine-download': 'AI 를 돌릴 엔진을 받는 중이에요',
@@ -299,6 +300,7 @@ export default function EasyAiPage() {
       </header>
 
       <ConnectedAi current={current} connected={connected} running={running} onChangeKey={changeKey} onDisconnect={disconnect} busyId={disconnecting} planner={planner} />
+      <LocalUseCard localUse={view.localUse} onChanged={load} />
       {now.tone === 'error' && (
         <div className="adm-alert error" role="status">
           <strong>{now.title}</strong>

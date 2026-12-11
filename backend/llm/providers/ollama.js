@@ -41,10 +41,28 @@ async function listRunning(connection) {
   try {
     const res = await call(connection, "/api/ps", { timeoutMs: 5000 });
     const data = await readJson(res, "running models", LABEL);
-    return (data.models || []).map((m) => ({ name: m.name || m.model, sizeVramBytes: m.size_vram || 0 }));
+    return (data.models || []).map((m) => ({ name: m.name || m.model, sizeVramBytes: m.size_vram || 0, sizeBytes: m.size || 0 }));
   } catch {
     return [];
   }
+}
+
+// 이 PC 를 어떻게 쓰는지에 따른 유지 시간 (llm/localUse.js). 서로 부르는 사이라 쓸 때 불러온다
+function localKeepAlive() {
+  try {
+    return require("../localUse").keepAlive();
+  } catch {
+    return "30m";
+  }
+}
+
+// 모델을 미리 메모리에 올린다 (질문 없이 부르면 엔진이 올리기만 한다).
+//   실제 질문과 같은 창 크기로 올려야 한다 — 다르면 첫 질문에서 다시 올린다
+async function preload(connection, model, keepAlive) {
+  const modelOptions = model.options || {};
+  const numCtx = modelOptions.numCtx || steadyCtx(model.model, MIN_CTX);
+  const res = await call(connection, "/api/generate", { method: "POST", body: { model: model.model, keep_alive: modelOptions.keepAlive || keepAlive, options: { num_ctx: numCtx } }, timeoutMs: 180000 });
+  await readJson(res, "preload", LABEL);
 }
 
 // 모델이 도구 호출(tool calling)을 할 수 있는지.
@@ -237,7 +255,7 @@ async function chat(connection, model, { messages, tools, options = {} }) {
     body.tools = tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }));
   }
   // 엔진은 5분 안 쓰면 모델을 내린다 — 그러면 다음 첫 질문이 모델 올리는 시간만큼 느리다. 따로 정하지 않았으면 30분 둔다
-  body.keep_alive = modelOptions.keepAlive || "30m";
+  body.keep_alive = modelOptions.keepAlive || localKeepAlive();
   // 답의 모양을 정해 준다 (JSON 스키마) — 작업 반장이 쓴다 (llm/planner.js)
   if (options.format) body.format = options.format;
   // 생각 단계 끄기. gpt-oss 는 끌 수 없어서 가장 짧게 둔다 (false 를 보내면 무시하거나 오류를 낸다)
@@ -339,6 +357,7 @@ async function pull(connection, modelName, { onProgress, signal }) {
 
 module.exports = {
   supportsTools,
+  preload,
   // 점검용으로 내보낸다 (npm run history:check)
   _internals: { bucketCtx, contextWindow, toOllamaMessages, roughTokens },
   type: "ollama",
