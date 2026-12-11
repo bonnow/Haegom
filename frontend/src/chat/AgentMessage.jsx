@@ -454,6 +454,17 @@ function HowAnswered({ message, trace }) {
                 </p>
               </li>
             )}
+            {process && process.timeline && process.timeline.length > 0 && (
+              <li>
+                <strong>걸린 시간</strong>
+                <p>
+                  모두 {process.seconds}초 —{' '}
+                  {process.timeline
+                    .map((t) => `${t.kind === 'plan' ? '순서 짜기' : t.kind === 'ai' ? 'AI 답' : '도구'}${t.name ? `(${t.name})` : ''} ${t.seconds}초`)
+                    .join(' · ')}
+                </p>
+              </li>
+            )}
             {steps.length > 0 && (
               <li>
                 <strong>한 일</strong>

@@ -617,6 +617,7 @@ async function processCalls(conversation, calls, context, turn, approvedIndex = 
       return true;
     }
 
+    const toolAt = Date.now();
     const outcome = entry.builtin
       ? await runBuiltin(entry, checked.value, context, { conversationId: conversation.id, mailReady: Object.values(toolset.byName).some((e) => e.action && e.action.name === "send_mail") })
       : await toolsLib.execute(entry, checked.value, {
@@ -625,6 +626,7 @@ async function processCalls(conversation, calls, context, turn, approvedIndex = 
           confirmed: entry.state.confirm ? true : null,
           conversationId: conversation.id,
         });
+    spent(turn, "tool", call.name, Date.now() - toolAt);
 
     // 방금 기억해 둔 것 — 답 밑에 "기억했어요 · 취소" 로 보여 준다
     if (entry.builtin && outcome.ok && outcome.result && outcome.result.remembered) {
@@ -1001,6 +1003,13 @@ function newTurn() {
   return { emptyStages: [], emptyStage: null, correctionKinds: [], steps: [], rounds: 0, toolCalls: 0, corrections: 0, discovered: [], cards: [], sources: { searches: [], items: [] }, followUps: [], flattened: false, selection: null, modelCalls: 0, models: [], usage: { promptTokens: 0, completionTokens: 0, costUsd: 0 }, startedAt: Date.now() };
 }
 
+// 어디서 시간을 썼는지 — 느릴 때 추측하지 않고 숫자로 본다 (답 위의 "어떻게 답했는지" 와 서버 기록에 나온다)
+function spent(turn, kind, name, ms) {
+  if (!turn) return;
+  if (!turn.timeline) turn.timeline = [];
+  if (turn.timeline.length < 40) turn.timeline.push({ kind, name: String(name || "").slice(0, 60), ms: Math.max(0, Math.round(ms)) });
+}
+
 function addUsage(turn, response) {
   turn.modelCalls++;
   const u = response.usage || {};
@@ -1033,6 +1042,7 @@ async function planRoute(conversation, turn, toolset, { replan = true } = {}) {
       if (made.steps) {
         console.log(`[Haegom][planner] ${made.by === "rule" ? "규칙" : `${made.model} ${(made.ms / 1000).toFixed(1)}초`}: ${planner.describe(made)}`);
         if (made.usage) addUsage(turn, { usage: made.usage });
+        if (made.by !== "rule") spent(turn, "plan", made.model || "", made.ms || 0);
       } else if (made.why !== "no_planner") {
         console.warn(`[Haegom][planner] 순서를 짜지 못해 규칙으로 갑니다 (${made.why})`);
       }
@@ -1080,7 +1090,9 @@ async function runLoop(conversation, context, turn) {
     const toolset = await offeredToolset(full, conversation, context, turn);
     await conversations.renew(conversation);
     stop.check();
+    const askedAt = Date.now();
     const response = await modelStep(conversation, toolset, context, exhausted, correction, turn);
+    spent(turn, "ai", response.model || response.modelId || "", Date.now() - askedAt);
     stop.check(); // 끊긴 호출을 "실패" 로 보고 다른 AI 로 넘어갔더라도 여기서 그만둔다
     correction = null;
     addUsage(turn, response);
@@ -1293,6 +1305,15 @@ function processView(turn) {
   }
   if (Array.isArray(route.reasons) && route.reasons.length) view.reasons = route.reasons.slice(0, 4);
   if (route.why) view.why = route.why;
+  if (Array.isArray(turn.timeline) && turn.timeline.length) {
+    const sec = (ms) => Math.round(ms / 100) / 10;
+    view.timeline = turn.timeline.map((t) => ({ kind: t.kind, name: t.name, seconds: sec(t.ms) }));
+    const sum = (kind) => sec(turn.timeline.filter((t) => t.kind === kind).reduce((a, t) => a + t.ms, 0));
+    if (!turn.timeLogged) {
+      turn.timeLogged = true;
+      console.log(`[Haegom][time] 모두 ${view.seconds}초 = 순서 ${sum("plan")} + AI ${sum("ai")} (${turn.timeline.filter((t) => t.kind === "ai").length}번) + 도구 ${sum("tool")} | ${turn.timeline.map((t) => `${t.kind}:${t.name} ${sec(t.ms)}`).join(", ")}`);
+    }
+  }
   // 답을 고쳐 쓰게 한 일이 있었으면 그것도 적는다 (예: 찾아보지 않고 답해서 다시 시켰다)
   if (Array.isArray(turn.correctionKinds) && turn.correctionKinds.length) view.corrections = [...new Set(turn.correctionKinds)].slice(0, 4);
   return view;
