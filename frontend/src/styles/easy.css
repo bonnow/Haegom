@@ -1017,25 +1017,58 @@
 }
 
 /* ---------- 설정 메뉴: 큰 갈래 → 세부 메뉴 (admin/adminNav.js) ---------- */
-.settings-nav .nav-cat { margin-top: 18px; }
-.settings-nav .nav-cat-label {
-  display: block;
-  margin: 0 12px 4px;
-  font-size: 12.5px;
-  font-weight: 700;
-  letter-spacing: 0.01em;
+/* 갈래 이름은 세부 메뉴보다 크고 굵게 — 눌러서 접고 편다 */
+.settings-nav .nav-fold-all {
+  align-self: flex-end;
+  margin: 0 8px 6px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
   color: var(--ds-ink-3, #6b7385);
-  text-decoration: none;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
 }
-.settings-nav .nav-cat.open .nav-cat-label { color: var(--ds-ink-1, #1c2333); }
-.settings-nav .nav-cat-items { display: flex; flex-direction: column; }
+.settings-nav .nav-fold-all:hover { background: rgba(28, 35, 51, 0.06); color: var(--ds-ink-1, #1c2333); }
+.app-container.easy .sidebar .nav-item.nav-top { font-size: 16px; font-weight: 700; color: var(--ds-ink-1, #1c2333); }
+.settings-nav .nav-cat { margin-top: 10px; }
+.settings-nav .nav-cat-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin: 0;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ds-ink-1, #1c2333);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+.settings-nav .nav-cat-label:hover { background: rgba(28, 35, 51, 0.06); }
+.settings-nav .nav-cat-label:focus-visible, .settings-nav .nav-fold-all:focus-visible { outline: 2px solid var(--ds-accent, #2b4eff); outline-offset: 1px; }
+.settings-nav .nav-cat.current .nav-cat-label { color: var(--ds-accent-ink, #1f3bd6); }
+.settings-nav .nav-cat-chevron { flex: none; color: var(--ds-ink-3, #6b7385); transition: transform 0.15s ease; }
+.settings-nav .nav-cat:not(.open) .nav-cat-chevron { transform: rotate(-90deg); }
+.settings-nav .nav-cat-items { display: flex; flex-direction: column; padding-left: 8px; }
+.settings-nav .nav-cat-items[hidden] { display: none; }
 .app-container.easy .sidebar .nav-item.sub {
-  font-size: 14px;
+  font-size: 14.5px;
+  font-weight: 500;
   padding-top: 7px;
   padding-bottom: 7px;
   color: var(--ds-ink-2, #4a5263);
 }
-.app-container.easy .sidebar .nav-item.sub.active { color: var(--ds-accent-ink, #1f3bd6); }
+.app-container.easy .sidebar .nav-item.sub.active { color: var(--ds-accent-ink, #1f3bd6); font-weight: 600; }
+@media (prefers-reduced-motion: reduce) {
+  .settings-nav .nav-cat-chevron { transition: none; }
+}
 
 /* 지금 어디인지 한 줄 + 그 메뉴의 탭 */
 .settings-where { max-width: 880px; margin: 0 0 20px; padding: 0; }
@@ -1044,12 +1077,12 @@
 .settings-tabs { margin: 12px 0 0; }
 
 @media (max-width: 760px) {
-  /* 좁은 화면: 갈래 이름이 단추가 되고, 지금 갈래의 세부 메뉴만 그 아래 한 줄로 보인다 */
+  /* 좁은 화면: 갈래 이름이 한 줄로 서고, 펼친 갈래의 세부 메뉴가 그 아래 줄로 내려온다 */
+  .settings-nav .nav-fold-all { order: -1; margin: 0 0 0 auto; }
   .settings-nav .nav-cat { margin-top: 0; display: contents; }
-  .settings-nav .nav-cat-label { margin: 0; padding: 10px 14px; min-height: 44px; display: flex; align-items: center; border-radius: 8px; font-size: 15px; font-weight: 600; color: var(--ds-ink-2, #4a5263); }
-  .settings-nav .nav-cat.open .nav-cat-label { background: var(--ds-accent-soft, #eef2ff); color: var(--ds-accent-ink, #1f3bd6); }
-  .settings-nav .nav-cat-items { display: none; }
-  .settings-nav .nav-cat.open .nav-cat-items { display: flex; flex-direction: row; flex-wrap: wrap; order: 9; width: 100%; gap: 4px; padding-top: 6px; border-top: 1px solid var(--ds-line, #e3e7ef); }
+  .settings-nav .nav-cat-label { width: auto; min-height: 44px; padding: 10px 12px; gap: 4px; font-size: 15px; }
+  .settings-nav .nav-cat.current .nav-cat-label { background: var(--ds-accent-soft, #eef2ff); }
+  .settings-nav .nav-cat-items { flex-direction: row; flex-wrap: wrap; order: 9; width: 100%; gap: 4px; padding: 6px 0 0; border-top: 1px solid var(--ds-line, #e3e7ef); }
   .settings-nav .admin-sidebar-footer { order: 10; }
 }
 
