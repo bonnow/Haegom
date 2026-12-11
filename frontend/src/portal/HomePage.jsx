@@ -1,4 +1,6 @@
 import { useEffect, useRef } from 'react';
+import { useVoice } from '../chat/useVoice';
+import { yesNo } from '../chat/voiceText';
 import { useOutletContext } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth';
 import AgentMessage from '../chat/AgentMessage';
@@ -34,6 +36,41 @@ export default function HomePage() {
     }
   }, [chat.messages.length, chat.busy, lastMessage]);
 
+  // 음성 — 말로 시키고 소리로 듣기 (chat/useVoice.js)
+  const spokeLast = useRef(false); // 방금 것을 말로 물었나 → 그 답은 소리로도 읽는다
+  const awaiting = useRef(null); // 말로 "네 / 아니요" 를 기다리는 확인 카드의 메시지
+  const spokenKey = useRef('');
+  const voice = useVoice({
+    onInterim: (text) => setQuery(text),
+    onCommand: (text) => {
+      setQuery('');
+      const waiting = awaiting.current;
+      awaiting.current = null;
+      spokeLast.current = true;
+      const answer = waiting ? yesNo(text) : null;
+      if (answer) chat.confirm(waiting.id, answer === 'yes');
+      else chat.send(text); // 네 · 아니요가 아니면 새로 시킨 말이다 (기다리던 확인은 취소된다)
+    },
+  });
+
+  // 말로 물은 것의 답이 오면 소리로 읽는다. 확인이 필요하면 무엇을 할지 읽어 주고 "네 / 아니요" 를 듣는다
+  const lastKey = lastMessage ? `${lastMessage.id}:${lastMessage.pending ? lastMessage.pending.id : 'done'}:${lastMessage.deciding || ''}` : '';
+  useEffect(() => {
+    if (chat.busy || !lastMessage || lastMessage.role === 'user' || !spokeLast.current || spokenKey.current === lastKey) return;
+    spokenKey.current = lastKey;
+    spokeLast.current = false;
+    if (lastMessage.pending) {
+      const what = lastMessage.pending.summary || lastMessage.pending.label || '이 일';
+      voice.speak(`${what}. 이대로 할까요? 네, 또는 아니요 라고 말해 주세요.`, () => {
+        awaiting.current = lastMessage;
+        voice.listenOnce();
+      });
+    } else if (lastMessage.content) {
+      voice.speak(lastMessage.content);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastKey, chat.busy]);
+
   // 멈춰서 돌아온 질문은 입력 칸에 다시 넣어 준다 (고쳐서 다시 보낼 수 있게)
   const returnedN = chat.returned ? chat.returned.n : 0;
   useEffect(() => {
@@ -56,16 +93,35 @@ export default function HomePage() {
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
     event.preventDefault();
     if (!query.trim() || chat.busy) return;
+    typed();
     chat.send(query);
     setQuery('');
+  }
+
+  // 글로 보내면 읽던 소리를 멈추고, 그 답은 읽지 않는다
+  function typed() {
+    spokeLast.current = false;
+    awaiting.current = null;
+    voice.hush();
   }
 
   function handleSubmit(event) {
     event.preventDefault();
     if (!query.trim() || chat.busy) return;
+    typed();
     chat.send(query);
     setQuery('');
   }
+
+  const voiceLine = voice.problem
+    ? voice.problem
+    : voice.speaking
+      ? '말하는 중이에요'
+      : voice.mode === 'command'
+        ? '듣고 있어요… 말씀하세요'
+        : voice.mode === 'wake'
+          ? `“${voice.settings.name}아” 하고 불러 보세요`
+          : '';
 
   const canBeTemporary = user.kind !== 'external' && typeof chat.setTemporary === 'function';
   const temporary = Boolean(chat.temporary);
@@ -204,6 +260,17 @@ export default function HomePage() {
 
       <div className="minimal-input-area">
         {/* "새 대화" 단추는 옆 메뉴로 옮겼다 (2026-12-09) */}
+        {voiceLine && (
+          <p className={`voice-line${voice.problem ? ' problem' : ''}`} role="status" aria-live="polite">
+            <span className={`voice-dot${voice.mode === 'command' ? ' live' : ''}`} aria-hidden="true" />
+            {voiceLine}
+            {voice.speaking && (
+              <button type="button" onClick={voice.hush}>
+                그만 읽기
+              </button>
+            )}
+          </p>
+        )}
         <form className="minimal-search-bar" onSubmit={handleSubmit}>
           {/* 여러 줄을 쓸 수 있다: Enter 는 보내기, Shift+Enter 는 줄바꿈. 글이 늘면 칸이 따라 커진다 */}
           <textarea
@@ -217,6 +284,11 @@ export default function HomePage() {
             disabled={chat.busy}
             ref={inputRef}
           />
+          {voice.supported && !chat.busy && (
+            <button type="button" className={`minimal-mic-btn${voice.mode === 'command' ? ' on' : ''}`} onClick={voice.toggle} aria-pressed={voice.mode === 'command'} aria-label={voice.mode === 'command' ? '듣기 그만' : '말로 하기'} title="말로 하기">
+              <Icon name="mic" size={20} />
+            </button>
+          )}
           {chat.canStop ? (
             <button type="button" className="minimal-send-btn minimal-stop-btn" onClick={chat.stop} disabled={chat.stopping} aria-label="멈추기" title="멈추기">
               <span className="minimal-stop-square" aria-hidden="true" />

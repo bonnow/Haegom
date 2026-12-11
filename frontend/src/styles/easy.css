@@ -1806,3 +1806,20 @@
 .adm-tab.account-tab { margin: 0 0 -1px; background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: #475569; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 .adm-tab.account-tab:hover { background: none; color: #1c2333; }
 .adm-tab.account-tab.active { color: #1d4ed8; border-bottom-color: #2563eb; }
+
+/* 내 계정 › 음성 */
+.voice-row, .voice-engine label { display: flex; align-items: flex-start; gap: 10px; padding: 12px 0; border-top: 1px solid #eef0f4; cursor: pointer; }
+/* 전역 input 규칙(너비 100%)이 체크 칸을 한 줄 가득 늘이지 않게 */
+.voice-row input, .voice-engine input { width: auto; min-width: 16px; height: 16px; margin: 4px 0 0; padding: 0; flex: none; box-shadow: none; }
+.voice-row span, .voice-engine label span { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.voice-row small, .voice-engine small, .voice-hint { font-size: 0.86rem; color: #5b6475; line-height: 1.5; }
+.voice-name { display: grid; gap: 6px; padding: 14px 0; border-top: 1px solid #eef0f4; }
+.voice-name > label { font-size: 0.9rem; font-weight: 600; }
+.voice-name-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.voice-name-row input { width: 140px; margin: 0; padding: 8px 12px; border: 1px solid #d5d9e2; border-radius: 10px; font: inherit; }
+.voice-name-row button { margin: 0; }
+.voice-hint { margin: 0; }
+.voice-engine { margin: 0; padding: 14px 0 0; border: 0; border-top: 1px solid #eef0f4; }
+.voice-engine legend { padding: 0; font-size: 0.9rem; font-weight: 600; float: left; width: 100%; margin-bottom: 2px; }
+.voice-engine label:first-of-type { border-top: 0; clear: both; }
+.voice-engine label.disabled { opacity: 0.55; cursor: default; }

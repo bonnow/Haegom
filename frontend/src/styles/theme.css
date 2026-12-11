@@ -263,6 +263,18 @@ h1, h2, h3 {
   cursor: default;
 }
 
+/* 말로 하기 — 마이크 단추와 상태 한 줄 */
+.minimal-mic-btn { width: 46px; height: 46px; flex-shrink: 0; margin: 0 6px 0 0; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 50%; background: transparent; color: var(--ds-ink-2); cursor: pointer; }
+.minimal-mic-btn:hover { background: var(--ds-ground-2); color: var(--ds-ink); }
+.minimal-mic-btn.on { background: #e5484d; color: #fff; animation: voice-pulse 1.4s ease-in-out infinite; }
+@keyframes voice-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(229, 72, 77, 0.45); } 50% { box-shadow: 0 0 0 9px rgba(229, 72, 77, 0); } }
+.voice-line { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0 0 8px; font-size: 13.5px; color: var(--ds-ink-2); }
+.voice-line.problem { color: #b42318; }
+.voice-line button { margin: 0; padding: 2px 10px; border: 1px solid var(--ds-line); border-radius: 999px; background: #fff; color: var(--ds-ink-2); font: inherit; font-size: 12.5px; cursor: pointer; }
+.voice-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ds-ink-3); }
+.voice-dot.live { background: #e5484d; }
+@media (prefers-reduced-motion: reduce) { .minimal-mic-btn.on { animation: none; } }
+
 /* 답을 기다리는 동안 보내기 단추는 멈추기 단추가 된다 */
 .minimal-stop-btn { background: var(--ds-ink-1, #1c2333); display: inline-flex; align-items: center; justify-content: center; }
 .minimal-stop-btn:hover:not(:disabled) { background: #000; }

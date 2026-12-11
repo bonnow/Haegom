@@ -7,6 +7,7 @@ import RoutinesCard from './RoutinesCard';
 import ProfileCard from './ProfileCard';
 import MemoryCard from './MemoryCard';
 import ActionsCard from './ActionsCard';
+import VoiceCard from './VoiceCard';
 import MailCard from './MailCard';
 
 // ==========================================
@@ -18,6 +19,7 @@ const TABS = [
   { id: 'me', label: '나에 대해', staffOnly: true },
   { id: 'auto', label: '알아서 하는 일' },
   { id: 'mail', label: '메일 · 일정', staffOnly: true },
+  { id: 'voice', label: '음성' },
   { id: 'login', label: '로그인 · 보안' },
 ];
 const RANK_LABELS = { owner: '주인', admin: '관리자', member: '직원' };
@@ -95,6 +97,8 @@ export default function AccountPage() {
         )}
 
         {tab === 'mail' && <MailCard />}
+
+        {tab === 'voice' && <VoiceCard />}
 
         {tab === 'login' && !local && (
           <section className="adm-card">
