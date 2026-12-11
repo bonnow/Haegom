@@ -127,6 +127,16 @@ function bucketCtx(wanted) {
   return CTX_STEPS[CTX_STEPS.length - 1];
 }
 
+// 같은 모델을 번갈아 다른 창 크기로 부르면 (작은 순서 짜기 ↔ 도구가 많은 답) 부를 때마다 모델이 다시 올라간다.
+// 한 번 키운 창은 줄이지 않는다 — 모델 이름마다 지금까지 쓴 가장 큰 칸을 기억해 둔다 (해곰을 다시 켜면 처음부터).
+const ctxUsed = new Map();
+function steadyCtx(modelName, ctx) {
+  if (!modelName) return ctx;
+  const kept = Math.max(ctxUsed.get(modelName) || 0, ctx);
+  ctxUsed.set(modelName, kept);
+  return kept;
+}
+
 function contextWindow(modelOptions, parts, outputTokens = 0) {
   if (modelOptions.numCtx) return modelOptions.numCtx;
   const needed = parts.reduce((sum, part) => sum + roughTokens(part), 0);
@@ -164,7 +174,7 @@ async function generate(connection, model, { prompt, system, format, options = {
   if (maxTokens) ollamaOptions.num_predict = maxTokens;
   if (modelOptions.numCtx) ollamaOptions.num_ctx = modelOptions.numCtx;
 
-  ollamaOptions.num_ctx = contextWindow(modelOptions, [prompt, system], ollamaOptions.num_predict);
+  ollamaOptions.num_ctx = modelOptions.numCtx || steadyCtx(model.model, contextWindow(modelOptions, [prompt, system], ollamaOptions.num_predict));
   const body = { model: model.model, prompt, stream: false, options: ollamaOptions };
   if (system) body.system = system;
   if (format === "json") body.format = "json";
@@ -221,7 +231,7 @@ async function chat(connection, model, { messages, tools, options = {} }) {
   if (maxTokens) ollamaOptions.num_predict = maxTokens;
   if (modelOptions.numCtx) ollamaOptions.num_ctx = modelOptions.numCtx;
 
-  ollamaOptions.num_ctx = contextWindow(modelOptions, [messages, tools], ollamaOptions.num_predict);
+  ollamaOptions.num_ctx = modelOptions.numCtx || steadyCtx(model.model, contextWindow(modelOptions, [messages, tools], ollamaOptions.num_predict));
   const body = { model: model.model, messages: toOllamaMessages(messages), stream: false, options: ollamaOptions };
   if (tools && tools.length) {
     body.tools = tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }));

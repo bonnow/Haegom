@@ -130,11 +130,14 @@ const SMALL_TALK_WORD =
   "안녕(하세요|하십니까)?|안뇽|하이|ㅎㅇ|hi|hello|hey|좋은(아침|오후|저녁)(이에요|입니다)?|고마워(요)?|고맙(습니다|다)|감사(합니다|해요)?|땡큐|thanks|thankyou|수고(했어요?|하셨습니다|하셨어요|하세요)?|ㅇㅋ|오케이|ok|okay|알겠(어요?|습니다)|넵|네|응|ㅇㅇ|굿|잘자(요)?|bye|잘가(요)?";
 const SMALL_TALK = new RegExp(`^(${SMALL_TALK_WORD})+$`, "i");
 
+// 해곰 자신에 대한 물음 — "너 이름이 뭐니", "넌 누구야", "뭐 할 수 있어". 찾아볼 것이 없다 (재 보니 반장이 이걸 가리는 데만 15초를 썼다, 2026-12-11)
+const ABOUT_ME = /^(너|넌|너는|니|네|당신|당신은)?(의)?(이름(이|은)?(뭐|무엇|머)(니|야|예요|에요|냐|임|지|죠|입니까)?|누구(니|야|세요|냐|예요|에요|지|죠|십니까)?|정체가?뭐(니|야|냐)?|자기소개(좀)?(해줘|해봐|해|부탁해)?(요)?|(뭐|뭘|무엇을|뭐를)(할수있|도와줄수있|해줄수있)(어|니|나|나요|어요|냐|지|습니까)?)$/;
+
 function quick(question) {
   const q = String(question || "").trim();
   if (!q || q.length > 20) return null;
   const bare = q.replace(/해곰(아|이|님)?/g, "").replace(/[ㅎㅋ]{2,}/g, "").replace(/[\s!~.?,^:)(♡♥]+/g, "");
-  if (bare && SMALL_TALK.test(bare)) return [{ tool: "answer", input: "" }];
+  if (bare && (SMALL_TALK.test(bare) || ABOUT_ME.test(bare))) return [{ tool: "answer", input: "" }];
   return null;
 }
 

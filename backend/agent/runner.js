@@ -93,6 +93,28 @@ const UNATTENDED_NOTE =
   "Do not send, post, create or change anything yourself: Haegom delivers your reply to the people chosen when the task was registered. " +
   "Do not offer follow-ups or ask what to do next. If something could not be done, say plainly what and why inside the result.";
 
+// 바로 답하는 말 (인사, "너 이름이 뭐니") — 도구도, 도구 쓰는 법도 주지 않는다.
+//   이 PC 의 AI 는 읽을 것이 짧아야 빨리 답한다: 긴 지시문과 도구 목록을 읽는 데만 수십 초가 든다 (2026-12-11 측정: 한 문장 답에 28초)
+const NEED_TOOLS = "[[NEED_TOOLS]]";
+function buildDirectPrompt({ user, settings }) {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  const now = new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeStyle: "short", timeZone: tz }).format(new Date());
+  const lines = [
+    "You are 해곰 (Haegom), this company's AI assistant. You help people with their work: mail, calendar, reminders, repeating tasks, looking things up in the systems this office connected, and writing.",
+    `Current user: ${user.displayName} (user name: ${user.username})`,
+    `Current date and time: ${now} (${tz})`,
+    "",
+    "The person just said something that needs no lookup (a greeting, thanks, or a question about you). Reply in their language, in one or two short friendly sentences.",
+    `If answering correctly would actually need company data, their mail or calendar, or fresh information from the internet, do not guess — reply with exactly ${NEED_TOOLS} and nothing else.`,
+  ];
+  if (settings && settings.instructions) lines.push("", "Additional instructions from the administrator:", settings.instructions);
+  if (user.kind !== "external") {
+    const about = profile.promptFor(user.username);
+    if (about) lines.push("", about);
+  }
+  return lines.join("\n");
+}
+
 function buildSystemPrompt({ user, settings, toolset, exhausted, correction, planNote, unattended, question, temporary }) {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   const now = new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeStyle: "short", timeZone: tz }).format(new Date());
@@ -281,7 +303,10 @@ async function modelStep(conversation, toolset, context, exhausted, correction, 
   let nudge = plain ? EMPTY_NUDGE : correction;
   // 인터넷이 필요한 질문인데 찾아볼 길이 없다 — 지어내지 말고 그렇게 말하게
   if (!nudge && turn.route && turn.route.needsWeb && !hasWebSearch(toolset)) nudge = NO_WEB_NOTE;
-  const system = buildSystemPrompt({ user: context.user, settings: context.settings, toolset: offered, exhausted, correction: nudge, planNote: turn.route && turn.route.planNote, unattended: context.unattended === true, question: lastUserText(conversation), temporary: conversation.temporary === true });
+  const direct = Boolean(turn.route && turn.route.direct) && !stage && !correction && !exhausted;
+  const system = direct
+    ? buildDirectPrompt({ user: context.user, settings: context.settings })
+    : buildSystemPrompt({ user: context.user, settings: context.settings, toolset: offered, exhausted, correction: nudge, planNote: turn.route && turn.route.planNote, unattended: context.unattended === true, question: lastUserText(conversation), temporary: conversation.temporary === true });
   // 반장이 있는 설치에서 이 PC 가 맡는 일은 간단한 일뿐이다 — 생각 단계 없이 바로 답하게 한다 (켜 두면 수십 초가 든다).
   //   이 PC 의 엔진(Ollama)만 알아듣는 값이라 바깥 AI 에게는 영향이 없다
   const options = turn.route && turn.route.noThink ? { think: false } : undefined;
@@ -1065,6 +1090,8 @@ async function planRoute(conversation, turn, toolset, { replan = true } = {}) {
       mode: plan.mode,
       needsWeb: Boolean(plan.needsWeb),
       noThink: Boolean(head),
+      // 순서가 "바로 답하기" 하나뿐이면 짧은 지시문으로, 도구 없이 답하게 한다
+      direct: Boolean(steps && steps.length === 1 && steps[0].tool === "answer"),
       ...(planned ? { steps, planNote: planner.noteFor(made), planMs: made.ms, plannedBy: made.by, plannerName: made.model || null } : {}),
     };
     // "매주 … 마다" 같은 말이면 반복 작업 등록 도구가 목록에서 빠지면 안 된다 (반장이 없을 때도)
@@ -1087,7 +1114,9 @@ async function runLoop(conversation, context, turn) {
   for (;;) {
     const exhausted = turn.toolCalls >= settings.maxSteps;
     const full = settings.enabled ? buildToolset(context.user, settings, own) : { tools: [], byName: {} };
-    const toolset = await offeredToolset(full, conversation, context, turn);
+    // 바로 답하는 말에는 도구를 고르지도 (검색용 모델을 부른다), 보여 주지도 않는다
+    const direct = Boolean(turn.route && turn.route.direct) && !turn.emptyStage && !correction && !exhausted;
+    const toolset = direct ? { tools: [], byName: {} } : await offeredToolset(full, conversation, context, turn);
     await conversations.renew(conversation);
     stop.check();
     const askedAt = Date.now();
@@ -1098,6 +1127,11 @@ async function runLoop(conversation, context, turn) {
     addUsage(turn, response);
     let calls = response.toolCalls || [];
     const text = String(response.text || "").trim();
+    // 바로 답하라고 했는데 찾아봐야 하는 일이었다 → 도구를 주고 다시 시킨다 (틀린 답을 내보내지 않는다)
+    if (direct && (text.includes(NEED_TOOLS) || calls.length)) {
+      turn.route.direct = false;
+      continue;
+    }
 
     // 글자 하나 없이, 도구 호출도 없이 돌아왔다 — 사다리를 한 칸 내려가서 다시 시킨다
     if (!calls.length && !text) {
