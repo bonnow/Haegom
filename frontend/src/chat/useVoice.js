@@ -47,27 +47,27 @@ export const canSpeak = typeof window !== 'undefined' && 'speechSynthesis' in wi
 /**
  * 마이크를 써도 되는지 브라우저에 직접 묻는다 — 허용 창은 여기서 뜬다.
  * 음성 인식만 바로 켜면 창 없이 거절되는 일이 있고, 왜 안 되는지도 알 수 없다.
- * @returns '' (써도 된다) 또는 사람에게 보여 줄 까닭
+ * @returns why: '' (써도 된다) 또는 사람에게 보여 줄 까닭, blocked: 허용이 꺼져 있어서 안 된다 (다시 켜면 된다)
  */
-export async function askMic() {
+async function micCheck() {
   if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    return '이 주소에서는 브라우저가 마이크를 내주지 않아요. 해곰이 켜진 PC 에서 localhost 주소로 열거나, https 로 시작하는 주소로 열어 주세요.';
+    return { why: '이 주소에서는 브라우저가 마이크를 내주지 않아요. 해곰이 켜진 PC 에서 localhost 주소로 열거나, https 로 시작하는 주소로 열어 주세요.' };
   }
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     stream.getTracks().forEach((track) => track.stop());
-    return '';
+    return { why: '' };
   } catch (error) {
-    if (error && (error.name === 'NotFoundError' || error.name === 'OverconstrainedError')) return '마이크를 찾지 못했어요. 마이크가 연결되어 있는지 봐 주세요.';
-    if (error && error.name === 'NotReadableError') return '다른 프로그램이 마이크를 쓰고 있어서 열지 못했어요.';
+    if (error && (error.name === 'NotFoundError' || error.name === 'OverconstrainedError')) return { why: '마이크를 찾지 못했어요. 마이크가 연결되어 있는지 봐 주세요.' };
+    if (error && error.name === 'NotReadableError') return { why: '다른 프로그램이 마이크를 쓰고 있어서 열지 못했어요.' };
     let state = '';
     try {
       state = (await navigator.permissions.query({ name: 'microphone' })).state;
     } catch {
       // 이 브라우저는 알려 주지 않는다
     }
-    if (state === 'denied') return '이 사이트에서 마이크가 막혀 있어요. 주소 칸 왼쪽의 단추를 눌러 마이크를 "허용" 으로 바꾼 뒤 다시 눌러 주세요.';
-    return '마이크를 쓸 수 없어요. 허용 창이 떴다면 "허용" 을 눌러 주세요. 창이 안 떴다면 컴퓨터 설정에서 이 브라우저의 마이크가 꺼져 있는 거예요 (Mac: 시스템 설정 › 개인정보 보호 및 보안 › 마이크).';
+    if (state === 'denied') return { why: '이 사이트에서 마이크가 막혀 있어요. 주소 칸 왼쪽의 단추를 눌러 마이크를 "허용" 으로 바꾼 뒤 다시 눌러 주세요.', blocked: true };
+    return { why: '마이크를 쓸 수 없어요. 허용 창이 떴다면 "허용" 을 눌러 주세요. 창이 안 떴다면 컴퓨터 설정에서 이 브라우저의 마이크가 꺼져 있는 거예요 (Mac: 시스템 설정 › 개인정보 보호 및 보안 › 마이크).', blocked: true };
   }
 }
 
@@ -87,6 +87,7 @@ export function useVoice({ onInterim, onCommand }) {
   const [mode, setMode] = useState('off');
   const [speaking, setSpeaking] = useState(false);
   const [problem, setProblem] = useState('');
+  const [blocked, setBlocked] = useState(false); // 허용이 꺼져 있다 → "마이크 켜기" 단추를 보여 준다
   const recRef = useRef(null);
   const wantRef = useRef('off'); // 지금 되어 있어야 하는 상태 — 인식이 저절로 끊기면 이것을 보고 다시 켠다
   const speakingRef = useRef(false);
@@ -158,7 +159,10 @@ export function useVoice({ onInterim, onCommand }) {
         } else if (event.error === 'not-allowed') {
           wantRef.current = 'off';
           // 마이크는 허용됐는데도 거절됐다면 브라우저가 음성 인식 자체를 막은 것이다
-          askMic().then((why) => setProblem(why || '이 브라우저는 말 알아듣기를 막아 두었어요. Chrome 이나 Safari 로 열어 주세요.'));
+          micCheck().then((check) => {
+            setBlocked(Boolean(check.blocked));
+            setProblem(check.why || '이 브라우저는 말 알아듣기를 막아 두었어요. Chrome 이나 Safari 로 열어 주세요.');
+          });
         } else if (event.error === 'audio-capture') {
           wantRef.current = 'off';
           setProblem('마이크를 찾지 못했어요.');
@@ -179,6 +183,7 @@ export function useVoice({ onInterim, onCommand }) {
       recRef.current = rec;
       setMode(kind);
       setProblem('');
+      setBlocked(false);
       const go = () => {
         if (recRef.current !== rec) return; // 묻는 사이에 꺼졌다
         try {
@@ -189,13 +194,14 @@ export function useVoice({ onInterim, onCommand }) {
       };
       if (micOkRef.current) return go();
       // 처음 한 번은 마이크부터 묻는다 — 허용 창이 여기서 뜬다
-      askMic().then((why) => {
+      micCheck().then((check) => {
         if (recRef.current !== rec) return;
-        if (why) {
+        if (check.why) {
           recRef.current = null;
           wantRef.current = 'off';
           setMode('off');
-          setProblem(why);
+          setBlocked(Boolean(check.blocked));
+          setProblem(check.why);
           return;
         }
         micOkRef.current = true;
@@ -271,5 +277,5 @@ export function useVoice({ onInterim, onCommand }) {
     [halt]
   );
 
-  return { supported: canListen, mode, speaking, problem, settings, toggle, listenOnce, speak, hush };
+  return { supported: canListen, mode, speaking, problem, blocked, settings, toggle, listenOnce, speak, hush };
 }

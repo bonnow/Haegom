@@ -17,7 +17,8 @@ function securityHeaders(req, res, next) {
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader("X-Frame-Options", "SAMEORIGIN");
   res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
-  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()");
+  // 마이크는 해곰 화면 자신에게만 준다 (말로 시키기) — 안에 끼워 넣은 다른 사이트의 화면은 못 쓴다
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(self), geolocation=(), payment=(), usb=()");
   if (req.secure) res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   // Express 라우팅은 대소문자를 가리지 않는다 — /API/... 도 같은 라우터에 닿으므로 여기서도 같게 본다
   if (req.path.toLowerCase().startsWith("/api/")) {
