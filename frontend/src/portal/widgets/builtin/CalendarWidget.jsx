@@ -3,7 +3,7 @@ import { useWidgetData } from '../useWidgetData';
 import { ExternalLink, WidgetLoading } from './WidgetStates';
 import { dayKey, shortTime, toDate } from './format';
 
-const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
 function monthMatrix(year, month) {
   const first = new Date(year, month, 1);
@@ -11,7 +11,7 @@ function monthMatrix(year, month) {
   return Array.from({ length: 42 }, (_, index) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + index));
 }
 
-// 달력 + 고른 날짜의 일정 (Microsoft 365 가 연결돼 있을 때)
+// 달력 + 고른 날짜의 일정 — 해곰 캘린더의 일정, 연결되어 있으면 Microsoft 365 의 회의도
 export default function CalendarWidget() {
   const { status, data } = useWidgetData('date_picker');
   const today = new Date();
@@ -75,15 +75,14 @@ export default function CalendarWidget() {
       </div>
       <div className="w-cal-agenda">
         <p className="w-cal-agenda-title">{selected.toLocaleDateString('ko-KR', { weekday: 'long', month: 'short', day: 'numeric' })}</p>
-        {!data.calendar && <p className="w-row-meta">Microsoft 365 를 연결하면 회의가 여기에 보여요.</p>}
-        {data.calendar && selectedEvents.length === 0 && <p className="w-row-meta">일정이 없어요.</p>}
+        {selectedEvents.length === 0 && <p className="w-row-meta">일정이 없어요.</p>}
         <ul className="w-list">
           {selectedEvents
             .slice()
             .sort((a, b) => (toDate(a.start) || 0) - (toDate(b.start) || 0))
             .map((event, index) => (
               <li key={`${event.subject}-${index}`} className="w-row">
-                <span className="w-cal-time">{shortTime(event.start)}</span>
+                <span className="w-cal-time">{event.allDay ? '종일' : shortTime(event.start)}</span>
                 <div className="w-row-main">
                   <ExternalLink className="w-row-title" href={event.joinUrl || event.url}>
                     {event.subject}

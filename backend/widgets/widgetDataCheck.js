@@ -176,7 +176,7 @@ async function run() {
   await check("연동이 없으면 not_configured", async () => {
     toolset = toolsetOf();
     const results = await Promise.all(
-      ["requests", "popular_content", "content_author", "inbox_summary", "ticket_details", "create_url"].map((type) =>
+      ["requests", "popular_content", "content_author", "ticket_details", "create_url"].map((type) =>
         data.getWidgetData({ ...user, username: `none-${type}` }, type)
       )
     );
@@ -187,7 +187,22 @@ async function run() {
   await check("일정 위젯은 연동이 없어도 달력을 보여준다", async () => {
     toolset = toolsetOf();
     const result = await data.getWidgetData({ ...user, username: "cal" }, "date_picker");
-    return (result.status === "ok" && result.calendar === false) || JSON.stringify(result);
+    return (result.status === "ok" && result.calendar === true && Array.isArray(result.events)) || JSON.stringify(result);
+  });
+
+  await check("오늘 챙길 것은 업무 시스템이 하나도 없어도 뜬다 (비어 있을 뿐, '연결하세요' 가 아니다)", async () => {
+    toolset = toolsetOf();
+    const result = await data.getWidgetData({ ...user, username: "inbox-none" }, "inbox_summary");
+    return result.status === "empty" || JSON.stringify(result);
+  });
+
+  await check("특정 업무 시스템이 있어야 하는 위젯은 그 시스템을 연결한 회사에서만 고를 수 있다", () => {
+    const catalog = require("./catalog");
+    const types = catalog.getCatalog(user).filter((w) => w.source === "builtin").map((w) => w.type).sort();
+    const general = ["company_updates", "date_picker", "featured_apps", "inbox_summary", "quick_links"];
+    if (types.join(",") !== general.join(",")) return types.join(",");
+    if (catalog.FACTORY_DEFAULT_LAYOUT.some((item) => !general.includes(item.type))) return "기본 배치에 일반 위젯이 아닌 것이 있다";
+    return !catalog.getCatalog(user).some((w) => "needs" in w) || "needs 가 화면으로 나간다";
   });
 
   // ---------- 연동이 있을 때 ----------

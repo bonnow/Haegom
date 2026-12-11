@@ -16,6 +16,7 @@ const BUILTIN_WIDGETS = [
   },
   {
     type: "requests",
+    needs: "servicenow", // 이 시스템이 연결된 회사에서만 보인다
     title: "요청",
     description: "열려 있는 요청과 승인 대기를 한눈에.",
     icon: "☑️",
@@ -34,6 +35,7 @@ const BUILTIN_WIDGETS = [
   },
   {
     type: "ticket_details",
+    needs: "servicenow", // 이 시스템이 연결된 회사에서만 보인다
     title: "내 최근 티켓",
     description: "가장 최근에 올린 열린 티켓과 상태, 그리고 내 승인을 기다리는 것.",
     icon: "🎫",
@@ -43,6 +45,7 @@ const BUILTIN_WIDGETS = [
   },
   {
     type: "create_url",
+    needs: "servicenow", // 이 시스템이 연결된 회사에서만 보인다
     title: "빠른 요청",
     description: "홈 화면에서 두세 줄로 티켓을 올려요.",
     icon: "⚡",
@@ -52,6 +55,7 @@ const BUILTIN_WIDGETS = [
   },
   {
     type: "content_author",
+    needs: "servicenow", // 이 시스템이 연결된 회사에서만 보인다
     title: "지식 문서 작성자",
     description: "지식 문서를 가장 많이 쓰는 사람들. 문서로 부족할 때 물어볼 사람.",
     icon: "✍️",
@@ -61,8 +65,8 @@ const BUILTIN_WIDGETS = [
   },
   {
     type: "inbox_summary",
-    title: "받은 일 요약",
-    description: "승인할 것, 맡은 일, 오늘 회의를 한 목록에.",
+    title: "오늘 챙길 것",
+    description: "오늘 일정과, 연결한 업무 도구에서 내가 처리할 것을 한 목록에.",
     icon: "📥",
     defaultSize: { w: 4, h: 4 },
     minSize: { w: 3, h: 3 },
@@ -71,7 +75,7 @@ const BUILTIN_WIDGETS = [
   {
     type: "date_picker",
     title: "캘린더",
-    description: "날짜를 고르면 그날 일정을 보여 줘요.",
+    description: "달력에서 날짜를 고르면 그날 일정을 보여 줘요 (해곰 캘린더와 연결한 캘린더).",
     icon: "📅",
     defaultSize: { w: 3, h: 5 },
     minSize: { w: 3, h: 4 },
@@ -79,6 +83,7 @@ const BUILTIN_WIDGETS = [
   },
   {
     type: "popular_content",
+    needs: "servicenow", // 이 시스템이 연결된 회사에서만 보인다
     title: "인기 글",
     description: "동료들이 가장 많이 읽는 지식 문서.",
     icon: "📚",
@@ -98,11 +103,27 @@ const BUILTIN_WIDGETS = [
 ];
 
 // 설치 직후(관리자가 아직 기본 레이아웃을 저장하지 않았을 때) 사용할 레이아웃
+//   어느 회사에서든 바로 쓸모 있는 것만 둔다 — 특정 업무 시스템(ServiceNow 등)이 있어야 하는 위젯은 넣지 않는다 (2026-12-11)
 const FACTORY_DEFAULT_LAYOUT = [
-  { i: "company_updates-default", type: "company_updates", x: 0, y: 0, w: 6, h: 4, locked: false },
-  { i: "requests-default", type: "requests", x: 6, y: 0, w: 3, h: 4, locked: false },
-  { i: "featured_apps-default", type: "featured_apps", x: 9, y: 0, w: 3, h: 4, locked: false },
+  { i: "inbox_summary-default", type: "inbox_summary", x: 0, y: 0, w: 5, h: 5, locked: false },
+  { i: "date_picker-default", type: "date_picker", x: 5, y: 0, w: 3, h: 5, locked: false },
+  { i: "quick_links-default", type: "quick_links", x: 8, y: 0, w: 4, h: 3, locked: false },
+  { i: "company_updates-default", type: "company_updates", x: 0, y: 5, w: 8, h: 4, locked: false },
 ];
+
+/** 지금 연결되어 켜져 있는 업무 시스템 종류 — needs 가 있는 위젯을 가리는 데 쓴다 */
+function connectedTypes() {
+  try {
+    return new Set(
+      require("../integrations/store")
+        .listIntegrations()
+        .filter((integration) => integration.enabled !== false)
+        .map((integration) => integration.type)
+    );
+  } catch {
+    return new Set(); // 연결 목록을 못 읽으면 일반 위젯만 보여 준다
+  }
+}
 
 const custom = require("./custom");
 
@@ -113,7 +134,9 @@ const custom = require("./custom");
 function getCatalog(user) {
   // 외부(고객사) 사용자에게는 위젯이 없다 — 홈은 채팅뿐 (auth/external.js)
   if (user && user.kind === "external") return [];
-  const builtin = BUILTIN_WIDGETS.map((w) => ({ ...w, source: "builtin" }));
+  // 특정 업무 시스템이 있어야 하는 위젯은 그 시스템을 연결한 회사에서만 보인다 (없는 회사의 화면을 빈 위젯으로 채우지 않는다)
+  const connected = connectedTypes();
+  const builtin = BUILTIN_WIDGETS.filter((w) => !w.needs || connected.has(w.needs)).map(({ needs: _needs, ...w }) => ({ ...w, source: "builtin" }));
   return [...builtin, ...custom.listPublishedCatalog(user === undefined ? null : user)];
 }
 

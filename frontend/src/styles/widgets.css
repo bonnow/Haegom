@@ -849,7 +849,7 @@ a.w-row-title:hover {
 
 .w-cal-grid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 1px;
 }
 
@@ -861,6 +861,11 @@ a.w-row-title:hover {
 }
 
 .w-cal-day {
+  /* 전역 button 규칙(위 여백 · 안쪽 여백)이 달력 칸을 밀어내지 않게 */
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  font-weight: 500;
   position: relative;
   aspect-ratio: 1;
   min-height: 22px;

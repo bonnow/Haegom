@@ -3,9 +3,11 @@ import { api, getErrorMessage } from '../lib/api';
 
 // ==========================================
 // 해곰 캘린더 — 공용 일정 + 내 일정 (backend/agent/calendar.js)
-//   앞으로 30일을 날짜별로 보여 준다. 여기서 넣고 뺄 수 있고, 대화에서 "15일 3시 김영희 님 미팅 잡아 줘" 라고 해도 된다.
+//   한 달을 달력으로 보여 준다 — 일정이 없어도 날짜는 다 보인다. 날짜를 누르면 그날의 일정이 아래에 나온다.
+//   여기서 넣고 뺄 수 있고, 대화에서 "15일 3시 김영희 님 미팅 잡아 줘" 라고 해도 된다.
 // ==========================================
-const DAYS = 30;
+const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+const MAX_CHIPS = 3; // 한 칸에 보여 주는 일정 수 — 넘으면 "+N"
 const CONFIRM_TEXT = {
   sent: '고객에게 메일을 보냈어요',
   off: '',
@@ -19,7 +21,25 @@ const todayYmd = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul'
 const dayLabel = (ymd) => new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', weekday: 'short' }).format(new Date(`${ymd}T12:00:00+09:00`));
 const timeLabel = (iso) => new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(iso));
 
-const blank = () => ({ title: '', date: todayYmd(), time: '10:00', where: 'shared', customerName: '', customerEmail: '', customerPhone: '', note: '' });
+const pad = (n) => String(n).padStart(2, '0');
+const monthLabel = (year, month) => `${year}년 ${month + 1}월`;
+const shortTime = (iso) => {
+  const [h, m] = iso.slice(11, 16).split(':').map(Number);
+  return `${h < 12 ? '오전' : '오후'} ${h % 12 || 12}${m ? `:${pad(m)}` : '시'}`;
+};
+
+/** 그 달의 달력 칸들 (일요일부터, 주 단위로 꽉 채운다). 날짜 계산은 시간대와 상관없이 숫자로만 한다 */
+function monthCells(year, month) {
+  const offset = new Date(Date.UTC(year, month, 1)).getUTCDay();
+  const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const count = Math.ceil((offset + daysInMonth) / 7) * 7;
+  return Array.from({ length: count }, (_, i) => {
+    const d = new Date(Date.UTC(year, month, 1 - offset + i));
+    return { ymd: `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`, day: d.getUTCDate(), inMonth: d.getUTCMonth() === month, weekday: d.getUTCDay() };
+  });
+}
+
+const blank = (date = todayYmd()) => ({ title: '', date, time: '10:00', where: 'shared', customerName: '', customerEmail: '', customerPhone: '', note: '' });
 
 export default function CalendarPage() {
   const [events, setEvents] = useState([]);
@@ -31,6 +51,12 @@ export default function CalendarPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [removing, setRemoving] = useState(null);
+  // 보고 있는 달과 고른 날
+  const [cursor, setCursor] = useState(() => ({ year: Number(todayYmd().slice(0, 4)), month: Number(todayYmd().slice(5, 7)) - 1 }));
+  const [selected, setSelected] = useState(todayYmd);
+  const cells = monthCells(cursor.year, cursor.month);
+  const rangeFrom = cells[0].ymd;
+  const rangeTo = cells[cells.length - 1].ymd;
 
   // 바뀔 때마다 숫자를 올려서 다시 받는다
   const [version, setVersion] = useState(0);
@@ -38,8 +64,8 @@ export default function CalendarPage() {
 
   useEffect(() => {
     let alive = true;
-    const from = new Date(`${todayYmd()}T00:00:00+09:00`);
-    const to = new Date(from.getTime() + DAYS * 24 * 60 * 60 * 1000);
+    const from = new Date(`${rangeFrom}T00:00:00+09:00`);
+    const to = new Date(new Date(`${rangeTo}T00:00:00+09:00`).getTime() + 24 * 60 * 60 * 1000);
     api
       .get('/agent/calendar', { params: { from: from.toISOString(), to: to.toISOString() } })
       .then((res) => {
@@ -52,7 +78,26 @@ export default function CalendarPage() {
     return () => {
       alive = false;
     };
-  }, [version]);
+  }, [version, rangeFrom, rangeTo]);
+
+  function shiftMonth(delta) {
+    const next = new Date(Date.UTC(cursor.year, cursor.month + delta, 1));
+    setCursor({ year: next.getUTCFullYear(), month: next.getUTCMonth() });
+  }
+  function goToday() {
+    const today = todayYmd();
+    setCursor({ year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) - 1 });
+    setSelected(today);
+  }
+  function pick(cell) {
+    setSelected(cell.ymd);
+    setRemoving(null);
+    if (!cell.inMonth) setCursor({ year: Number(cell.ymd.slice(0, 4)), month: Number(cell.ymd.slice(5, 7)) - 1 });
+  }
+  function openForm() {
+    setForm(blank(selected));
+    setAdding(true);
+  }
 
   async function add(e) {
     e.preventDefault();
@@ -71,6 +116,8 @@ export default function CalendarPage() {
       });
       const c = res.data.event && res.data.event.confirmation;
       setNotice(`넣었어요.${c && CONFIRM_TEXT[c.state] ? ` ${CONFIRM_TEXT[c.state]}.` : ''}`);
+      setSelected(form.date);
+      setCursor({ year: Number(form.date.slice(0, 4)), month: Number(form.date.slice(5, 7)) - 1 });
       setForm(blank());
       setAdding(false);
       load();
@@ -101,6 +148,8 @@ export default function CalendarPage() {
     byDay.get(key).push(ev);
   }
   const booking = form.where === 'shared';
+  const today = todayYmd();
+  const dayEvents = byDay.get(selected) || [];
 
   return (
     <div className="portal-page cal-page">
@@ -110,7 +159,7 @@ export default function CalendarPage() {
           <p className="portal-page-desc">모두가 함께 보는 공용 일정과 내 일정이에요. 대화에서 “15일 3시에 김영희 님 미팅 잡아 줘” 라고 해도 여기에 들어가요.</p>
         </div>
         {!adding && (
-          <button type="button" className="adm-btn primary" id="cal-add-open" onClick={() => setAdding(true)}>
+          <button type="button" className="adm-btn primary" id="cal-add-open" onClick={openForm}>
             일정 넣기
           </button>
         )}
@@ -187,53 +236,108 @@ export default function CalendarPage() {
         </form>
       )}
 
-      {state === 'loading' ? null : state === 'failed' ? (
-        <p className="cal-empty">캘린더를 불러오지 못했어요. 화면을 새로 고쳐 주세요.</p>
-      ) : events.length === 0 ? (
-        <p className="cal-empty">앞으로 {DAYS}일 동안 잡힌 일정이 없어요.</p>
-      ) : (
-        <ol className="cal-days">
-          {[...byDay.entries()].map(([ymd, list]) => (
-            <li key={ymd} className={ymd === todayYmd() ? 'cal-day today' : 'cal-day'}>
-              <h2 className="cal-day-title">
-                {dayLabel(ymd)}
-                {ymd === todayYmd() && <span className="cal-today">오늘</span>}
-              </h2>
-              <ul className="cal-events">
-                {list.map((ev) => (
-                  <li key={ev.id} className="cal-event">
-                    <span className="cal-time">{ev.allDay ? '하루 종일' : timeLabel(ev.start)}</span>
-                    <span className="cal-body">
-                      <strong>{ev.title}</strong>
-                      <small>
-                        {ev.where === 'shared' ? '공용 일정' : '내 일정'}
-                        {ev.customer && ev.customer.name ? ` · ${ev.customer.name}` : ''}
-                        {ev.customer && ev.customer.phone ? ` · ${ev.customer.phone}` : ''}
-                        {ev.note ? ` · ${ev.note}` : ''}
-                        {ev.confirmation && CONFIRM_TEXT[ev.confirmation.state] ? ` · ${CONFIRM_TEXT[ev.confirmation.state]}` : ''}
-                      </small>
-                    </span>
-                    {removing === ev.id ? (
-                      <span className="mail-confirm">
-                        <button type="button" className="adm-btn danger small" onClick={() => remove(ev.id)} disabled={busy}>
-                          빼기
-                        </button>
-                        <button type="button" className="adm-btn secondary small" onClick={() => setRemoving(null)}>
-                          그만두기
-                        </button>
-                      </span>
-                    ) : (
-                      <button type="button" className="adm-btn ghost small" onClick={() => setRemoving(ev.id)} aria-label={`빼기: ${ev.title}`}>
-                        빼기
-                      </button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </li>
+      <section className="cal-month" aria-label={`${monthLabel(cursor.year, cursor.month)} 달력`}>
+        <div className="cal-bar">
+          <h2 className="cal-month-title" aria-live="polite">
+            {monthLabel(cursor.year, cursor.month)}
+          </h2>
+          <div className="cal-bar-buttons">
+            <button type="button" className="cal-nav" onClick={() => shiftMonth(-1)} aria-label="이전 달">
+              ‹
+            </button>
+            <button type="button" className="cal-nav wide" onClick={goToday}>
+              오늘
+            </button>
+            <button type="button" className="cal-nav" onClick={() => shiftMonth(1)} aria-label="다음 달">
+              ›
+            </button>
+          </div>
+        </div>
+        {state === 'failed' && <p className="cal-empty">일정을 불러오지 못했어요. 화면을 새로 고쳐 주세요.</p>}
+        <div className="cal-grid" role="grid">
+          {WEEKDAYS.map((label, index) => (
+            <span key={label} role="columnheader" className={`cal-weekday${index === 0 ? ' sun' : index === 6 ? ' sat' : ''}`}>
+              {label}
+            </span>
           ))}
-        </ol>
-      )}
+          {cells.map((cell) => {
+            const list = byDay.get(cell.ymd) || [];
+            const classes = ['cal-cell'];
+            if (!cell.inMonth) classes.push('outside');
+            if (cell.ymd === today) classes.push('today');
+            if (cell.ymd === selected) classes.push('selected');
+            if (cell.weekday === 0) classes.push('sun');
+            if (cell.weekday === 6) classes.push('sat');
+            return (
+              <button key={cell.ymd} type="button" role="gridcell" className={classes.join(' ')} onClick={() => pick(cell)} aria-pressed={cell.ymd === selected} aria-label={`${dayLabel(cell.ymd)}${list.length ? `, 일정 ${list.length}개` : ''}`}>
+                <span className="cal-date">{cell.day}</span>
+                <span className="cal-chips">
+                  {list.slice(0, MAX_CHIPS).map((ev) => (
+                    <span key={ev.id} className={`cal-chip ${ev.where === 'shared' ? 'shared' : 'mine'}`}>
+                      {!ev.allDay && <em>{shortTime(ev.start)}</em>} {ev.title}
+                    </span>
+                  ))}
+                  {list.length > MAX_CHIPS && <span className="cal-more">+{list.length - MAX_CHIPS}개 더</span>}
+                </span>
+                {list.length > 0 && <span className="cal-dot" aria-hidden="true" />}
+              </button>
+            );
+          })}
+        </div>
+        <p className="cal-legend">
+          <span className="cal-chip shared">공용 일정</span>
+          <span className="cal-chip mine">내 일정</span>
+        </p>
+      </section>
+
+      <section className="cal-day today" aria-label="고른 날의 일정">
+        <h2 className="cal-day-title">
+          {dayLabel(selected)}
+          {selected === today && <span className="cal-today">오늘</span>}
+        </h2>
+        {dayEvents.length === 0 ? (
+          <p className="cal-empty">
+            {state === 'loading' ? '불러오는 중…' : '이 날은 일정이 없어요.'}
+            {state !== 'loading' && !adding && (
+              <button type="button" className="adm-btn ghost small" onClick={openForm}>
+                이 날에 넣기
+              </button>
+            )}
+          </p>
+        ) : (
+          <ul className="cal-events">
+            {dayEvents.map((ev) => (
+              <li key={ev.id} className="cal-event">
+                <span className="cal-time">{ev.allDay ? '하루 종일' : timeLabel(ev.start)}</span>
+                <span className="cal-body">
+                  <strong>{ev.title}</strong>
+                  <small>
+                    {ev.where === 'shared' ? '공용 일정' : '내 일정'}
+                    {ev.customer && ev.customer.name ? ` · ${ev.customer.name}` : ''}
+                    {ev.customer && ev.customer.phone ? ` · ${ev.customer.phone}` : ''}
+                    {ev.note ? ` · ${ev.note}` : ''}
+                    {ev.confirmation && CONFIRM_TEXT[ev.confirmation.state] ? ` · ${CONFIRM_TEXT[ev.confirmation.state]}` : ''}
+                  </small>
+                </span>
+                {removing === ev.id ? (
+                  <span className="mail-confirm">
+                    <button type="button" className="adm-btn danger small" onClick={() => remove(ev.id)} disabled={busy}>
+                      빼기
+                    </button>
+                    <button type="button" className="adm-btn secondary small" onClick={() => setRemoving(null)}>
+                      그만두기
+                    </button>
+                  </span>
+                ) : (
+                  <button type="button" className="adm-btn ghost small" onClick={() => setRemoving(ev.id)} aria-label={`빼기: ${ev.title}`}>
+                    빼기
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { useWidgetData } from '../useWidgetData';
 import { ExternalLink, WidgetError, WidgetLoading, WidgetMessage, WidgetNeedsConnection, WidgetNotConfigured } from './WidgetStates';
 
-// 승인 · 배정된 일 · 오늘 일정 · 내 티켓을 한 줄씩 모아 보여준다
+// 오늘 챙길 것 — 해곰 캘린더의 오늘 일정 + (연결한 업무 시스템이 있으면) 승인 · 맡은 일 · 내 요청
 export default function InboxSummaryWidget({ onStartChat }) {
   const { status, data, error, reload } = useWidgetData('inbox_summary');
 
@@ -9,7 +9,7 @@ export default function InboxSummaryWidget({ onStartChat }) {
   if (status === 'not_configured') return <WidgetNotConfigured what="업무 시스템" />;
   if (status === 'needs_connection') return <WidgetNeedsConnection message={data.message} />;
   if (status === 'error') return <WidgetError message={error} onRetry={reload} />;
-  if (status === 'empty') return <WidgetMessage icon="📥" title="지금 처리할 것이 없어요" hint="승인할 것, 맡은 일, 오늘 회의가 여기에 보여요." />;
+  if (status === 'empty') return <WidgetMessage icon="📥" title="지금 처리할 것이 없어요" hint="오늘 일정과, 연결한 업무 도구에서 내가 처리할 것이 여기에 보여요." />;
 
   return (
     <div className="w-stack">

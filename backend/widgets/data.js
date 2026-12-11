@@ -55,6 +55,30 @@ function needsConnection(...results) {
   return blocked ? { status: "needs_connection", reason: blocked.needsConnection, message: blocked.error, integration: blocked.integration } : null;
 }
 
+/**
+ * 해곰 캘린더(agent/calendar.js)의 일정 — 공용 일정 + 이 사람의 내 일정.
+ * 어느 회사에나 있는 것이라, 업무 시스템을 하나도 연결하지 않아도 위젯에 보여 줄 것이 생긴다.
+ */
+function haegomEvents(user, fromMs, toMs) {
+  try {
+    return require("../agent/calendar")
+      .list(user, { from: new Date(fromMs), to: new Date(toMs) })
+      .map((e) => ({
+        subject: e.title,
+        start: e.start,
+        allDay: e.allDay === true,
+        location: e.location || "",
+        organizer: (e.customer && e.customer.name) || (e.where === "shared" ? "공용 일정" : "내 일정"),
+        url: "/calendar",
+        source: "haegom",
+      }));
+  } catch {
+    return [];
+  }
+}
+const startOfToday = () => new Date(`${new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date())}T00:00:00+09:00`).getTime();
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 // ------------------------------------------
 // 위젯별 데이터 제공자
 // ------------------------------------------
@@ -129,11 +153,16 @@ const providers = {
       call(toolset, user, "servicenow", "assigned_to_me", { limit: 5 }),
       call(toolset, user, "m365", "my_events", { days: 1 }),
     ]);
-    if (mine.missing && approvals.missing && assigned.missing && events.missing) return { status: "not_configured" };
-    const blocked = needsConnection(mine, approvals, assigned, events);
-    if (blocked) return blocked;
+    // 해곰 캘린더의 오늘 일정은 언제나 있다 — 업무 시스템이 하나도 없어도 이 위젯은 쓸모가 있다
+    const today = haegomEvents(user, startOfToday(), startOfToday() + DAY_MS);
+    const nothingConnected = mine.missing && approvals.missing && assigned.missing && events.missing;
+    const blocked = nothingConnected ? null : needsConnection(mine, approvals, assigned, events);
+    if (blocked && !today.length) return blocked;
 
     const highlights = [];
+    for (const item of today) {
+      highlights.push({ kind: "event", icon: "📅", title: item.subject, meta: [item.allDay ? "하루 종일" : formatTime(item.start), item.organizer].filter(Boolean).join(" · "), url: item.url });
+    }
     for (const item of (approvals.ok && approvals.result.approvals) || []) {
       highlights.push({
         kind: "approval",
@@ -153,7 +182,7 @@ const providers = {
       highlights.push({ kind: "ticket", icon: "🎫", title: item.title || item.number, meta: `${item.number} · ${item.state || "open"}`, url: item.url });
     }
 
-    const error = firstError(mine, approvals, assigned, events);
+    const error = nothingConnected ? null : firstError(mine, approvals, assigned, events);
     return {
       status: highlights.length ? "ok" : error ? "error" : "empty",
       error,
@@ -161,7 +190,7 @@ const providers = {
       counts: {
         approvals: ((approvals.ok && approvals.result.approvals) || []).length,
         assigned: ((assigned.ok && assigned.result.tickets) || []).length,
-        events: ((events.ok && events.result.events) || []).length,
+        events: ((events.ok && events.result.events) || []).length + today.length,
         tickets: ((mine.ok && mine.result.tickets) || []).length,
       },
     };
@@ -190,10 +219,18 @@ const providers = {
 
   // ---- 일정 (날짜를 고르면 그 날 일정) ----
   async date_picker(toolset, user) {
+    // 해곰 캘린더(지난 한 달 ~ 앞으로 두 달) + 연결되어 있으면 Microsoft 365 의 회의
+    const own = haegomEvents(user, startOfToday() - 31 * DAY_MS, startOfToday() + 62 * DAY_MS);
     const result = await call(toolset, user, "m365", "my_events", { days: 14 });
-    if (result.missing || result.needsConnection) return { status: "ok", events: [], calendar: false, needsConnection: result.needsConnection || undefined };
-    if (!result.ok) return { status: "ok", events: [], calendar: false, error: result.error };
-    return { status: "ok", calendar: true, timeZone: result.result.timeZone, events: result.result.events || [] };
+    const outside = result.ok ? result.result.events || [] : [];
+    return {
+      status: "ok",
+      calendar: true,
+      events: [...own, ...outside],
+      ...(result.ok && result.result.timeZone ? { timeZone: result.result.timeZone } : {}),
+      ...(result.needsConnection ? { needsConnection: result.needsConnection } : {}),
+      ...(!result.ok && !result.missing && !result.needsConnection ? { error: result.error } : {}),
+    };
   },
 
   // ---- 빠른 요청 ----
@@ -208,7 +245,7 @@ const providers = {
 function formatTime(value) {
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return String(value);
-  return parsed.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return parsed.toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Seoul" });
 }
 
 // ------------------------------------------

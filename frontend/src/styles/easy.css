@@ -1557,7 +1557,7 @@
 
 /* 해곰 캘린더 (portal/CalendarPage.jsx) */
 .cal-page {
-  max-width: 820px;
+  max-width: 1040px;
   margin: 0 auto;
   padding: 84px 24px 64px; /* 왼쪽 위의 해곰 로고 아래에서 시작한다 */
 }
@@ -1595,9 +1595,48 @@
   gap: 12px;
 }
 
+/* 달력 — 일정이 없어도 날짜는 다 보인다 */
+.cal-month { background: #fff; border: 1px solid #e3e7ef; border-radius: 16px; padding: 16px; }
+.cal-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.cal-month-title { margin: 0; font-size: 1.25rem; font-weight: 700; }
+.cal-bar-buttons { display: flex; gap: 6px; }
+.cal-nav { margin: 0; min-width: 36px; height: 36px; padding: 0 10px; border: 1px solid #d5d9e2; border-radius: 10px; background: #fff; color: #1c2333; font: inherit; font-size: 1.1rem; line-height: 1; cursor: pointer; }
+.cal-nav.wide { font-size: 0.9rem; font-weight: 600; }
+.cal-nav:hover { background: #f3f5fa; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-top: 1px solid #e9ecf3; border-left: 1px solid #e9ecf3; }
+.cal-weekday { padding: 8px 0; text-align: center; font-size: 0.8rem; font-weight: 600; color: #6b7385; border-right: 1px solid #e9ecf3; border-bottom: 1px solid #e9ecf3; background: #fafbfd; }
+.cal-weekday.sun, .cal-cell.sun .cal-date { color: #d1434b; }
+.cal-weekday.sat, .cal-cell.sat .cal-date { color: #2b5fd9; }
+.cal-cell { position: relative; margin: 0; min-height: 104px; padding: 6px; display: flex; flex-direction: column; align-items: stretch; gap: 4px; text-align: left; font: inherit; color: #1c2333; background: #fff; border: 0; border-right: 1px solid #e9ecf3; border-bottom: 1px solid #e9ecf3; border-radius: 0; cursor: pointer; overflow: hidden; }
+.cal-cell:hover { background: #f7f9fd; }
+.cal-cell:focus-visible { outline: 2px solid #2b4eff; outline-offset: -2px; }
+.cal-cell.outside { background: #fafbfd; }
+.cal-cell.outside .cal-date, .cal-cell.outside .cal-chip { opacity: 0.45; }
+.cal-cell.selected { background: #f1f4ff; box-shadow: inset 0 0 0 2px #2b4eff; }
+.cal-date { align-self: flex-start; min-width: 26px; height: 26px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; font-size: 0.88rem; font-weight: 600; }
+.cal-cell.today .cal-date { background: #2b4eff; color: #fff; }
+.cal-chips { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.cal-chip { display: block; padding: 2px 6px; border-radius: 6px; font-size: 0.76rem; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-chip em { font-style: normal; font-weight: 600; }
+.cal-chip.shared { background: #e6edff; color: #1f3bd6; }
+.cal-chip.mine { background: #e8f6ee; color: #12683f; }
+.cal-more { font-size: 0.74rem; color: #6b7385; padding-left: 6px; }
+.cal-dot { display: none; }
+.cal-legend { display: flex; gap: 8px; margin: 12px 0 0; }
+.cal-legend .cal-chip { display: inline-block; }
+.cal-day { margin-top: 20px; }
+.cal-empty .adm-btn { margin: 0 0 0 10px; }
+@media (max-width: 760px) {
+  /* 좁은 화면: 칸에는 날짜와 점만, 내용은 아래 목록에서 */
+  .cal-month { padding: 10px; }
+  .cal-cell { min-height: 52px; align-items: center; padding: 6px 2px; }
+  .cal-date { align-self: center; }
+  .cal-chips { display: none; }
+  .cal-dot { display: block; width: 6px; height: 6px; border-radius: 50%; background: #2b4eff; }
+}
+
 .cal-empty {
-  margin: 40px 0;
-  text-align: center;
+  margin: 14px 0;
   color: var(--ds-ink-3, #7b8494);
 }
 
