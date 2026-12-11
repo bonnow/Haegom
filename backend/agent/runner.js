@@ -43,7 +43,7 @@ function buildToolset(user, settings, { unattended = false, temporary = false } 
   // 기억해 두기 (agent/memory.js). 혼자 도는 실행에서는 주지 않는다 — 사람이 한 말이 아닌 것을 적으면 안 된다
   //   임시 대화에서도 주지 않는다 — 남기지 않기로 한 대화다
   const memorySet = unattended || temporary ? { tools: [], byName: {} } : memory.buildToolset(user);
-  // 해곰 캘린더 (agent/calendar.js) — 가게 공용 예약표와 내 일정
+  // 해곰 캘린더 (agent/calendar.js) — 공용 일정와 내 일정
   const calendarSet = calendar.buildToolset(user);
   // 저장한 작업 (agent/actions.js) — "예약이 들어오면 이런 메일을 보내 줘". 혼자 도는 실행과 임시 대화에서는 주지 않는다
   const savedSet = unattended || temporary ? { tools: [], byName: {} } : actions.buildToolset(user);

@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react';
 import { api, getErrorMessage } from '../lib/api';
 
 // ==========================================
-// 해곰 캘린더 — 가게 공용 예약표 + 내 일정 (backend/agent/calendar.js)
-//   앞으로 30일을 날짜별로 보여 준다. 여기서 넣고 뺄 수 있고, 대화에서 "15일 3시 김영희 예약 넣어 줘" 라고 해도 된다.
+// 해곰 캘린더 — 공용 일정 + 내 일정 (backend/agent/calendar.js)
+//   앞으로 30일을 날짜별로 보여 준다. 여기서 넣고 뺄 수 있고, 대화에서 "15일 3시 김영희 님 미팅 잡아 줘" 라고 해도 된다.
 // ==========================================
 const DAYS = 30;
 const CONFIRM_TEXT = {
-  sent: '손님에게 메일을 보냈어요',
+  sent: '고객에게 메일을 보냈어요',
   off: '',
-  no_address: '손님 메일 주소가 없어 메일은 안 보냈어요',
+  no_address: '고객 메일 주소가 없어 메일은 안 보냈어요',
   no_sender: '연결된 메일이 없어 메일은 못 보냈어요',
   limit: '오늘 자동 메일 한도를 넘어 메일은 못 보냈어요',
   failed: '메일을 보내지 못했어요 — 직접 연락해 주세요',
@@ -23,7 +23,7 @@ const blank = () => ({ title: '', date: todayYmd(), time: '10:00', where: 'share
 
 export default function CalendarPage() {
   const [events, setEvents] = useState([]);
-  const [bookingAction, setBookingAction] = useState(null); // 예약을 넣으면 나가는 저장한 작업의 이름
+  const [bookingAction, setBookingAction] = useState(null); // 고객 일정을 넣으면 나가는 저장한 작업의 이름
   const [state, setState] = useState('loading'); // loading | ready | failed
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState(blank);
@@ -107,7 +107,7 @@ export default function CalendarPage() {
       <header className="cal-head">
         <div>
           <h1 className="portal-page-title">캘린더</h1>
-          <p className="portal-page-desc">가게 예약표와 내 일정이에요. 대화에서 “15일 3시에 김영희 님 예약 넣어 줘” 라고 해도 여기에 들어가요.</p>
+          <p className="portal-page-desc">모두가 함께 보는 공용 일정과 내 일정이에요. 대화에서 “15일 3시에 김영희 님 미팅 잡아 줘” 라고 해도 여기에 들어가요.</p>
         </div>
         {!adding && (
           <button type="button" className="adm-btn primary" id="cal-add-open" onClick={() => setAdding(true)}>
@@ -131,7 +131,7 @@ export default function CalendarPage() {
         <form className="adm-card cal-form" id="cal-form" onSubmit={add}>
           <div className="mail-providers" role="radiogroup" aria-label="어디에 넣을지">
             <button type="button" role="radio" aria-checked={booking} className={booking ? 'mail-provider on' : 'mail-provider'} onClick={() => setForm({ ...form, where: 'shared' })}>
-              가게 예약표 (모두가 봐요)
+              공용 일정 (모두가 봐요)
             </button>
             <button type="button" role="radio" aria-checked={!booking} className={!booking ? 'mail-provider on' : 'mail-provider'} onClick={() => setForm({ ...form, where: 'mine' })}>
               내 일정 (나만 봐요)
@@ -139,7 +139,7 @@ export default function CalendarPage() {
           </div>
           <label className="easy-field">
             <span>무슨 일정인가요</span>
-            <input className="adm-input" id="cal-title" value={form.title} onChange={set('title')} placeholder={booking ? '예: 커트 예약' : '예: 치과'} maxLength={120} required />
+            <input className="adm-input" id="cal-title" value={form.title} onChange={set('title')} placeholder={booking ? '예: 김영희 님 상담' : '예: 치과'} maxLength={120} required />
           </label>
           <div className="cal-row">
             <label className="easy-field">
@@ -155,19 +155,19 @@ export default function CalendarPage() {
             <>
               <div className="cal-row">
                 <label className="easy-field">
-                  <span>손님 이름</span>
+                  <span>고객 이름</span>
                   <input className="adm-input" id="cal-name" value={form.customerName} onChange={set('customerName')} placeholder="예: 김영희" maxLength={40} />
                 </label>
                 <label className="easy-field">
-                  <span>손님 전화 (선택)</span>
+                  <span>고객 전화 (선택)</span>
                   <input className="adm-input" id="cal-phone" value={form.customerPhone} onChange={set('customerPhone')} placeholder="예: 010-1234-5678" maxLength={30} />
                 </label>
               </div>
               <label className="easy-field">
-                <span>손님 메일 주소 (선택)</span>
+                <span>고객 메일 주소 (선택)</span>
                 <input className="adm-input" id="cal-email" type="email" value={form.customerEmail} onChange={set('customerEmail')} placeholder="예: kim@example.com" />
                 <small className="mailsetup-hint">
-                  {bookingAction ? `적으면 넣는 즉시 저장한 작업 ‘${bookingAction}’ 대로 메일이 나가요.` : '예약이 들어올 때 보내도록 저장한 작업이 없어요. 대화에서 “예약이 들어오면 이런 확인 메일을 보내 줘” 라고 하면 만들어져요.'}
+                  {bookingAction ? `적으면 넣는 즉시 저장한 작업 ‘${bookingAction}’ 대로 메일이 나가요.` : '고객 일정이 잡힐 때 보내도록 저장한 작업이 없어요. 대화에서 “고객 일정이 잡히면 이런 확인 메일을 보내 줘” 라고 하면 만들어져요.'}
                 </small>
               </label>
             </>
@@ -206,7 +206,7 @@ export default function CalendarPage() {
                     <span className="cal-body">
                       <strong>{ev.title}</strong>
                       <small>
-                        {ev.where === 'shared' ? '가게 예약표' : '내 일정'}
+                        {ev.where === 'shared' ? '공용 일정' : '내 일정'}
                         {ev.customer && ev.customer.name ? ` · ${ev.customer.name}` : ''}
                         {ev.customer && ev.customer.phone ? ` · ${ev.customer.phone}` : ''}
                         {ev.note ? ` · ${ev.note}` : ''}

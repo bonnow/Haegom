@@ -1,11 +1,12 @@
 // ==========================================
-// 저장한 작업 — "예약이 들어오면 이런 메일을 보내 줘" (2026-12-10)
+// 저장한 작업 — "고객 일정이 잡히면 이런 메일을 보내 줘" (2026-12-10)
+//   해곰은 가게만 쓰는 것이 아니다 (회사 · 사무소 · 병원 · 가게 모두). 화면과 AI 에게 주는 말에서 "가게 · 손님 · 예약표" 로 좁히지 않는다 — 주인의 결정 (2026-12-11)
 //   사람마다 자기 방식을 말로 저장해 두면, 그 일이 생길 때 해곰이 그대로 한다.
 //   (기능으로 따로 박아 두던 "예약 확인 메일" 설정을 이것으로 바꿨다 — 주인의 결정)
 //
 //   언제 (when)
-//   - booking_added    예약이 들어오면   → 알아서 한다
-//   - booking_canceled 예약을 빼면       → 알아서 한다
+//   - booking_added    고객 일정이 잡히면   → 알아서 한다  (고객이 있는 일정: 미팅 · 상담 · 방문 · 예약 …)
+//   - booking_canceled 고객 일정이 취소되면 → 알아서 한다
 //   - asked            그 일을 시킬 때   → 조건으로 삼을 사건이 없는 방식. 그 사람의 대화에 "이 문구 그대로" 로 넣어 준다
 //
 //   보내기 (주인의 결정: 문구가 고정이면 바로, AI 가 새로 쓰는 글이면 확인)
@@ -13,10 +14,10 @@
 //     AI 가 그때그때 쓰는 글은 알아서 나가지 않는다 — 그런 것은 대화에서 평소처럼 확인 카드를 거친다.
 //   - 저장할 때 확인 카드로 문구를 한 번 보여 주고 승인받는다. 그 뒤로는 묻지 않는다.
 //
-//   누구 것 (주인의 결정: 기본은 개인, 주인 · 관리자가 가게 전체로 올릴 수 있다)
+//   누구 것 (주인의 결정: 기본은 개인, 주인 · 관리자가 모두에게 적용으로 올릴 수 있다)
 //   - 내 작업: 내가 넣은 예약에만 걸린다. 본인만 보고 고친다 (주인 · 관리자도 남의 것은 못 본다). 내보내면 지운다.
-//   - 가게 전체: 누가 넣은 예약이든 걸린다. 모두가 볼 수 있고, 주인 · 관리자만 고친다.
-//   - 내 작업과 가게 전체 작업이 같은 때에 걸리면 내 것을 쓴다 (같은 메일이 두 번 가지 않게).
+//   - 모두에게 적용: 누가 넣은 예약이든 걸린다. 모두가 볼 수 있고, 주인 · 관리자만 고친다.
+//   - 내 작업과 모두에게 적용한 작업이 같은 때에 걸리면 내 것을 쓴다 (같은 메일이 두 번 가지 않게).
 //
 //   자주 되풀이하면 권한다
 //   - 비슷한 메일을 30일 안에 세 번 보내면 답 밑에 "저장한 작업으로 만들어 둘까요?" 를 한 번 띄운다.
@@ -39,8 +40,8 @@ const REPEAT_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 const HOME = { id: "haegom-actions", name: "해곰", type: "haegom" };
 
 const WHEN = {
-  booking_added: { label: "예약이 들어오면", auto: true },
-  booking_canceled: { label: "예약을 빼면", auto: true },
+  booking_added: { label: "고객 일정이 잡히면", auto: true },
+  booking_canceled: { label: "고객 일정이 취소되면", auto: true },
   asked: { label: "그 일을 시킬 때", auto: false },
 };
 const PLACEHOLDERS = ["이름", "날짜", "시간", "제목", "장소"];
@@ -89,7 +90,7 @@ function fill(template, booking) {
   return String(template || "").replace(/\{(이름|날짜|시간|제목|장소)\}/g, (_m, key) => values[key]);
 }
 function preview(item) {
-  const sample = { title: "커트", start: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 11) + "06:00:00.000Z", customer: { name: "김영희" }, location: "", allDay: false };
+  const sample = { title: "상담", start: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 11) + "06:00:00.000Z", customer: { name: "김영희" }, location: "", allDay: false };
   return { subject: fill(item.subject, sample), body: fill(item.body, sample) };
 }
 
@@ -115,7 +116,7 @@ function view(item, user) {
   };
 }
 
-/** 내가 볼 수 있는 것: 내 작업 + 가게 전체 작업 (남의 개인 작업은 누구에게도 안 보인다) */
+/** 내가 볼 수 있는 것: 내 작업 + 모두에게 적용한 작업 (남의 개인 작업은 누구에게도 안 보인다) */
 function list(user) {
   return read()
     .items.filter((item) => item.owner === user.username || item.shop)
@@ -140,11 +141,11 @@ function normalize(input, existing = {}) {
 async function save(user, input, { origin = "screen" } = {}) {
   const fields = normalize(input);
   const wantsShop = input && input.shop === true;
-  if (wantsShop && !isManager(user)) throw new ActionError("가게 전체에 적용하는 것은 주인이나 관리자만 할 수 있어요.", 403);
+  if (wantsShop && !isManager(user)) throw new ActionError("모두에게 적용하는 것은 주인이나 관리자만 할 수 있어요.", 403);
   const item = { id: crypto.randomBytes(6).toString("hex"), owner: user.username, shop: wantsShop, ...fields, enabled: true, origin, createdAt: new Date().toISOString(), runs: 0 };
   await change((doc) => {
     if (doc.items.filter((i) => i.owner === user.username && !i.shop).length >= MAX_PER_PERSON && !wantsShop) throw new ActionError(`저장한 작업은 ${MAX_PER_PERSON}개까지예요. 안 쓰는 것을 지워 주세요.`, 409);
-    if (wantsShop && doc.items.filter((i) => i.shop).length >= MAX_SHOP) throw new ActionError(`가게 전체 작업은 ${MAX_SHOP}개까지예요.`, 409);
+    if (wantsShop && doc.items.filter((i) => i.shop).length >= MAX_SHOP) throw new ActionError(`모두에게 적용한 작업은 ${MAX_SHOP}개까지예요.`, 409);
     doc.items.push(item);
   });
   return view(item, user);
@@ -158,11 +159,11 @@ async function update(user, id, input) {
   await change((doc) => {
     const item = doc.items.find((i) => i.id === id && (i.owner === user.username || i.shop));
     if (!item) throw new ActionError("그 작업을 찾지 못했어요.", 404);
-    if (!canEdit(item, user)) throw new ActionError("가게 전체 작업은 주인이나 관리자만 고칠 수 있어요.", 403);
+    if (!canEdit(item, user)) throw new ActionError("모두에게 적용한 작업은 주인이나 관리자만 고칠 수 있어요.", 403);
     if (raw.shop !== undefined && Boolean(raw.shop) !== Boolean(item.shop)) {
-      if (!isManager(user)) throw new ActionError("가게 전체에 적용하는 것은 주인이나 관리자만 할 수 있어요.", 403);
-      // 가게 전체로 올리는 것은 자기 작업만 (남의 개인 작업은 볼 수도 없다). 내리면 올린 사람의 개인 작업으로 돌아간다
-      if (raw.shop === true && doc.items.filter((i) => i.shop).length >= MAX_SHOP) throw new ActionError(`가게 전체 작업은 ${MAX_SHOP}개까지예요.`, 409);
+      if (!isManager(user)) throw new ActionError("모두에게 적용하는 것은 주인이나 관리자만 할 수 있어요.", 403);
+      // 모두에게 적용으로 올리는 것은 자기 작업만 (남의 개인 작업은 볼 수도 없다). 내리면 올린 사람의 개인 작업으로 돌아간다
+      if (raw.shop === true && doc.items.filter((i) => i.shop).length >= MAX_SHOP) throw new ActionError(`모두에게 적용한 작업은 ${MAX_SHOP}개까지예요.`, 409);
       item.shop = raw.shop === true;
     }
     if (raw.name !== undefined || raw.when !== undefined || raw.subject !== undefined || raw.body !== undefined) Object.assign(item, normalize(raw, item));
@@ -178,14 +179,14 @@ async function remove(user, id) {
   await change((doc) => {
     const index = doc.items.findIndex((i) => i.id === id && (i.owner === user.username || i.shop));
     if (index < 0) return;
-    if (!canEdit(doc.items[index], user)) throw new ActionError("가게 전체 작업은 주인이나 관리자만 지울 수 있어요.", 403);
+    if (!canEdit(doc.items[index], user)) throw new ActionError("모두에게 적용한 작업은 주인이나 관리자만 지울 수 있어요.", 403);
     doc.items.splice(index, 1);
     gone = true;
   });
   return gone;
 }
 
-// 내보낼 때 — 그 사람의 개인 작업과 견주기 기록을 지운다. 가게 전체로 올린 것은 가게 것이라 남긴다
+// 내보낼 때 — 그 사람의 개인 작업과 견주기 기록을 지운다. 모두에게 적용으로 올린 것은 회사 것이라 남긴다
 async function removeAllOf(username) {
   await change((doc) => {
     doc.items = doc.items.filter((i) => !(i.owner === username && !i.shop));
@@ -199,7 +200,7 @@ function userFor(username) {
   return identity.buildLocalAdminUser(account);
 }
 
-/** 이 사람에게 이 때 걸리는 작업 — 내 것이 있으면 내 것만, 없으면 가게 전체 것 */
+/** 이 사람에게 이 때 걸리는 작업 — 내 것이 있으면 내 것만, 없으면 모두에게 적용한 것 */
 function applicable(when, actor) {
   const live = read().items.filter((i) => i.when === when && i.enabled !== false);
   const own = live.filter((i) => i.owner === actor.username && !i.shop);
@@ -209,7 +210,7 @@ function applicable(when, actor) {
 const sendTool = (user) => (user ? Object.values(toolsLib.buildToolset(user).byName).find((e) => e.action && e.action.name === "send_mail") : null);
 
 /**
- * 예약에 사건이 생겼다 → 걸리는 작업을 한다 (저장해 둔 문구를 손님에게 보낸다).
+ * 예약에 사건이 생겼다 → 걸리는 작업을 한다 (저장해 둔 문구를 고객에게 보낸다).
  * @returns 한 일들: [{ action, state: sent | no_address | no_sender | limit | failed, to?, from?, error? }] — 걸리는 작업이 없으면 []
  */
 async function fire(when, { booking, actor }) {
@@ -241,7 +242,7 @@ async function sendFixed(item, booking, actor) {
   if (!to) return { state: "no_address" };
   const today = ymd(new Date());
   if (read().mailLog.filter((d) => d === today).length >= MAX_AUTO_MAILS_PER_DAY) return { state: "limit" };
-  // 보내는 사람: 예약을 넣은(뺀) 사람의 메일 → 없으면 그 작업을 저장한 사람의 메일 (가게 전체 작업일 때)
+  // 보내는 사람: 예약을 넣은(뺀) 사람의 메일 → 없으면 그 작업을 저장한 사람의 메일 (모두에게 적용한 작업일 때)
   const owner = item.owner !== actor.username ? userFor(item.owner) : null;
   let sender = actor;
   let send = sendTool(actor);
@@ -260,7 +261,7 @@ async function sendFixed(item, booking, actor) {
   return { state: "sent", to, from: sender.username, at: new Date().toISOString() };
 }
 
-/** 이 예약을 빼면 손님에게 무엇이 가는지 — 확인 카드에 미리 말해 준다 */
+/** 이 예약을 빼면 고객에게 무엇이 가는지 — 확인 카드에 미리 말해 준다 */
 function willSendOn(when, { booking, actor }) {
   if (!booking || !booking.customer || !booking.customer.email) return null;
   const item = applicable(when, actor)[0];
@@ -345,20 +346,21 @@ const ACTIONS = [
     confirm: true,
     description:
       "Save how this person wants a recurring piece of work done, so Haegom does it that way from now on (저장한 작업). " +
-      "Use it when they say things like '예약이 들어오면 이런 확인 메일을 보내 줘', '앞으로 예약 취소하면 이렇게 안내해 줘', '이 메일 문구 저장해 둬', or when they accept a suggestion to save a mail they keep sending. " +
+      "Use it when they say things like '고객 미팅이 잡히면 이런 확인 메일을 보내 줘', '예약이 들어오면 이렇게 안내해 줘', '일정이 취소되면 이렇게 알려 줘', '이 메일 문구 저장해 둬', or when they accept a suggestion to save a mail they keep sending. " +
+      "The office may be any kind of business (a company, an agency, a clinic, a shop): a 'customer appointment' is any calendar item with a customer or client on it — a meeting, consultation, visit, reservation or booking. " +
       "This only SAVES the wording; nothing is sent now. " +
-      "when: booking_added = every time a booking with a customer email is added, the saved mail goes out automatically; booking_canceled = every time such a booking is removed; asked = no automatic trigger, the wording is reused when they ask for that mail. " +
-      "Write subject and body as the fixed text the customer will read, in the person's own words where they gave them. Use ONLY these blanks, which Haegom fills in: {이름} customer name, {날짜} date, {시간} time, {제목} what the booking is, {장소} place. " +
-      "Do not put a specific customer's name or date in the text. Do not invent prices, policies, phone numbers or a shop name the person did not give — ask for them, or leave them out. " +
+      "when: booking_added = every time a customer appointment (with the customer's email) is put in the calendar, the saved mail goes out automatically; booking_canceled = every time such an appointment is removed; asked = no automatic trigger, the wording is reused when they ask for that mail. " +
+      "Write subject and body as the fixed text the customer will read, in the person's own words where they gave them. Use ONLY these blanks, which Haegom fills in: {이름} customer name, {날짜} date, {시간} time, {제목} what the appointment is, {장소} place. " +
+      "Do not put a specific customer's name or date in the text. Do not invent prices, policies, phone numbers or a company name the person did not give — ask for them, or leave them out. " +
       "Set shop=true ONLY if the person is the owner or a manager and says it should apply to everyone in the office.",
     parameters: {
       type: "object",
       properties: {
-        name: { type: "string", description: "Short name for the list, e.g. '예약 확인 메일'" },
+        name: { type: "string", description: "Short name for the list, e.g. '미팅 확인 메일', '예약 확인 메일'" },
         when: { type: "string", enum: Object.keys(WHEN) },
         subject: { type: "string", description: "Mail subject (may use the blanks)" },
         body: { type: "string", description: "Mail body (may use the blanks). Plain text, line breaks allowed" },
-        shop: { type: "boolean", description: "Apply to everyone's bookings (owner/manager only). Default false" },
+        shop: { type: "boolean", description: "Apply to appointments added by anyone in the office (owner/manager only). Default false" },
       },
       required: ["name", "when", "subject", "body"],
     },
@@ -380,7 +382,7 @@ const ACTIONS = [
         fields: [
           { label: "이름", value: fields.name },
           { label: "언제", value: `${WHEN[fields.when].label}${WHEN[fields.when].auto ? " — 묻지 않고 바로 보내요" : " — 보내기 전에 확인받아요"}` },
-          { label: "누구 것", value: args.shop === true ? "가게 전체 (누가 넣은 예약이든)" : "내 작업 (내가 넣은 예약만)" },
+          { label: "누구 것", value: args.shop === true ? "모두에게 적용 (누가 넣은 일정이든)" : "내 작업 (내가 넣은 일정만)" },
           { label: "제목", value: sample.subject },
           { label: "글 (예시로 채운 모습)", value: sample.body },
         ],
@@ -398,7 +400,7 @@ const ACTIONS = [
     label: "저장한 작업 보기",
     risk: "read",
     confirm: false,
-    description: "List the saved actions (저장한 작업) this person can see: their own and the ones applied to the whole office. Use it for '내가 저장한 작업 뭐 있어', '예약 메일 어떻게 나가게 돼 있지'.",
+    description: "List the saved actions (저장한 작업) this person can see: their own and the ones applied to the whole office. Use it for '내가 저장한 작업 뭐 있어', '확인 메일 어떻게 나가게 돼 있지'.",
     parameters: { type: "object", properties: {} },
     async run({ user }) {
       const items = list(user).map((i) => ({ name: i.name, when: i.whenLabel, automatic: i.auto, on: i.enabled, scope: i.shop ? "whole office" : "mine", subject: i.subject, times_done: i.runs }));
@@ -418,14 +420,14 @@ function buildToolset(user) {
   return { tools, byName };
 }
 
-/** 예전 "예약 확인 메일" 설정(agent.calendar 의 confirm)을 가게 전체 작업 하나로 옮긴다 — 한 번만 */
+/** 예전 "예약 확인 메일" 설정(agent.calendar 의 confirm)을 모두에게 적용한 작업 하나로 옮긴다 — 한 번만 */
 async function adoptOldBookingMail(confirm) {
   if (!confirm || confirm.enabled !== true || !confirm.senderUsername) return false;
   if (read().items.some((i) => i.origin === "booking-mail-setting")) return false;
   const shopName = line(confirm.shopName, 40) || "저희";
   const swap = (text) => String(text || "").replace(/\{가게\}/g, shopName);
   await change((doc) => {
-    doc.items.push({ id: crypto.randomBytes(6).toString("hex"), owner: confirm.senderUsername, shop: true, name: "예약 확인 메일", when: "booking_added", subject: line(swap(confirm.subject), 150), body: swap(confirm.body).slice(0, 2000), enabled: true, origin: "booking-mail-setting", createdAt: new Date().toISOString(), runs: 0 });
+    doc.items.push({ id: crypto.randomBytes(6).toString("hex"), owner: confirm.senderUsername, shop: true, name: "일정 확인 메일", when: "booking_added", subject: line(swap(confirm.subject), 150), body: swap(confirm.body).slice(0, 2000), enabled: true, origin: "booking-mail-setting", createdAt: new Date().toISOString(), runs: 0 });
   });
   return true;
 }

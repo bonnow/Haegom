@@ -1,13 +1,13 @@
 // ==========================================
-// 해곰 캘린더 — 가게 공용 예약표 하나 + 사람마다 자기 일정 (2026-12-10)
-//   작은 가게 · 사무실이 "누가 언제 예약했는지" 를 한곳에 두고, 예약이 잡히면 손님에게 확인 메일을 보낸다.
+// 해곰 캘린더 — 공용 일정 하나 + 사람마다 자기 일정 (2026-12-10)
+//   작은 회사 · 가게 · 사무실이 "누가 언제 예약했는지" 를 한곳에 두고, 예약이 잡히면 고객에게 확인 메일을 보낸다.
 //   바깥 캘린더(네이버 · Google)는 읽어 오기만 한다 — 여기는 해곰 안에 저장하는 캘린더다.
 //
 //   보이는 범위
-//   - shared (가게 공용): 직원 모두가 보고 넣고 취소한다. 예약은 여기에 들어간다.
+//   - shared (공용): 직원 모두가 보고 넣고 취소한다. 예약은 여기에 들어간다.
 //   - mine  (내 일정):   본인만 본다. 주인 · 관리자도 남의 것은 못 본다. 내보내면 지운다.
 //
-//   손님에게 가는 메일 (확인 · 취소 안내)
+//   고객에게 가는 메일 (확인 · 취소 안내)
 //   - 여기에 박아 둔 기능이 아니다. 사람이 "예약이 들어오면 이런 메일을 보내 줘" 라고 저장해 둔 작업(agent/actions.js)이 한다.
 //   - 예약을 넣거나 빼면 그 사건을 알려 주고(actions.fire), 걸리는 작업이 있으면 저장해 둔 문구가 그대로 나간다.
 // ==========================================
@@ -117,7 +117,7 @@ function normalize(input, user) {
   const phone = line(raw.customerPhone, 30);
   if (email && !EMAIL_RE.test(email)) throw new CalendarError(`'${email.slice(0, 60)}' 은(는) 메일 주소가 아니에요.`);
   const customer = name || email || phone ? { ...(name ? { name } : {}), ...(email ? { email } : {}), ...(phone ? { phone } : {}) } : null;
-  // 손님이 있으면 예약이다 — 따로 말이 없으면 모두가 보는 공용 예약표에
+  // 고객이 있으면 예약이다 — 따로 말이 없으면 모두가 보는 공용 일정에
   const where = raw.where === "mine" ? "mine" : raw.where === "shared" ? "shared" : customer ? "shared" : "mine";
   return {
     title,
@@ -132,7 +132,7 @@ function normalize(input, user) {
   };
 }
 
-/** 예약에 생긴 일을 저장한 작업에 알린다 → 손님에게 간 것(또는 못 간 이유) 하나를 돌려준다 */
+/** 예약에 생긴 일을 저장한 작업에 알린다 → 고객에게 간 것(또는 못 간 이유) 하나를 돌려준다 */
 async function tell(when, event, user) {
   try {
     await actions.adoptOldBookingMail(read().oldConfirm);
@@ -144,7 +144,7 @@ async function tell(when, event, user) {
 }
 
 /**
- * 일정을 넣는다. 손님이 있는 예약이면 "예약이 들어오면" 으로 저장해 둔 작업이 바로 돈다.
+ * 일정을 넣는다. 고객이 있는 예약이면 "고객 일정이 잡히면" 으로 저장해 둔 작업이 바로 돈다.
  * @param source "chat" | "screen" | "mail"
  */
 async function add(user, input, { source = "chat", notify = true } = {}) {
@@ -165,7 +165,7 @@ async function add(user, input, { source = "chat", notify = true } = {}) {
   return view(event);
 }
 
-/** 일정을 뺀다. 손님이 있는 예약이면 "예약을 빼면" 으로 저장해 둔 작업이 돈다 (없으면 손님에게 아무것도 안 간다) */
+/** 일정을 뺀다. 고객이 있는 예약이면 "고객 일정이 취소되면" 으로 저장해 둔 작업이 돈다 (없으면 고객에게 아무것도 안 간다) */
 async function cancel(user, id, { notify = true } = {}) {
   let gone = null;
   await change((doc) => {
@@ -178,7 +178,7 @@ async function cancel(user, id, { notify = true } = {}) {
   return result;
 }
 
-// 내보낼 때 — 그 사람의 "내 일정" 을 지운다 (공용 예약표에 넣은 것은 가게 것이라 남긴다)
+// 내보낼 때 — 그 사람의 "내 일정" 을 지운다 (공용 일정에 넣은 것은 회사 것이라 남긴다)
 async function removeAllOf(username) {
   await change((doc) => {
     doc.events = doc.events.filter((e) => !(e.where === "mine" && e.owner === username));
@@ -186,10 +186,10 @@ async function removeAllOf(username) {
 }
 
 // ---------- 도구 — 답하는 AI 가 부른다 ----------
-// 손님에게 무엇이 갔는지 AI 에게 그대로 알려 준다 (지어내지 않게)
+// 고객에게 무엇이 갔는지 AI 에게 그대로 알려 준다 (지어내지 않게)
 function mailNote(outcome, kind) {
   if (!outcome) return null;
-  if (outcome.state === "off") return kind === "added" ? "No mail was sent to the customer: this person has no saved action for new bookings. If they want one, they can say e.g. '예약이 들어오면 이런 확인 메일을 보내 줘'." : "The customer was NOT notified: there is no saved action for removed bookings.";
+  if (outcome.state === "off") return kind === "added" ? "No mail was sent to the customer: this person has no saved action for new customer appointments. If they want one, they can say e.g. '고객 일정이 잡히면 이런 확인 메일을 보내 줘'." : "The customer was NOT notified: there is no saved action for canceled customer appointments.";
   return actions.describe([outcome])[0];
 }
 
@@ -198,21 +198,21 @@ const ACTIONS = [
     name: "calendar_add",
     label: "해곰 캘린더에 넣기",
     risk: "write",
-    confirm: false, // 해곰 안에 적는 것이고 바로 취소할 수 있다. 손님에게는 사람이 저장해 둔 문구 그대로만 나간다 (agent/actions.js)
+    confirm: false, // 해곰 안에 적는 것이고 바로 취소할 수 있다. 고객에게는 사람이 저장해 둔 문구 그대로만 나간다 (agent/actions.js)
     description:
-      "Put an event or a customer booking into the Haegom calendar (the office's own calendar, stored in Haegom). " +
-      "Use it when the person says a customer booked / reserved (예약), or asks to add something to the calendar. " +
-      "A booking with a customer goes to the shared booking sheet everyone in the office sees; a personal item (no customer) goes to the person's own calendar unless they say otherwise. " +
+      "Put an event or a customer appointment into the Haegom calendar (the office's own calendar, stored in Haegom). " +
+      "Use it when the person says a meeting, consultation, visit or reservation with a customer or client was set (미팅 · 상담 · 방문 · 예약), or asks to add something to the calendar. " +
+      "An item with a customer goes to the shared calendar everyone in the office sees; a personal item (no customer) goes to the person's own calendar unless they say otherwise. " +
       "start: local office time like 2026-12-15T15:00 (or 2026-12-15 for all day). Work out the date from what they said and today's date; if the day or time is unclear, ASK instead of guessing. " +
-      "If this person (or the office) saved an action for new bookings and you pass customer_email, the customer gets that saved mail right away — the result says what was sent or why not; repeat it plainly and never claim a mail went out unless the result says so.",
+      "If this person (or the office) saved an action for new customer appointments and you pass customer_email, the customer gets that saved mail right away — the result says what was sent or why not; repeat it plainly and never claim a mail went out unless the result says so.",
     parameters: {
       type: "object",
       properties: {
-        title: { type: "string", description: "What it is, short. e.g. '김영희 커트 예약', '거래처 미팅'" },
+        title: { type: "string", description: "What it is, short. e.g. '한빛상사 미팅', '김영희 님 상담', '김영희 커트 예약'" },
         start: { type: "string", description: "Start, office local time: YYYY-MM-DDTHH:MM, or YYYY-MM-DD for all day" },
         end: { type: "string", description: "End (same format). Leave out for one hour" },
-        where: { type: "string", enum: ["shared", "mine"], description: "shared = office booking sheet, mine = only this person. Leave out to let Haegom decide" },
-        customer_name: { type: "string", description: "Customer's name, for a booking" },
+        where: { type: "string", enum: ["shared", "mine"], description: "shared = the office's shared calendar, mine = only this person. Leave out to let Haegom decide" },
+        customer_name: { type: "string", description: "Customer's or client's name, when the item is with one" },
         customer_email: { type: "string", description: "Customer's email, only if the person gave it" },
         customer_phone: { type: "string", description: "Customer's phone, only if the person gave it" },
         location: { type: "string" },
@@ -224,7 +224,7 @@ const ACTIONS = [
     async run({ user }, args) {
       const saved = await add(user, { title: args.title, start: args.start, end: args.end, where: args.where, customerName: args.customer_name, customerEmail: args.customer_email, customerPhone: args.customer_phone, location: args.location, note: args.note }, { source: "chat" });
       const c = saved.confirmation;
-      return { saved: true, event: saved, calendar: saved.where === "shared" ? "office booking sheet (everyone sees it)" : "this person's own calendar", ...(c ? { customer_mail: mailNote(c, "added") } : {}) };
+      return { saved: true, event: saved, calendar: saved.where === "shared" ? "shared calendar (everyone sees it)" : "this person's own calendar", ...(c ? { customer_mail: mailNote(c, "added") } : {}) };
     },
   },
   {
@@ -232,7 +232,7 @@ const ACTIONS = [
     label: "해곰 캘린더 보기",
     risk: "read",
     confirm: false,
-    description: "Show what is in the Haegom calendar: the shared office booking sheet plus this person's own items. Default: today and the next 7 days. Use it for '오늘 예약 뭐 있어', '이번 주 예약', '내일 일정'.",
+    description: "Show what is in the Haegom calendar: the office's shared calendar plus this person's own items. Default: today and the next 7 days. Use it for '오늘 일정 뭐 있어', '이번 주 미팅', '내일 예약'.",
     parameters: { type: "object", properties: { from: { type: "string", description: "Start day, YYYY-MM-DD (office local). Default today" }, days: { type: "integer", description: "How many days (default 7, max 62)" } } },
     async run({ user }, args) {
       const start = parseWhen(/^\d{4}-\d{2}-\d{2}$/.test(String(args.from || "")) ? args.from : parts(new Date()).ymd).date;
@@ -246,7 +246,7 @@ const ACTIONS = [
     label: "해곰 캘린더에서 빼기",
     risk: "write",
     confirm: true,
-    description: "Remove one event or booking from the Haegom calendar. Call calendar_view first to get its id. The customer is emailed only if a saved action for removed bookings exists — the result says what happened.",
+    description: "Remove one event or customer appointment from the Haegom calendar. Call calendar_view first to get its id. The customer is emailed only if a saved action for canceled customer appointments exists — the result says what happened.",
     parameters: { type: "object", properties: { id: { type: "string", description: "The event id from calendar_view" } }, required: ["id"] },
     precheck(args, { user }) {
       return read().events.some((e) => e.id === args.id && canSee(e, user)) ? null : "Not removed: no such event. Call calendar_view to get the right id.";
@@ -255,7 +255,7 @@ const ACTIONS = [
     confirmView(args, { user }) {
       const e = read().events.find((x) => x.id === args.id && canSee(x, user));
       const v = e ? view(e) : null;
-      return { title: "이 일정을 캘린더에서 뺄까요?", fields: v ? [{ label: "일정", value: v.title }, { label: "언제", value: `${dayText(new Date(e.start))}${e.allDay ? "" : ` ${timeText(new Date(e.start))}`}` }] : [], confirmLabel: "빼기", note: (() => { const will = e ? actions.willSendOn("booking_canceled", { booking: e, actor: user }) : null; return will ? `빼면 저장한 작업 '${will.name}' 대로 ${will.to} 에 메일이 가요.` : "손님에게는 알리지 않아요."; })() };
+      return { title: "이 일정을 캘린더에서 뺄까요?", fields: v ? [{ label: "일정", value: v.title }, { label: "언제", value: `${dayText(new Date(e.start))}${e.allDay ? "" : ` ${timeText(new Date(e.start))}`}` }] : [], confirmLabel: "빼기", note: (() => { const will = e ? actions.willSendOn("booking_canceled", { booking: e, actor: user }) : null; return will ? `빼면 저장한 작업 '${will.name}' 대로 ${will.to} 에 메일이 가요.` : "고객에게는 알리지 않아요."; })() };
     },
     async run({ user }, args) {
       const gone = await cancel(user, args.id);

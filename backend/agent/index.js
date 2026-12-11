@@ -209,7 +209,7 @@ function createMemoryRouter() {
   return router;
 }
 
-// 저장한 작업 (agent/actions.js) — 본인 것과 가게 전체 것만 보인다. 남의 개인 작업을 보는 길은 없다 (관리자도)
+// 저장한 작업 (agent/actions.js) — 본인 것과 모두에게 적용한 것만 보인다. 남의 개인 작업을 보는 길은 없다 (관리자도)
 function createActionsRouter() {
   const router = express.Router();
   const fail = (res, err) => res.status(err.status && err.status < 500 ? err.status : 500).json({ error: err.status && err.status < 500 ? err.message : "처리하지 못했어요" });
@@ -244,7 +244,7 @@ function createActionsRouter() {
   return router;
 }
 
-// 해곰 캘린더 (agent/calendar.js) — 공용 예약표 + 내 일정. 화면에서 보고, 넣고, 뺀다
+// 해곰 캘린더 (agent/calendar.js) — 공용 일정 + 내 일정. 화면에서 보고, 넣고, 뺀다
 function createCalendarRouter() {
   const router = express.Router();
   const fail = (res, err) => res.status(err.status && err.status < 500 ? err.status : 500).json({ error: err.status && err.status < 500 ? err.message : "처리하지 못했어요" });
@@ -252,7 +252,7 @@ function createCalendarRouter() {
   router.get("/", (req, res) => {
     const from = typeof req.query.from === "string" && !Number.isNaN(Date.parse(req.query.from)) ? req.query.from : undefined;
     const to = typeof req.query.to === "string" && !Number.isNaN(Date.parse(req.query.to)) ? req.query.to : undefined;
-    // bookingAction: 내가 예약을 넣으면 손님에게 나가는 저장한 작업의 이름 (없으면 null) — 화면이 미리 말해 준다
+    // bookingAction: 내가 예약을 넣으면 고객에게 나가는 저장한 작업의 이름 (없으면 null) — 화면이 미리 말해 준다
     const mine = actions.list(req.user).filter((a) => a.when === "booking_added" && a.enabled);
     const applies = mine.find((a) => a.mine && !a.shop) || mine.find((a) => a.shop) || null;
     res.json({ events: calendar.list(req.user, { from, to }), bookingAction: applies ? applies.name : null });

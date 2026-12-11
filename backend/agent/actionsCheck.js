@@ -1,6 +1,6 @@
 // ==========================================
 // 저장한 작업 점검:  npm run actions:check
-//   (1) 저장 · 고치기 · 지우기 (2) 누가 무엇을 보나 — 내 것, 가게 전체, 남의 것 (3) 언제 걸리나 — 내 것이 먼저
+//   (1) 저장 · 고치기 · 지우기 (2) 누가 무엇을 보나 — 내 것, 모두에게 적용, 남의 것 (3) 언제 걸리나 — 내 것이 먼저
 //   (4) 빈칸 채우기 (5) 자주 되풀이하는 메일 알아보기 (6) 도구와 확인 카드
 // ==========================================
 const assert = require("assert");
@@ -72,7 +72,7 @@ async function check(name, fn) {
     await assert.rejects(() => actions.save(KIM, { when: "every_minute", subject: "제목", body: "안녕하세요" }), /언제/);
     await assert.rejects(() => actions.save(KIM, { when: "booking_added", subject: "제목", body: "{가격}원입니다. 감사합니다." }), /\{가격\}.*채울 수 없는/);
   });
-  await check("가게 전체로 올리는 것은 주인 · 관리자만", async () => {
+  await check("모두에게 적용으로 올리는 것은 주인 · 관리자만", async () => {
     await assert.rejects(() => actions.save(KIM, { when: "booking_added", subject: "제목", body: "안녕하세요 여러분", shop: true }), /주인이나 관리자/);
     await assert.rejects(() => actions.update(KIM, kimAction.id, { shop: true }), /주인이나 관리자/);
     const shop = await actions.save(BOSS, { name: "가게 확인 메일", when: "booking_added", subject: "[해곰미용실] 예약 확인", body: "{이름}님, 해곰미용실입니다. {날짜} {시간}", shop: true });
@@ -81,7 +81,7 @@ async function check(name, fn) {
     await assert.rejects(() => actions.update(LEE, shop.id, { body: "바꿔치기 한 글입니다" }), /주인이나 관리자/);
     await assert.rejects(() => actions.remove(LEE, shop.id), /주인이나 관리자/);
   });
-  await check("예약이 들어오면: 내 작업이 있으면 내 것만, 없으면 가게 것 — 같은 메일이 두 번 가지 않는다", async () => {
+  await check("예약이 들어오면: 내 작업이 있으면 내 것만, 없으면 회사 것 — 같은 메일이 두 번 가지 않는다", async () => {
     sent.length = 0;
     const mine = await actions.fire("booking_added", { booking: booking(), actor: KIM });
     assert.deepStrictEqual(mine.map((o) => [o.action, o.state, o.from]), [["예약 확인", "sent", "kim"]]);
@@ -95,19 +95,19 @@ async function check(name, fn) {
   await check("끈 작업은 걸리지 않는다 · 걸리는 것이 없으면 아무것도 안 한다", async () => {
     await actions.update(KIM, kimAction.id, { enabled: false });
     const out = await actions.fire("booking_added", { booking: booking(), actor: KIM });
-    assert.strictEqual(out[0].action, "가게 확인 메일", "내 것을 끄면 가게 것이 걸린다");
+    assert.strictEqual(out[0].action, "가게 확인 메일", "내 것을 끄면 회사 것이 걸린다");
     await actions.update(KIM, kimAction.id, { enabled: true });
     assert.deepStrictEqual(await actions.fire("booking_canceled", { booking: booking(), actor: KIM }), []);
     assert.deepStrictEqual(await actions.fire("asked", { booking: booking(), actor: KIM }), [], "시킬 때 쓰는 것은 알아서 돌지 않는다");
   });
-  await check("빈칸은 코드가 채운다 — 손님 이름에 섞인 줄바꿈 · 빈칸 글자는 그대로 글자다", () => {
+  await check("빈칸은 코드가 채운다 — 고객 이름에 섞인 줄바꿈 · 빈칸 글자는 그대로 글자다", () => {
     const { fill } = actions._internals;
     assert.strictEqual(fill("{이름}님 {제목} {장소}", booking({ location: "2층" })), "김영희님 커트 예약 2층");
     assert.strictEqual(fill("{이름}", booking({ customer: { name: "{날짜}" } })), "{날짜}", "채운 값을 다시 채우지 않는다");
     assert.strictEqual(fill("{이름}님", booking({ customer: { email: "a@b.co" } })), "고객님");
     assert.match(fill("{날짜} {시간}", booking({ allDay: true })).trim(), /^2026년 12월 15일 \(?화\)?$/, "종일이면 시간은 비운다");
   });
-  await check("시킬 때 쓰는 문구는 그 사람(과 가게 전체)의 대화에만 들어간다", async () => {
+  await check("시킬 때 쓰는 문구는 그 사람(과 모두에게 적용)의 대화에만 들어간다", async () => {
     await actions.save(KIM, { name: "견적 회신", when: "asked", subject: "견적 문의 주셔서 감사합니다", body: "문의 주신 내용 확인했습니다. 견적서를 첨부합니다." });
     assert.match(actions.promptFor(KIM), /"견적 회신"[\s\S]*견적서를 첨부합니다/);
     assert.strictEqual(actions.promptFor(LEE), "");
@@ -134,22 +134,22 @@ async function check(name, fn) {
     assert.strictEqual(tools.save_action.action.precheck(args, { user: KIM }), null);
     const card = tools.save_action.action.confirmView(args, { mailReady: true });
     assert.strictEqual(card.confirmLabel, "저장하기");
-    assert.match(card.fields.find((f) => f.label === "언제").value, /예약을 빼면 — 묻지 않고 바로 보내요/);
+    assert.match(card.fields.find((f) => f.label === "언제").value, /고객 일정이 취소되면 — 묻지 않고 바로 보내요/);
     assert.match(card.fields.find((f) => f.label.startsWith("글")).value, /김영희님, .* 예약이 취소되었습니다/);
     assert.match(tools.save_action.action.confirmView(args, { mailReady: false }).note, /연결된 메일이 없어서/);
     const out = await tools.save_action.action.run({ user: KIM }, args);
     assert.strictEqual(out.saved, true);
     assert.strictEqual(out.action.automatic, true);
   });
-  await check("도구: 잘못된 것은 확인 카드 전에 돌려보낸다 (직원이 가게 전체로, 모르는 빈칸)", () => {
+  await check("도구: 잘못된 것은 확인 카드 전에 돌려보낸다 (직원이 모두에게 적용로, 모르는 빈칸)", () => {
     assert.match(tools.save_action.action.precheck({ name: "x", when: "booking_added", subject: "제목", body: "안녕하세요 고객님", shop: true }, { user: KIM }), /only the owner or a manager/);
     assert.match(tools.save_action.action.precheck({ name: "x", when: "booking_added", subject: "제목", body: "{전화번호}로 연락 주세요" }, { user: KIM }), /Not saved/);
   });
-  await check("도구로 보기 — 내 것과 가게 전체 것", async () => {
+  await check("도구로 보기 — 내 것과 모두에게 적용한 것", async () => {
     const out = await tools.my_actions.action.run({ user: KIM });
     assert.deepStrictEqual(out.actions.map((a) => a.name).sort(), ["가게 확인 메일", "견적 회신", "예약 확인", "취소 안내"]);
   });
-  await check("내보내면 개인 작업과 견주기 기록은 지워지고, 가게 전체로 올린 것은 남는다", async () => {
+  await check("내보내면 개인 작업과 견주기 기록은 지워지고, 모두에게 적용으로 올린 것은 남는다", async () => {
     await actions.removeAllOf("kim");
     await actions.removeAllOf("lee");
     await actions.removeAllOf("boss");
