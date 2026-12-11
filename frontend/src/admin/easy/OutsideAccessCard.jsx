@@ -158,7 +158,7 @@ export default function OutsideAccessCard() {
           </ul>
           {!outside.myMfa && (
             <div className="adm-alert warning">
-              지금 계정은 2단계 인증이 꺼져 있어요. <Link to="/account">내 계정</Link>에서 먼저 켜 두면 밖에서 바로 들어올 수 있어요.
+              지금 계정은 2단계 인증이 꺼져 있어요. <Link to="/account?tab=login">내 계정</Link>에서 먼저 켜 두면 밖에서 바로 들어올 수 있어요.
             </div>
           )}
           {outside.address ? (
@@ -255,7 +255,7 @@ export default function OutsideAccessCard() {
 
           {!outside.myMfa && (
             <div className="adm-alert warning">
-              지금 계정은 2단계 인증이 꺼져 있어서 밖에서는 못 들어와요. <Link to="/account">내 계정</Link>에서 켜 주세요.
+              지금 계정은 2단계 인증이 꺼져 있어서 밖에서는 못 들어와요. <Link to="/account?tab=login">내 계정</Link>에서 켜 주세요.
             </div>
           )}
 

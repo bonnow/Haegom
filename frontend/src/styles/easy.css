@@ -1768,3 +1768,8 @@
 .agent-suggest button { margin: 0; padding: 5px 12px; border-radius: 999px; border: 1px solid #2b4eff; background: #2b4eff; color: #fff; font: inherit; font-size: 0.86rem; cursor: pointer; }
 .agent-suggest button.quiet { background: transparent; color: #5b6475; border-color: transparent; }
 .agent-suggest button:disabled { background: #9ca3af; border-color: #9ca3af; }
+
+/* 내 계정의 탭 — 단추로 그린다 (전역 button 규칙을 지운다) */
+.adm-tab.account-tab { margin: 0 0 -1px; background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: #475569; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.adm-tab.account-tab:hover { background: none; color: #1c2333; }
+.adm-tab.account-tab.active { color: #1d4ed8; border-bottom-color: #2563eb; }
