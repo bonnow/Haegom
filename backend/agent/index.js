@@ -14,6 +14,12 @@ const routines = require("./routines");
 const profile = require("./profile");
 const memory = require("./memory");
 const calendar = require("./calendar");
+const stop = require("../lib/stop");
+
+// 지금 답을 만들고 있는 요청들 — "멈추기" 가 이것을 찾아 신호를 보낸다 (요청 id → { controller, owner })
+const running = new Map();
+const REQUEST_ID = /^[A-Za-z0-9_-]{8,40}$/;
+const ownerKey = (user) => `${user.authType || ""}:${user.username || user.email || user.id || ""}`;
 const actions = require("./actions");
 const runner = require("./runner");
 const conversations = require("./conversations");
@@ -50,11 +56,28 @@ function createRouter() {
       const { conversation, restarted } = await openOrCreate(req.body.conversationId, req.user, "portal", { temporary: req.body.temporary === true });
       // hint: 후속 제안 칩이 알려 준 도구 이름 (있으면 그 도구를 이번 턴에 꼭 보여 준다)
       const hint = String((req.body && req.body.hint) || "");
-      const result = await runner.sendMessage({ conversation, text: message, user: req.user, source: "portal", hint });
+      // requestId: 화면이 붙여 보낸 이름표 — 답을 기다리는 동안 "멈추기" 가 이 이름으로 찾아온다
+      const requestId = REQUEST_ID.test(String(req.body.requestId || "")) ? String(req.body.requestId) : null;
+      const controller = new AbortController();
+      if (requestId) running.set(requestId, { controller, owner: ownerKey(req.user) });
+      let result;
+      try {
+        result = await stop.run(controller.signal, () => runner.sendMessage({ conversation, text: message, user: req.user, source: "portal", hint }));
+      } finally {
+        if (requestId) running.delete(requestId);
+      }
       res.json({ ...result, restarted, ...(conversation.temporary ? { temporary: true } : {}) });
     } catch (err) {
       failure(res, err);
     }
+  });
+
+  // 멈추기 — 본인이 보낸 요청만. 멈춘 결과는 기다리고 있던 /chat 응답으로 돌아간다 (status: "stopped")
+  router.post("/chat/stop", (req, res) => {
+    const entry = running.get(String((req.body && req.body.requestId) || ""));
+    if (!entry || entry.owner !== ownerKey(req.user)) return res.json({ stopping: false });
+    entry.controller.abort();
+    return res.json({ stopping: true });
   });
 
   router.post("/chat/confirm", async (req, res) => {

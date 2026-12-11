@@ -245,6 +245,12 @@ h1, h2, h3 {
   cursor: default;
 }
 
+/* 답을 기다리는 동안 보내기 단추는 멈추기 단추가 된다 */
+.minimal-stop-btn { background: var(--ds-ink-1, #1c2333); display: inline-flex; align-items: center; justify-content: center; }
+.minimal-stop-btn:hover:not(:disabled) { background: #000; }
+.minimal-stop-square { width: 14px; height: 14px; border-radius: 3px; background: #fff; }
+.minimal-stop-btn:disabled .minimal-stop-square { background: var(--ds-ink-3); }
+
 .minimal-new-chat {
   display: inline-flex;
   align-items: center;

@@ -20,6 +20,7 @@ export default function HomePage() {
   const { user } = useAuth();
   const { widgets, chat, query, setQuery, startChat, inbox } = useOutletContext();
   const endRef = useRef(null);
+  const inputRef = useRef(null);
 
   const hasMessages = chat.messages.length > 0;
   const lastMessage = chat.messages[chat.messages.length - 1];
@@ -31,6 +32,15 @@ export default function HomePage() {
       endRef.current.scrollIntoView({ behavior: 'smooth', block: 'end' });
     }
   }, [chat.messages.length, chat.busy, lastMessage]);
+
+  // 멈춰서 돌아온 질문은 입력 칸에 다시 넣어 준다 (고쳐서 다시 보낼 수 있게)
+  const returnedN = chat.returned ? chat.returned.n : 0;
+  useEffect(() => {
+    if (!returnedN) return;
+    setQuery(chat.returned.text);
+    if (inputRef.current) inputRef.current.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [returnedN]);
 
   function handleSubmit(event) {
     event.preventDefault();
@@ -185,10 +195,17 @@ export default function HomePage() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             disabled={chat.busy}
+            ref={inputRef}
           />
-          <button type="submit" className="minimal-send-btn" disabled={chat.busy || !query.trim()} aria-label="보내기">
-            <Icon name="send" size={20} />
-          </button>
+          {chat.canStop ? (
+            <button type="button" className="minimal-send-btn minimal-stop-btn" onClick={chat.stop} disabled={chat.stopping} aria-label="멈추기" title="멈추기">
+              <span className="minimal-stop-square" aria-hidden="true" />
+            </button>
+          ) : (
+            <button type="submit" className="minimal-send-btn" disabled={chat.busy || !query.trim()} aria-label="보내기">
+              <Icon name="send" size={20} />
+            </button>
+          )}
         </form>
         <div className="minimal-disclaimer">AI 가 만든 답이에요. 중요한 내용은 한 번 더 확인해 주세요.</div>
       </div>

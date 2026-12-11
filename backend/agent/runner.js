@@ -13,6 +13,7 @@ const routines = require("./routines");
 const profile = require("./profile");
 const memory = require("./memory");
 const calendar = require("./calendar");
+const stop = require("../lib/stop");
 const actions = require("./actions");
 const gateway = require("../llm/gateway");
 const store = require("../integrations/store");
@@ -495,6 +496,11 @@ async function processCalls(conversation, calls, context, turn, approvedIndex = 
   const maxChars = context.settings.maxResultChars;
   for (let i = 0; i < calls.length; i++) {
     const call = calls[i];
+    // 멈추라고 했으면 남은 도구는 하나도 실행하지 않는다. 부른 도구마다 결과가 하나씩 있어야 대화가 이어지므로 "안 했다" 를 적어 둔다
+    if (stop.asked()) {
+      for (let j = i; j < calls.length; j++) pushToolResult(conversation, calls[j], { ok: false, error: "Not run: the person pressed stop." }, maxChars);
+      throw new stop.StoppedError();
+    }
 
     // 이번 라운드에 실행하기로 한 몫을 넘었다 — 모델에게 이유를 돌려주고 다음 라운드에 다시 고르게 한다
     if (i >= limit) {
@@ -1073,7 +1079,9 @@ async function runLoop(conversation, context, turn) {
     const full = settings.enabled ? buildToolset(context.user, settings, own) : { tools: [], byName: {} };
     const toolset = await offeredToolset(full, conversation, context, turn);
     await conversations.renew(conversation);
+    stop.check();
     const response = await modelStep(conversation, toolset, context, exhausted, correction, turn);
+    stop.check(); // 끊긴 호출을 "실패" 로 보고 다른 AI 로 넘어갔더라도 여기서 그만둔다
     correction = null;
     addUsage(turn, response);
     let calls = response.toolCalls || [];
@@ -1356,10 +1364,24 @@ async function sendMessage({ conversation, text, user, source = "portal", trace 
       );
     }
     const turn = newTurn();
+    const before = conversation.messages.length;
     conversations.append(conversation, { role: "user", content: text });
     try {
       return await runLoop(conversation, context, turn);
     } catch (err) {
+      // 사람이 멈췄다 (lib/stop.js) — 오류가 아니다
+      if (stop.asked()) {
+        if (turn.steps.some((step) => step.executed)) {
+          // 이미 한 일이 있다 → 거기까지는 남기고, 대화가 이어질 수 있게 한 줄로 닫는다
+          conversations.append(conversation, { role: "assistant", content: "(여기서 멈췄어요.)" });
+          await conversations.persist(conversation);
+          return { conversationId: conversation.id, status: "stopped", kept: true, reply: "" };
+        }
+        // 한 일이 없다 → 이 질문은 묻지 않은 것으로 한다 (저장하지 않고, 메모리의 대화에서도 뺀다)
+        conversation.messages.length = before;
+        conversation.unsaved = [];
+        return { conversationId: conversation.messageCount > 0 ? conversation.id : null, status: "stopped", kept: false, reply: "" };
+      }
       // 실행한 도구가 없으면 이번 질문은 저장하지 않는다 (다시 보낼 수 있게). 있으면 이미 저장됨
       conversation.unsaved = [];
       throw err;

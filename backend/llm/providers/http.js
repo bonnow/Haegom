@@ -41,6 +41,12 @@ async function request(url, { method = "GET", headers = {}, body, timeoutMs, sig
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new Error("timeout")), timeoutMs || DEFAULT_TIMEOUT_MS);
   if (signal) signal.addEventListener("abort", () => controller.abort(signal.reason), { once: true });
+  // 사람이 "멈추기" 를 눌렀으면 이 호출도 바로 끊는다 (lib/stop.js)
+  const stopSignal = require("../../lib/stop").current();
+  if (stopSignal) {
+    if (stopSignal.aborted) controller.abort(new Error("stopped"));
+    else stopSignal.addEventListener("abort", () => controller.abort(new Error("stopped")), { once: true });
+  }
 
   const finalHeaders = { Accept: "application/json", ...headers };
   if (body !== undefined) finalHeaders["Content-Type"] = "application/json";

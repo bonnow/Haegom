@@ -46,10 +46,28 @@ export function useAgentChat(basePath) {
 
   // hint: 후속 제안 칩이 알려 준 도구 이름. 서버가 이번 턴에 그 도구를 꼭 보여 주므로
   // 작은 모델이 "어느 시스템을 열어야 하나" 부터 다시 더듬지 않는다.
+  // 멈추기 — 답을 기다리는 동안만. 멈춘 결과는 기다리던 응답으로 돌아온다 (status: 'stopped')
+  const requestRef = useRef(null);
+  const [stopping, setStopping] = useState(false);
+  const [stoppable, setStoppable] = useState(false);
+  const [returned, setReturned] = useState(null); // 멈춰서 되돌려 준 질문 { text, n } — 입력 칸에 다시 넣어 준다
+  const stop = useCallback(async () => {
+    if (!requestRef.current) return;
+    setStopping(true);
+    try {
+      await api.post(`${basePath}/stop`, { requestId: requestRef.current });
+    } catch {
+      // 못 멈췄으면 답이 그대로 온다
+    }
+  }, [basePath]);
+
   const send = useCallback(
     async (text, hint) => {
       const message = String(text || '').trim();
       if (!message || busy) return;
+      const requestId = `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+      requestRef.current = requestId;
+      setStoppable(true);
       const userId = nextId();
       const botId = nextId();
       setArchived(null);
@@ -60,12 +78,27 @@ export function useAgentChat(basePath) {
       ]);
       setBusy(true);
       try {
-        const res = await api.post(basePath, { conversationId: conversationRef.current, message, ...(hint ? { hint } : {}), ...(temporaryRef.current ? { temporary: true } : {}) });
-        setConversation(res.data.conversationId);
-        setMessages((prev) => [...prev, { id: botId, role: 'bot', ...pick(res.data) }]);
+        const res = await api.post(basePath, { conversationId: conversationRef.current, message, requestId, ...(hint ? { hint } : {}), ...(temporaryRef.current ? { temporary: true } : {}) });
+        if (res.data.status === 'stopped') {
+          if (res.data.kept) {
+            // 이미 한 일이 있어서 거기까지는 남았다
+            setConversation(res.data.conversationId);
+            setMessages((prev) => [...prev, { id: botId, role: 'bot', content: '여기서 멈췄어요.', stopped: true }]);
+          } else {
+            // 한 일이 없다 — 묻지 않은 것으로 하고, 고쳐서 다시 보낼 수 있게 질문을 입력 칸에 돌려준다
+            setMessages((prev) => prev.filter((m) => m.id !== userId));
+            setReturned({ text: message, n: Date.now() });
+          }
+        } else {
+          setConversation(res.data.conversationId);
+          setMessages((prev) => [...prev, { id: botId, role: 'bot', ...pick(res.data) }]);
+        }
       } catch (err) {
         setMessages((prev) => [...prev, { id: botId, role: 'error', content: getErrorMessage(err, '지금은 해곰을 쓸 수 없어요. 잠시 뒤에 다시 해 보세요.') }]);
       }
+      requestRef.current = null;
+      setStoppable(false);
+      setStopping(false);
       setBusy(false);
     },
     [basePath, busy]
@@ -144,7 +177,7 @@ export function useAgentChat(basePath) {
     return data;
   }, []);
 
-  return { messages, busy, conversationId, archived, temporary, setTemporary, send, confirm, reset, discard, open };
+  return { messages, busy, stop, stopping, returned, canStop: busy && stoppable, conversationId, archived, temporary, setTemporary, send, confirm, reset, discard, open };
 }
 
 function pick(data) {
