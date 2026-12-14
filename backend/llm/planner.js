@@ -346,7 +346,7 @@ async function make({ question, previous = [], toolNames = [], needsWeb = false,
     const steps = tidy(parse(response && response.text, menu), menu, { needsWeb, question });
     const ms = Date.now() - started;
     if (!steps) return { steps: null, why: "bad_answer", ms, usage: response && response.usage };
-    return { steps, menu, by: "model", plannerId: planner.modelId, model: planner.model, ms, usage: response && response.usage };
+    return { steps, menu, by: "model", plannerId: planner.modelId, model: planner.model, ms, usage: response && response.usage, timing: response && response.timing };
   } catch (err) {
     return { steps: null, why: `failed: ${err.message}`, ms: Date.now() - started };
   }
