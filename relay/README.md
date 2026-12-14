@@ -21,15 +21,26 @@
 | `names.js` | 쓸 수 있는 이름 규칙 (3~30자, 못 쓰는 이름, 남의 회사 이름) |
 | `nginx.conf.template` · `sshd_config.template` | 중계 설정의 틀 |
 | `setup.sh` | Ubuntu 24.04 서버에 한 번에 까는 스크립트 |
+| `check.sh` | 깐 뒤에 잘 도는지 보는 스크립트 (아무것도 바꾸지 않는다) |
 
 ## 서버 세우기
 
-1. 서버를 하나 빌린다 (Ubuntu 24.04, 메모리 1GB 면 사무실 100~150곳). 방화벽은 22 · 80 · 443.
-2. DNS 에 `*.haegom.com  A  <서버 주소>` 를 넣는다 (`api.` · `relay.` · 사무실 주소가 전부 이것 하나로 된다).
-3. 이 폴더를 서버에 올리고: `sudo bash setup.sh haegom.com 메일@주소`
-4. 확인: `curl https://api.haegom.com/healthz`
-5. `/var/lib/haegom-relay/offices.json` 과 `/etc/haegom-relay/host_ed25519` 를 백업한다.
-   (서버 열쇠가 바뀌면 이미 등록한 사무실 PC 가 "다른 서버" 로 보고 붙지 않는다.)
+1. **서버를 하나 빌린다.** Ubuntu 24.04, 메모리 1GB 면 사무실 100~150곳. 한국 사용자가 대상이면 서울 지역.
+   - **고정 주소(공인 IP)를 꼭 붙인다** (AWS Lightsail 의 "고정 IP", EC2 의 "탄력적 IP"). 안 붙이면 서버를 껐다 켤 때 주소가 바뀌어 모든 사무실이 끊긴다.
+   - 방화벽(서버 회사 화면)은 22 (관리 — 가능하면 내 주소에서만) · 80 · 443 만 연다.
+2. **DNS 에 한 줄을 넣는다**: `*.haegom.com  A  <서버의 고정 주소>` (`api.` · `relay.` · 사무실 주소가 전부 이것 하나로 된다).
+   `haegom.com` 자체(점 없는 주소)는 건드리지 않는다.
+3. **이 폴더를 서버에 올리고 돌린다**:
+   ```
+   scp -r relay ubuntu@<서버 주소>:~/
+   ssh ubuntu@<서버 주소>
+   sudo bash relay/setup.sh haegom.com 메일@주소
+   ```
+   DNS 가 아직 안 되어 있으면 아무것도 바꾸지 않고 멈춘다. 다시 돌려도 된다.
+4. **확인한다**: `sudo bash relay/check.sh haegom.com` — 주소 · 켜짐 · 문 · 등록 서버 · 인증서 · 터널 문 · 자료를 보고, 마지막 줄에 "모두 정상" 이 나와야 한다.
+5. **해곰에서 붙여 본다**: 설정 › 접속 › 사무실 밖에서도 쓰기 → 이름 고르기 → 휴대폰(와이파이 끄고)에서 `https://이름.haegom.com`.
+6. **백업한다**: `/etc/haegom-relay/host_ed25519` (한 번만 — 이 열쇠가 바뀌면 이미 등록한 사무실 PC 가 "다른 서버" 로 보고 붙지 않는다) 와
+   `/var/lib/haegom-relay/offices.json` (서버 안에는 날마다 `/var/backups/haegom-relay/` 에 14일치가 쌓인다. 서버 밖으로도 가끔 내려받는다).
 
 해곰은 기본으로 `https://api.haegom.com` 에 묻는다. 다른 곳을 쓰려면 해곰을 켤 때 `HAEGOM_RELAY_API` 로 알려 준다.
 

@@ -18,7 +18,21 @@ DIR=/var/lib/haegom-relay
 ETC=/etc/haegom-relay
 APP=/opt/haegom-relay
 
+# 먼저 DNS 부터 본다 — 안 되어 있으면 인증서를 못 받고, 실패가 쌓이면 발급 한도에 걸린다
+export DEBIAN_FRONTEND=noninteractive
 apt-get update -y
+apt-get install -y curl dnsutils
+MYIP="$(curl -4 -fsS --max-time 10 https://checkip.amazonaws.com || true)"
+for name in "api.$DOMAIN" "relay.$DOMAIN" "dns-check-$RANDOM.$DOMAIN"; do
+  GOT="$(dig +short A "$name" @1.1.1.1 | tail -1)"
+  if [ -z "$MYIP" ] || [ "$GOT" != "$MYIP" ]; then
+    echo "멈춰요: $name 이(가) 이 서버(${MYIP:-주소를 알 수 없음})를 가리키지 않아요 (지금: ${GOT:-없음})."
+    echo "  DNS 에 '*.$DOMAIN  A  ${MYIP:-<이 서버 주소>}' 를 넣고, 몇 분 뒤에 다시 돌려 주세요."
+    exit 1
+  fi
+done
+echo "DNS 확인: *.$DOMAIN → $MYIP"
+
 apt-get install -y nginx libnginx-mod-stream openssh-server certbot nodejs
 
 # 계정: 등록 서버(haegom-relay), 터널(tunnel — 로그인 껍데기 없음, 비밀번호 없음)
@@ -85,13 +99,23 @@ RestartSec=2
 WantedBy=multi-user.target
 UNIT
 
+# 날마다 등록 자료를 따로 떠 둔다 (14일치). 서버가 통째로 사라지는 것은 못 막는다 — 서버 밖으로도 가끔 내려받아 둘 것
+cat > /etc/cron.daily/haegom-relay-backup <<BACKUP
+#!/bin/sh
+mkdir -p /var/backups/haegom-relay
+[ -f $DIR/offices.json ] && cp $DIR/offices.json /var/backups/haegom-relay/offices-\$(date +%F).json
+find /var/backups/haegom-relay -name 'offices-*.json' -mtime +14 -delete
+BACKUP
+chmod +x /etc/cron.daily/haegom-relay-backup
+
+cp "$HERE/check.sh" "$APP/" 2>/dev/null || true
 chmod 644 "$ETC/host_ed25519.pub"
 systemctl daemon-reload
 systemctl enable --now haegom-relay-sshd haegom-registry
 nginx -t && systemctl enable nginx && systemctl restart nginx
 
 echo
-echo "끝났어요."
+echo "끝났어요. 잘 됐는지 보려면:  sudo bash $HERE/check.sh $DOMAIN"
 echo "  등록 서버:  https://api.$DOMAIN/healthz"
 echo "  사무실 PC 는 relay.$DOMAIN:443 으로 붙어요."
 echo "  자료(등록된 사무실): $DIR/offices.json — 이 파일과 $ETC/host_ed25519 를 백업해 두세요."
