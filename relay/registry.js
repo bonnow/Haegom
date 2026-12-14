@@ -122,21 +122,58 @@ function createRegistry(options = {}) {
   async function refreshPayment(office) {
     if (!billing.enabled) return false;
     const before = `${Boolean(office.paid)}|${office.paidUntil || ""}|${Boolean(office.cancels)}|${entitled(office)}`;
-    const state = await billing.stateOf(office.id);
-    office.paid = state.paid;
-    office.paidUntil = state.until || null;
-    office.cancels = Boolean(state.cancels);
+    if (office.licenseKey) {
+      // 코드로 붙은 사무실 — 그 코드가 살아 있는지 묻는다
+      const lic = await billing.licenseOf(office.licenseKey);
+      office.paid = lic.valid;
+      office.paidUntil = lic.until || null;
+      office.cancels = false;
+      if (lic.customerId) office.customerId = lic.customerId;
+    } else if (billing.config.productId) {
+      const state = await billing.stateOf(office.id);
+      office.paid = state.paid;
+      office.paidUntil = state.until || null;
+      office.cancels = Boolean(state.cancels);
+    } else {
+      office.paid = false;
+      office.paidUntil = null;
+    }
     office.paymentCheckedAt = new Date(config.now()).toISOString();
     const changed = before !== `${Boolean(office.paid)}|${office.paidUntil || ""}|${Boolean(office.cancels)}|${entitled(office)}`;
     if (changed) await commit();
     return changed;
   }
 
+  /**
+   * 해곰 Pro 코드를 이 사무실에 붙인다.
+   *   코드 하나는 사무실 하나에만 — 다른 사무실이 쓰고 있으면 거절한다 (PC 를 바꿀 때는 되찾기로 사무실째 옮긴다).
+   */
+  async function applyLicense(keyLine, rawKey) {
+    const office = officeOfKey(keyLine);
+    if (!office) throw new Refused(404, "not_registered");
+    if (!billing.enabled) throw new Refused(409, "billing_off");
+    if (office.plan === "stopped") throw new Refused(403, "stopped");
+    const key = String(rawKey || "").trim();
+    if (key.length < 8 || key.length > 200 || /\s/.test(key)) throw new Refused(400, "license_invalid");
+    const other = Object.values(data.offices).find((o) => o !== office && o.licenseKey === key);
+    if (other) throw new Refused(409, "license_in_use");
+    const lic = await billing.licenseOf(key);
+    if (!lic.valid) throw new Refused(400, lic.reason === "revoked" || lic.reason === "expired" ? "license_ended" : "license_invalid");
+    office.licenseKey = key;
+    office.customerId = lic.customerId || null;
+    office.paid = true;
+    office.paidUntil = lic.until || null;
+    office.cancels = false;
+    office.paymentCheckedAt = new Date(config.now()).toISOString();
+    await commit();
+    return mine(keyLine);
+  }
+
   /** 결제 화면 주소 */
   async function checkout(keyLine) {
     const office = officeOfKey(keyLine);
     if (!office) throw new Refused(404, "not_registered");
-    if (!billing.enabled) throw new Refused(409, "billing_off");
+    if (!billing.enabled || !billing.config.productId) throw new Refused(409, "billing_off");
     if (office.plan === "stopped") throw new Refused(403, "stopped");
     return { url: await billing.checkoutUrl(office, `https://api.${config.domain}/paid`) };
   }
@@ -144,7 +181,8 @@ function createRegistry(options = {}) {
   /** Polar 의 알림 — 서명을 보고, 그 사무실의 상태를 Polar 에 다시 묻는다 */
   async function webhook(headers, rawBody, event) {
     if (!billing.verifyWebhook(headers, rawBody)) throw new Refused(401, "bad_signature");
-    const office = officeOfId(billing.officeIdIn(event));
+    const customerId = billing.customerIdIn(event);
+    const office = officeOfId(billing.officeIdIn(event)) || (customerId ? Object.values(data.offices).find((o) => o.customerId === customerId) || null : null);
     if (!office) return { ok: true, known: false }; // 우리 사무실 이야기가 아니다 (2xx 로 받아야 Polar 가 다시 보내지 않는다)
     await refreshPayment(office);
     return { ok: true, known: true };
@@ -220,7 +258,17 @@ function createRegistry(options = {}) {
     active: entitled(office),
     // 결제: free(결제 없는 서버) · trial(써 보는 중) · active(구독 중) · expired(써 보는 기간 끝) · stopped
     standing: standing(office),
-    ...(billing.enabled ? { trialEndsAt: billing.trialEnds(office), paidUntil: office.paidUntil || null, cancels: Boolean(office.cancels) } : {}),
+    ...(billing.enabled
+      ? {
+          trialEndsAt: billing.trialEnds(office),
+          paidUntil: office.paidUntil || null,
+          cancels: Boolean(office.cancels),
+          // 코드를 넣었는가 · 어느 코드인지 알아볼 끝 네 글자 · 구독하는 웹 페이지
+          hasCode: Boolean(office.licenseKey),
+          codeHint: office.licenseKey ? office.licenseKey.slice(-4) : null,
+          buyUrl: billing.config.buyUrl || null,
+        }
+      : {}),
     createdAt: office.createdAt,
   });
 
@@ -407,6 +455,10 @@ function createRegistry(options = {}) {
         limit(ip, "mine", 120, 60000);
         return send(200, mine(verify(req, bodyText)));
       }
+      if (req.method === "POST" && url === "/v1/office/license") {
+        limit(ip, "license", 20, 3600000); // 코드를 마구 넣어 보는 것을 막는다
+        return send(200, await applyLicense(verify(req, bodyText), body.key));
+      }
       if (req.method === "POST" && url === "/v1/office/checkout") {
         limit(ip, "checkout", 20, 3600000);
         return send(200, await checkout(verify(req, bodyText)));
@@ -449,7 +501,7 @@ function createRegistry(options = {}) {
   }
 
   writeRelayFiles(); // 켤 때 저장된 내용으로 한 번 맞춘다
-  return { handle, check, suggest, register, mine, rename, release, recover, checkout, webhook, tick, billing, config, internals: { cleanKey, data: () => data, limit, standing, refreshPayment } };
+  return { handle, check, suggest, register, mine, rename, release, recover, checkout, applyLicense, webhook, tick, billing, config, internals: { cleanKey, data: () => data, limit, standing, refreshPayment } };
 }
 
 /** 서명하는 글 — 사무실 PC 와 등록 서버가 똑같이 만든다 */

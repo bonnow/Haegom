@@ -6,6 +6,7 @@
 // ==========================================
 export const ADMIN_NAV = [
   { id: 'home', label: '홈', to: '/admin/easy' },
+  { id: 'pro', label: '해곰 Pro', to: '/admin/pro' },
   {
     id: 'ai',
     label: 'AI',

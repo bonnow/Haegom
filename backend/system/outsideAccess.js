@@ -187,6 +187,9 @@ const REASONS = {
   already_registered: "이 PC 는 이미 다른 주소로 등록되어 있어요.",
   not_registered: "등록된 주소가 없어요.",
   billing_off: "이 주소 서비스는 결제를 받지 않고 있어요. 그냥 쓰시면 돼요.",
+  license_invalid: "맞지 않는 코드예요. 메일로 받은 코드를 그대로 붙여 넣어 주세요.",
+  license_in_use: "이 코드는 이미 다른 곳에서 쓰고 있어요. 코드 하나는 사무실 한 곳에서만 쓸 수 있어요.",
+  license_ended: "끝난 구독의 코드예요. 다시 구독하면 같은 코드로 쓸 수 있어요.",
   stopped: "이 주소는 멈춰 있어요. 해곰에 문의해 주세요.",
   wrong_recovery_code: "주소 이름이나 되찾기 코드가 맞지 않아요.",
   full: "지금은 새 주소를 받을 수 없어요. 잠시 뒤에 다시 해 주세요.",
@@ -527,7 +530,17 @@ async function recover({ name, recoveryCode }, { updatedBy = null } = {}) {
   return { ...status(), recoveryCode: result.recoveryCode || null };
 }
 
-const billingOf = (office = {}) => ({ standing: office.standing || "free", trialEndsAt: office.trialEndsAt || null, paidUntil: office.paidUntil || null, cancels: Boolean(office.cancels), checkedAt: new Date().toISOString() });
+const billingOf = (office = {}) => ({
+  standing: office.standing || "free",
+  trialEndsAt: office.trialEndsAt || null,
+  paidUntil: office.paidUntil || null,
+  cancels: Boolean(office.cancels),
+  // 해곰 Pro 코드를 넣었는가 · 끝 네 글자 · 구독하는 웹 페이지
+  hasCode: Boolean(office.hasCode),
+  codeHint: office.codeHint || null,
+  buyUrl: /^https:\/\//.test(String(office.buyUrl || "")) ? office.buyUrl : null,
+  checkedAt: new Date().toISOString(),
+});
 
 /**
  * 구독 상태를 중계 서버에 묻는다 (relay/billing.js).
@@ -543,6 +556,24 @@ async function refreshBilling({ askPolar = false } = {}) {
   // 멈췄던 주소가 다시 살아났다 (결제했다) → 바로 다시 붙는다
   const usable = (s) => s === "free" || s === "trial" || s === "active";
   if (was && !usable(was) && usable(state.billing.standing) && !state.connected) {
+    setProblem(null);
+    disconnect();
+    state.stopped = false;
+    connect();
+  }
+  return state.billing;
+}
+
+/** 해곰 Pro 코드를 넣는다 — 중계 서버가 결제 회사에 그 코드가 살아 있는지 묻는다. 코드는 이 PC 에 저장하지 않는다 */
+async function applyLicense(code) {
+  ensureAvailable();
+  const doc = saved();
+  if (!doc.enabled || !doc.address) throw failure("not_registered", 404);
+  const was = state.billing && state.billing.standing;
+  const result = await api("POST", "/v1/office/license", { key: String(code || "").trim() }, { sign: true });
+  state.billing = billingOf(result.office);
+  // 멈춰 있던 주소면 바로 다시 붙는다
+  if (was && was !== "trial" && was !== "active" && was !== "free" && !state.connected) {
     setProblem(null);
     disconnect();
     state.stopped = false;
@@ -619,4 +650,4 @@ async function stop() {
 
 const isEnabled = () => Boolean(saved().enabled && saved().address);
 
-module.exports = { start, stop, status, enable, disable, recover, checkName, suggestName, isEnabled, checkout, refreshBilling, DOC, REASONS, internals: { readProxyHeader, peekClientHello, guard, state, needsCertificate } };
+module.exports = { start, stop, status, enable, disable, recover, checkName, suggestName, isEnabled, checkout, refreshBilling, applyLicense, DOC, REASONS, internals: { readProxyHeader, peekClientHello, guard, state, needsCertificate } };

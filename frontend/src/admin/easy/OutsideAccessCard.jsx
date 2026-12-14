@@ -25,7 +25,7 @@ const day = (iso) => {
 const daysLeft = (iso) => Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / 86400000));
 
 // 구독 상태 — 써 보는 중 / 구독 중 / 기간이 끝남. 결제를 받지 않는 서버(free)에서는 아무것도 안 보인다
-function Billing({ billing, paying, busy, onSubscribe, onConfirm }) {
+function Billing({ billing }) {
   if (!billing || billing.standing === 'free') return null;
   const s = billing.standing;
   const tone = s === 'expired' || s === 'stopped' ? 'warning' : 'info';
@@ -34,18 +34,18 @@ function Billing({ billing, paying, busy, onSubscribe, onConfirm }) {
       <p>
         {s === 'trial' && (
           <>
-            <strong>써 보는 중이에요.</strong> {daysLeft(billing.trialEndsAt)}일 남았어요 ({day(billing.trialEndsAt)}까지). 그 뒤에도 쓰려면 구독해 주세요.
+            <strong>해곰 Pro 를 써 보는 중이에요.</strong> {daysLeft(billing.trialEndsAt)}일 남았어요 ({day(billing.trialEndsAt)}까지). 그 뒤에도 쓰려면 Pro 를 구독해 주세요.
           </>
         )}
         {s === 'active' && (
           <>
-            <strong>구독 중이에요.</strong>{' '}
+            <strong>해곰 Pro 를 쓰고 있어요.</strong>{' '}
             {billing.paidUntil ? (billing.cancels ? `${day(billing.paidUntil)}까지 쓸 수 있어요 (해지를 예약해 두었어요).` : `다음 결제일은 ${day(billing.paidUntil)}이에요.`) : ''}
           </>
         )}
         {s === 'expired' && (
           <>
-            <strong>주소가 멈췄어요.</strong> 써 보는 기간이나 구독이 끝났어요. 구독하면 같은 주소로 바로 다시 열려요. 사무실 안에서는 그대로 쓸 수 있어요.
+            <strong>주소가 멈췄어요.</strong> 써 보는 기간이나 Pro 구독이 끝났어요. 구독하고 코드를 넣으면 같은 주소로 바로 다시 열려요. 사무실 안에서는 그대로 쓸 수 있어요.
           </>
         )}
         {s === 'stopped' && (
@@ -56,17 +56,11 @@ function Billing({ billing, paying, busy, onSubscribe, onConfirm }) {
       </p>
       {(s === 'trial' || s === 'expired') && (
         <div className="easy-actions">
-          <button type="button" className="adm-btn primary" onClick={onSubscribe} disabled={busy}>
-            구독하기
-          </button>
-          {paying && (
-            <button type="button" className="adm-btn secondary" onClick={onConfirm} disabled={busy}>
-              결제를 마쳤어요 — 확인하기
-            </button>
-          )}
+          <Link className="adm-btn primary" to="/admin/pro#pro-code">
+            해곰 Pro 구독 · 코드 넣기
+          </Link>
         </div>
       )}
-      {paying && <p className="easy-outside-billing-note">결제는 새 창(결제 회사 Polar)에서 해요. 카드 번호는 해곰에 저장되지 않아요.</p>}
     </div>
   );
 }
@@ -145,23 +139,6 @@ export default function OutsideAccessCard() {
   const turnOff = (release) => send(() => api.put('/admin/easy/outside', { enabled: false, release }), '끄지 못했어요. 다시 시도해 주세요.');
   const recover = () => send(() => api.post('/admin/easy/outside/recover', { name: recovery.name, recoveryCode: recovery.code }), '되찾지 못했어요. 다시 시도해 주세요.');
 
-  // 구독하기 — 결제 화면(결제 회사 Polar)을 새 창으로 연다. 창은 누른 그 순간에 열어야 브라우저가 막지 않는다
-  const [paying, setPaying] = useState(false);
-  async function subscribe() {
-    setError('');
-    const tab = window.open('', '_blank');
-    try {
-      const res = await api.post('/admin/easy/outside/checkout');
-      if (tab) tab.location = res.data.url;
-      else window.location.assign(res.data.url);
-      setPaying(true);
-    } catch (err) {
-      if (tab) tab.close();
-      setError(getErrorMessage(err, '결제 화면을 열지 못했어요. 잠시 뒤에 다시 해 주세요.'));
-    }
-  }
-  const confirmPaid = () => send(() => api.post('/admin/easy/outside/refresh'), '결제를 확인하지 못했어요. 잠시 뒤에 다시 해 주세요.').then(() => setPaying(false));
-
   async function copy(text) {
     try {
       await navigator.clipboard.writeText(text);
@@ -189,7 +166,9 @@ export default function OutsideAccessCard() {
 
   return (
     <section className="adm-card easy-lan" id="outside-access">
-      <h2 className="adm-card-title">사무실 밖에서도 쓰기</h2>
+      <h2 className="adm-card-title">
+        사무실 밖에서도 쓰기 <span className="pro-badge">Pro</span>
+      </h2>
       <p className="adm-card-desc">집이나 외근 중에도 휴대폰으로 해곰을 열 수 있어요. 공유기 설정은 필요 없어요.</p>
 
       {error && (
@@ -323,7 +302,7 @@ export default function OutsideAccessCard() {
             </div>
           )}
 
-          <Billing billing={outside.billing} paying={paying} busy={busy} onSubscribe={subscribe} onConfirm={confirmPaid} />
+          <Billing billing={outside.billing} />
 
           {!outside.myMfa && (
             <div className="adm-alert warning">

@@ -1869,3 +1869,26 @@
 .easy-outside-billing p { margin: 0; line-height: 1.6; }
 .easy-outside-billing .easy-actions { margin: 0; }
 .easy-outside-billing-note { font-size: 0.86rem; opacity: 0.85; }
+
+/* 해곰 Pro */
+.pro-badge { display: inline-block; padding: 2px 9px; border-radius: 999px; background: #2b4eff; color: #fff; font-size: 0.72em; font-weight: 700; letter-spacing: 0.02em; vertical-align: 0.12em; }
+.pro-now { border-left: 4px solid #c5cad6; }
+.pro-now.pro { border-left-color: #12a150; }
+.pro-now.trial { border-left-color: #2b4eff; }
+.pro-now.ended { border-left-color: #d9822b; }
+.pro-now-title { margin: 0 0 6px; font-size: 1.25rem; }
+.pro-now-body { margin: 0; color: #5b6475; line-height: 1.6; }
+.pro-now-code { margin: 8px 0 0; font-size: 0.88rem; color: #7a8394; }
+.pro-now .easy-actions { margin-top: 14px; }
+.pro-table { width: 100%; border-collapse: collapse; margin: 8px 0 12px; }
+.pro-table th, .pro-table td { padding: 12px 8px; border-bottom: 1px solid #eef0f4; text-align: center; font-weight: 500; }
+.pro-table thead th { font-size: 0.9rem; color: #5b6475; font-weight: 600; }
+.pro-table thead small { display: block; font-weight: 500; color: #2b4eff; }
+.pro-table th[scope='row'], .pro-table thead th:first-child { text-align: left; }
+.pro-yes { color: #12a150; font-weight: 800; }
+.pro-no { color: #c5cad6; }
+.pro-steps { margin: 4px 0 12px; padding-left: 22px; display: grid; gap: 18px; line-height: 1.6; }
+.pro-steps .easy-actions { margin-top: 8px; }
+.pro-code-form { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.pro-code-form input { flex: 1; min-width: 220px; width: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.pro-code-form button { margin: 0; }

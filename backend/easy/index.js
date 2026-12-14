@@ -727,6 +727,17 @@ function createRouter() {
       return fail(res, err);
     }
   });
+  // 해곰 Pro 코드 넣기
+  router.post("/outside/license", requireOwner, async (req, res) => {
+    try {
+      await outsideAccess.applyLicense(req.body && req.body.code);
+      record(req, "easy.pro.code_applied", {});
+      res.json(outsideView(req));
+    } catch (err) {
+      record(req, "easy.pro.code_applied", { reason: err.code || "error" }, "failed");
+      fail(res, err);
+    }
+  });
   // 구독하기 — 결제 화면 주소를 받아 온다 (결제는 결제 회사의 화면에서)
   router.post("/outside/checkout", requireOwner, async (req, res) => {
     try {

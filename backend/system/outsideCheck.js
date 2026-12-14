@@ -218,18 +218,23 @@ async function partOne() {
   const { createBilling } = require("../../relay/billing");
   const payDir = fs.mkdtempSync(path.join(os.tmpdir(), "haegom-pay-"));
   let now = Date.parse("2027-01-10T00:00:00Z");
-  const polar = { asked: [], subs: {} }; // subs[officeId] = [{product_id, current_period_end, cancel_at_period_end}]
+  const polar = { asked: [], subs: {}, keys: {}, down: false }; // subs[officeId] = [{product_id, current_period_end, cancel_at_period_end}]
   const fakeFetch = async (url, init) => {
     const body = init.body ? JSON.parse(init.body) : null;
     polar.asked.push({ method: init.method, url, body, auth: init.headers.Authorization });
     const reply = (status, json) => ({ status, text: async () => JSON.stringify(json) });
     if (init.method === "POST" && url.endsWith("/checkouts/")) return reply(201, { id: "co_1", url: `https://polar.test/checkout/${body.external_customer_id}` });
+    if (init.method === "POST" && url.endsWith("/license-keys/validate")) {
+      if (polar.down) return reply(503, {});
+      const k = polar.keys[body.key];
+      return k && body.organization_id === "org_1" ? reply(200, { id: "lk_1", key: body.key, ...k }) : reply(404, { error: "ResourceNotFound" });
+    }
     const m = /\/customers\/external\/([^/]+)\/state$/.exec(url);
     if (m) return polar.subs[m[1]] ? reply(200, { external_id: m[1], active_subscriptions: polar.subs[m[1]] }) : reply(404, { error: "ResourceNotFound" });
     return reply(500, {});
   };
   const SECRET = `whsec_${Buffer.from("해곰-시험-열쇠-0123456789").toString("base64")}`;
-  const billing = createBilling({ token: "polar_oat_test", productId: "prod_1", webhookSecret: SECRET, api: "https://polar.test/v1", fetch: fakeFetch, now: () => now, trialDays: 14 });
+  const billing = createBilling({ token: "polar_oat_test", productId: "prod_1", orgId: "org_1", buyUrl: "https://guudgood.com/haegom", webhookSecret: SECRET, api: "https://polar.test/v1", fetch: fakeFetch, now: () => now, trialDays: 14 });
   const paid = createRegistry({ domain: "relay.test", dir: payDir, reload: () => {}, now: () => now, billing });
   const office = newKey();
   const sign = (event, { key = Buffer.from(SECRET.slice(6), "base64"), time = Math.floor(now / 1000), id = `evt_${Math.random()}` } = {}) => {
@@ -338,6 +343,58 @@ async function partOne() {
       threw = true;
     }
     return (wrongProduct && threw) || { wrongProduct, threw };
+  });
+
+  // ---------- 해곰 Pro 코드 ----------
+  console.log("1부 — 해곰 Pro 코드");
+  const pro = newKey();
+  const CODE = "HAEGOM-1C285B2D-6CE6-4BC7-B8BE-ADB6A7E3AB12";
+  const proOffice = () => paid.internals.data().offices.haneul;
+  const mapHasPro = () => fs.readFileSync(path.join(payDir, "tenants.map"), "utf8").includes("haneul.relay.test");
+  await call(paid, pro, "POST", "/v1/offices", { name: "haneul" }, { time: now });
+
+  await check("틀린 코드는 받지 않는다 · 구독하는 곳의 주소를 알려 준다", async () => {
+    const res = await call(paid, pro, "POST", "/v1/office/license", { key: "HAEGOM-0000-NOPE" }, { time: now });
+    const mine = (await call(paid, pro, "GET", "/v1/office", null, { time: now })).body.office;
+    return (res.status === 400 && res.body.error === "license_invalid" && mine.hasCode === false && mine.buyUrl === "https://guudgood.com/haegom") || { res: res.body, mine };
+  });
+
+  await check("맞는 코드를 넣으면 Pro 가 켜진다 (코드는 끝 네 글자만 돌려준다)", async () => {
+    polar.keys[CODE] = { status: "granted", expires_at: null, customer_id: "cus_77" };
+    const res = await call(paid, pro, "POST", "/v1/office/license", { key: `  ${CODE} ` }, { time: now });
+    const o = res.body.office || {};
+    return (res.status === 200 && o.standing === "active" && o.hasCode === true && o.codeHint === "AB12" && !JSON.stringify(res.body).includes(CODE)) || res.body;
+  });
+
+  await check("코드 하나는 사무실 하나에만 붙는다", async () => {
+    const thief = newKey();
+    await call(paid, thief, "POST", "/v1/offices", { name: "badak" }, { time: now });
+    const res = await call(paid, thief, "POST", "/v1/office/license", { key: CODE }, { time: now });
+    return (res.status === 409 && res.body.error === "license_in_use") || res.body;
+  });
+
+  await check("구독을 끊으면(코드가 거둬지면) 알림을 받고 Pro 가 꺼진다 — 써 보는 기간이 지났으면 주소도 멈춘다", async () => {
+    now += 20 * 86400000;
+    polar.keys[CODE].status = "revoked";
+    const res = await hook({ type: "benefit_grant.revoked", data: { customer_id: "cus_77" } });
+    const o = (await call(paid, pro, "GET", "/v1/office", null, { time: now })).body.office;
+    return (res.known === true && o.standing === "expired" && o.active === false && o.hasCode === true && !mapHasPro()) || { res, o };
+  });
+
+  await check("끝난 코드를 다시 넣으면 '끝난 코드' 라고 알려 준다 · 다시 구독하면 같은 코드로 돌아온다", async () => {
+    const ended = await call(paid, pro, "POST", "/v1/office/license", { key: CODE }, { time: now });
+    polar.keys[CODE].status = "granted";
+    const back = await call(paid, pro, "POST", "/v1/office/refresh", {}, { time: now });
+    return (ended.body.error === "license_ended" && back.body.office.standing === "active" && mapHasPro()) || { ended: ended.body, back: back.body };
+  });
+
+  await check("결제 회사가 잠깐 죽어 있어도 돈 낸 사무실을 끊지 않는다", async () => {
+    polar.down = true;
+    proOffice().paymentCheckedAt = null;
+    await paid.tick();
+    const still = paid.internals.standing(proOffice()) === "active" && mapHasPro();
+    polar.down = false;
+    return still || "끊겼다";
   });
 }
 

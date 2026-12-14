@@ -54,32 +54,38 @@
 - 한 주소에서 이름 확인은 분당 60번, 등록은 시간당 10번, 되찾기는 시간당 5번.
 - 사무실 수 한도 `RELAY_MAX_OFFICES` (기본 150 — 사무실 하나가 메모리 약 5MB).
 
-## 결제 (Polar)
+## 결제 — 해곰 Pro (Polar)
 
-주소를 쓰려면 구독이 있어야 한다. 등록하고 14일(`RELAY_TRIAL_DAYS`)은 카드 없이 써 볼 수 있다.
-결제 화면은 Polar 가 띄우고, 이 서버는 카드 번호를 보지 않는다. "돈을 냈는가" 는 Polar 에 직접 물어서 정한다 (`billing.js`).
+사무실 밖 접속은 **해곰 Pro** 의 기능이다. 사무실 한 곳에 월 9,900원, 직원 수와 상관없이 (2026-12-14 결정).
+주소를 등록하고 14일(`RELAY_TRIAL_DAYS`)은 카드 없이 써 볼 수 있다.
 
-1. polar.sh 에서 조직을 만들고 **구독 상품**을 하나 만든다 (한 달에 얼마). 처음에는 시험용 환경(sandbox)에서 한다.
-2. **접근 토큰**(Organization Access Token)을 만든다 — 결제 화면 만들기(checkouts 쓰기)와 고객 상태 읽기(customers 읽기) 권한.
-3. **알림 주소**(Webhooks)를 넣는다: `https://api.haegom.com/v1/polar/webhook`, 받을 일은 `customer.state_changed` 와 `subscription.*`. 만들어진 비밀 열쇠를 적어 둔다.
-4. 서버에 열쇠 파일을 만든다 (이 파일이 없으면 결제 없이 돈다):
+사람이 보는 흐름: 웹 페이지에서 Pro 를 구독한다 → Polar 가 **코드**(라이선스 키)를 메일로 보낸다 → 해곰의 설정 › 해곰 Pro 에 코드를 넣는다.
+이 서버는 코드가 살아 있는지를 Polar 에 물어서 정한다 (`billing.js`). 카드 번호는 이 서버도 해곰도 보지 않는다.
+
+1. polar.sh 에서 조직을 만들고 **구독 상품** "해곰 Pro" 를 만든다. 상품에 **License Keys 혜택**을 붙인다 (살 때마다 코드가 하나씩 나간다). 처음에는 시험용 환경(sandbox)에서 한다.
+2. 그 상품의 **결제 링크**(Checkout Link)를 만들어 소개 페이지의 "Pro 구독하기" 단추에 건다.
+3. **접근 토큰**(Organization Access Token)을 만든다 — 코드 확인 권한(`license_keys:write`).
+4. **알림 주소**(Webhooks)를 넣는다: `https://api.haegom.com/v1/polar/webhook`, 받을 일은 `benefit_grant.*` · `subscription.*` · `customer.state_changed`. 만들어진 비밀 열쇠를 적어 둔다.
+5. 서버에 열쇠 파일을 만든다 (이 파일이 없으면 결제 없이 돈다):
    ```
    sudo tee /etc/haegom-relay/polar.env >/dev/null <<'ENV'
    POLAR_ACCESS_TOKEN=polar_oat_…
-   POLAR_PRODUCT_ID=…
+   POLAR_ORG_ID=…
    POLAR_WEBHOOK_SECRET=…
-   # 시험용 환경일 때만:
-   # POLAR_API=https://sandbox-api.polar.sh/v1
+   POLAR_BUY_URL=https://…          # 2번의 결제 링크 (또는 소개 페이지 주소)
+   # POLAR_BENEFIT_ID=…             # 다른 상품의 코드를 걸러 내려면
+   # POLAR_API=https://sandbox-api.polar.sh/v1   # 시험용 환경일 때만
    ENV
    sudo chmod 600 /etc/haegom-relay/polar.env
    sudo systemctl restart haegom-registry && journalctl -u haegom-registry -n 3 --no-pager
    ```
    기록에 "결제 켜짐" 이 보이면 된 것이다.
 
-- 사무실의 상태: `trial`(써 보는 중) · `active`(구독 중) · `expired`(기간 끝 — 중계에서 빠진다. 결제하면 같은 주소로 돌아온다) · `stopped`(우리가 손으로 멈춤).
-- Polar 쪽 고객 번호는 사무실의 `id`(`ofc_…`)다. 이름을 바꿔도 구독이 따라간다.
-- 알림을 놓쳐도 하루에 한 번 Polar 에 다시 묻는다. 결제 직후에는 해곰의 "결제를 마쳤어요 — 확인하기" 가 바로 묻는다.
-- 해지 · 카드 바꾸기는 Polar 가 고객에게 보내는 메일의 관리 화면에서 한다 (해곰 안의 단추는 아직 없다).
+- 사무실의 상태: `trial`(써 보는 중) · `active`(Pro) · `expired`(기간 끝 — 중계에서 빠진다. 코드를 넣으면 같은 주소로 돌아온다) · `stopped`(우리가 손으로 멈춤).
+- 코드 하나는 사무실 하나에만 붙는다. PC 를 바꿀 때는 되찾기 코드로 사무실째 옮기면 Pro 도 따라간다.
+- 구독을 끊으면 Polar 가 코드를 거두고, 알림을 받은 이 서버가 다시 물어서 Pro 를 끈다. 알림을 놓쳐도 하루에 한 번 다시 묻는다.
+- Polar 가 잠깐 죽어 있으면 상태를 바꾸지 않는다 (돈 낸 사무실을 끊지 않는다).
+- 앱이 나오면 앱 사용은 따로 추가한다 (2026-12-14 결정 — 아직 없다).
 
 ## 아직 없는 것
 
@@ -89,4 +95,4 @@
 
 ## 점검
 
-`cd backend && npm run outside:check` — 등록 규칙 12건 + 결제 10건(가짜 Polar) + (nginx · sshd · Pebble 이 있으면) 끝에서 끝까지 11건.
+`cd backend && npm run outside:check` — 등록 규칙 12건 + 결제 · Pro 코드 16건(가짜 Polar) + (nginx · sshd · Pebble 이 있으면) 끝에서 끝까지 11건.
