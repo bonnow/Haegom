@@ -388,6 +388,32 @@ async function partOne() {
     return (ended.body.error === "license_ended" && back.body.office.standing === "active" && mapHasPro()) || { ended: ended.body, back: back.body };
   });
 
+  await check("주소를 정하기 전에도 코드를 확인할 수 있다 (붙이지는 않는다) · 요금을 받는 서버인지 누구나 물을 수 있다", async () => {
+    const fresh = newKey();
+    polar.keys["HAEGOM-NEW-CODE-0001"] = { status: "granted", expires_at: null, customer_id: "cus_88" };
+    const ok = await call(paid, fresh, "POST", "/v1/license/check", { key: "HAEGOM-NEW-CODE-0001" }, { time: now });
+    const bad = await call(paid, fresh, "POST", "/v1/license/check", { key: "HAEGOM-NOPE-0000" }, { time: now + 1 });
+    const taken = await call(paid, fresh, "POST", "/v1/license/check", { key: CODE }, { time: now + 2 });
+    const unsigned = await call(paid, null, "POST", "/v1/license/check", { key: "HAEGOM-NEW-CODE-0001" });
+    const info = await call(paid, null, "GET", "/v1/info");
+    const freeInfo = await call(registry, null, "GET", "/v1/info");
+    const bound = Object.values(paid.internals.data().offices).some((o) => o.licenseKey === "HAEGOM-NEW-CODE-0001");
+    return (
+      (ok.status === 200 && ok.body.ok === true && bad.body.error === "license_invalid" && taken.body.error === "license_in_use" && unsigned.status === 401 && !bound && info.body.billing === true && info.body.buyUrl === "https://guudgood.com/haegom" && freeInfo.body.billing === false && freeInfo.body.buyUrl === null) ||
+      { ok: ok.body, bad: bad.body, taken: taken.body, unsigned: unsigned.status, info: info.body, freeInfo: freeInfo.body }
+    );
+  });
+
+  await check("써 보는 기간을 주지 않는 서버(기본)에서는 코드 없는 사무실이 열리지 않는다", async () => {
+    const strictDir = fs.mkdtempSync(path.join(os.tmpdir(), "haegom-strict-"));
+    const strict = createRegistry({ domain: "relay.test", dir: strictDir, reload: () => {}, now: () => now, billing: createBilling({ token: "t", orgId: "org_1", webhookSecret: SECRET, api: "https://polar.test/v1", fetch: fakeFetch, now: () => now }) });
+    const k = newKey();
+    const reg = await call(strict, k, "POST", "/v1/offices", { name: "gureum" }, { time: now });
+    const before = reg.body.office.active === false && reg.body.office.standing === "expired" && !fs.readFileSync(path.join(strictDir, "tenants.map"), "utf8").includes("gureum");
+    const lic = await call(strict, k, "POST", "/v1/office/license", { key: "HAEGOM-NEW-CODE-0001" }, { time: now });
+    return (before && lic.body.office.standing === "active" && fs.readFileSync(path.join(strictDir, "tenants.map"), "utf8").includes("gureum")) || { reg: reg.body, lic: lic.body };
+  });
+
   await check("결제 회사가 잠깐 죽어 있어도 돈 낸 사무실을 끊지 않는다", async () => {
     polar.down = true;
     proOffice().paymentCheckedAt = null;
@@ -395,6 +421,50 @@ async function partOne() {
     const still = paid.internals.standing(proOffice()) === "active" && mapHasPro();
     polar.down = false;
     return still || "끊겼다";
+  });
+
+  // ---------- 해곰 쪽: 코드를 먼저 넣고, 그다음 주소를 정한다 ----------
+  await check("해곰: Pro 를 사기 전에는 Pro 기능이 잠겨 있고, 코드를 넣으면 열린다 — 주소를 정하는 순간 그 코드가 사무실에 붙는다", async () => {
+    const http = require("http");
+    // 해곰은 진짜 시계로 서명한다 → 진짜 시계로 도는 등록 서버를 따로 세운다
+    const liveDir = fs.mkdtempSync(path.join(os.tmpdir(), "haegom-live-"));
+    const live = createRegistry({ domain: "relay.test", dir: liveDir, reload: () => {}, billing: createBilling({ token: "t", orgId: "org_1", webhookSecret: SECRET, buyUrl: "https://guudgood.com/haegom", api: "https://polar.test/v1", fetch: fakeFetch }) });
+    const server = http.createServer(live.handle);
+    await new Promise((r) => server.listen(0, "127.0.0.1", r));
+    const before = process.env.HAEGOM_RELAY_API;
+    process.env.HAEGOM_RELAY_API = `http://127.0.0.1:${server.address().port}`;
+    const outside = require("./outsideAccess");
+    const st = outside.internals.state;
+    const documents = memoryDocuments();
+    Object.assign(st, { app: () => {}, documents, info: null, billing: null, stopped: true });
+    try {
+      await outside.refreshInfo({ maxAgeMs: 0 });
+      const locked = outside.status().pro;
+      let wrong = "";
+      try {
+        await outside.applyLicense("HAEGOM-NOPE-0000");
+      } catch (err) {
+        wrong = err.code;
+      }
+      polar.keys["HAEGOM-APP-CODE-7777"] = { status: "granted", expires_at: null, customer_id: "cus_99" };
+      await outside.applyLicense("HAEGOM-APP-CODE-7777");
+      const unlocked = outside.status().pro;
+      const stored = JSON.stringify(documents.get(outside.DOC, {}));
+      const result = await outside.enable({ name: "noeul" });
+      const office = live.internals.data().offices.noeul;
+      const after = documents.get(outside.DOC, {});
+      return (
+        (locked.charges === true && locked.unlocked === false && wrong === "license_invalid" && unlocked.unlocked === true && unlocked.bought === true && unlocked.codeHint === "7777" && !stored.includes("HAEGOM-APP-CODE-7777") &&
+          office && office.licenseKey === "HAEGOM-APP-CODE-7777" && result.billing.standing === "active" && !after.proCode) ||
+        { locked, wrong, unlocked, office: office && { key: office.licenseKey, paid: office.paid }, billing: result.billing, left: Boolean(after.proCode) }
+      );
+    } finally {
+      await outside.stop().catch(() => {});
+      Object.assign(st, { info: null, billing: null });
+      if (before === undefined) delete process.env.HAEGOM_RELAY_API;
+      else process.env.HAEGOM_RELAY_API = before;
+      server.close();
+    }
   });
 }
 

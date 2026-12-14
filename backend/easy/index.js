@@ -699,7 +699,10 @@ function createRouter() {
       ...extra,
     };
   };
-  router.get("/outside", (req, res) => res.json(outsideView(req)));
+  router.get("/outside", async (req, res) => {
+    await outsideAccess.refreshInfo().catch(() => {});
+    res.json(outsideView(req));
+  });
   router.get("/outside/check", async (req, res) => {
     try {
       res.json(await outsideAccess.checkName(req.query.name));
@@ -730,7 +733,7 @@ function createRouter() {
   // 해곰 Pro 코드 넣기
   router.post("/outside/license", requireOwner, async (req, res) => {
     try {
-      await outsideAccess.applyLicense(req.body && req.body.code);
+      await outsideAccess.applyLicense(req.body && req.body.code, { updatedBy: req.user && req.user.username });
       record(req, "easy.pro.code_applied", {});
       res.json(outsideView(req));
     } catch (err) {

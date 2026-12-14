@@ -26,12 +26,16 @@ const daysLeft = (iso) => Math.max(0, Math.ceil((new Date(iso).getTime() - Date.
 
 function headline(outside) {
   const b = outside && outside.billing;
-  if (!outside || !outside.enabled || !b) return { tone: 'free', title: '지금은 무료로 쓰고 있어요', body: '사무실 밖에서 쓸 주소를 정하면 Pro 를 14일 동안 그냥 써 볼 수 있어요. 카드는 필요 없어요.' };
-  if (b.standing === 'active') return { tone: 'pro', title: '해곰 Pro 를 쓰고 있어요', body: b.paidUntil ? `${day(b.paidUntil)}까지 쓸 수 있고, 구독하는 동안 저절로 이어져요.` : '구독하는 동안 계속 쓸 수 있어요.' };
-  if (b.standing === 'trial') return { tone: 'trial', title: `Pro 를 써 보는 중이에요 — ${daysLeft(b.trialEndsAt)}일 남았어요`, body: `${day(b.trialEndsAt)}까지 그냥 쓸 수 있어요. 그 뒤에도 쓰려면 구독하고 받은 코드를 넣어 주세요.` };
-  if (b.standing === 'free') return { tone: 'pro', title: '모든 기능을 쓸 수 있어요', body: '이 주소 서비스는 요금을 받지 않아요.' };
-  if (b.standing === 'stopped') return { tone: 'ended', title: 'Pro 가 멈춰 있어요', body: '해곰에 문의해 주세요.' };
-  return { tone: 'ended', title: 'Pro 가 끝났어요', body: '사무실 밖 주소가 멈췄어요. 사무실 안에서는 그대로 쓸 수 있어요. 구독하고 코드를 넣으면 같은 주소로 바로 다시 열려요.' };
+  const pro = (outside && outside.pro) || {};
+  const hasAddress = Boolean(outside && outside.enabled);
+  if (pro.charges === false) return { tone: 'pro', title: '모든 기능을 쓸 수 있어요', body: '이 주소 서비스는 요금을 받지 않아요.' };
+  if (b && b.standing === 'active') return { tone: 'pro', title: '해곰 Pro 를 쓰고 있어요', body: b.paidUntil ? `${day(b.paidUntil)}까지 쓸 수 있고, 구독하는 동안 저절로 이어져요.` : '구독하는 동안 계속 쓸 수 있어요.' };
+  if (b && b.standing === 'trial') return { tone: 'trial', title: `Pro 를 써 보는 중이에요 — ${daysLeft(b.trialEndsAt)}일 남았어요`, body: `${day(b.trialEndsAt)}까지 쓸 수 있어요. 그 뒤에도 쓰려면 구독하고 받은 코드를 넣어 주세요.` };
+  if (b && b.standing === 'stopped') return { tone: 'ended', title: 'Pro 가 멈춰 있어요', body: '해곰에 문의해 주세요.' };
+  if (b && b.standing === 'expired') return { tone: 'ended', title: 'Pro 가 끝났어요', body: '사무실 밖 주소가 멈췄어요. 사무실 안에서는 그대로 쓸 수 있어요. 구독하고 코드를 넣으면 같은 주소로 바로 다시 열려요.' };
+  if (pro.bought && !hasAddress) return { tone: 'pro', title: 'Pro 가 켜졌어요 — 이제 주소를 정해 주세요', body: '사무실 밖에서 해곰을 열 주소(회사.haegom.com)를 정하면 바로 쓸 수 있어요.', next: true };
+  if (pro.charges === null || pro.charges === undefined) return { tone: 'free', title: '지금은 무료로 쓰고 있어요', body: '해곰 Pro 에 닿지 못했어요. 이 PC 의 인터넷 연결을 확인하고 다시 열어 주세요.' };
+  return { tone: 'free', title: '지금은 무료로 쓰고 있어요', body: 'Pro 를 구독하고 받은 코드를 넣으면 사무실 밖에서도, 휴대폰으로도 쓸 수 있어요.' };
 }
 
 export default function ProPage() {
@@ -68,11 +72,12 @@ export default function ProPage() {
   }
 
   const b = outside && outside.billing;
+  const pro = (outside && outside.pro) || {};
   const head = headline(outside);
-  const hasAddress = Boolean(outside && outside.enabled);
-  const isPro = b && b.standing === 'active';
-  const charges = b && b.standing !== 'free';
-  const buyUrl = b && b.buyUrl;
+  const isPro = Boolean((b && b.standing === 'active') || (pro.bought && !(outside && outside.enabled)));
+  const buyUrl = pro.buyUrl;
+  // 코드 넣는 곳: 요금을 받는 주소 서비스이고, 아직 Pro 가 아닐 때
+  const showCode = pro.charges === true && !isPro && !(b && b.standing === 'stopped');
 
   return (
     <div className="adm-page easy-page pro-page">
@@ -87,15 +92,15 @@ export default function ProPage() {
         <section className={`adm-card pro-now ${head.tone}`} aria-live="polite">
           <h2 className="pro-now-title">{head.title}</h2>
           <p className="pro-now-body">{head.body}</p>
-          {isPro && b.codeHint && <p className="pro-now-code">넣은 코드: ····{b.codeHint}</p>}
-          {!hasAddress && outside.available && (
+          {isPro && pro.codeHint && <p className="pro-now-code">넣은 코드: ····{pro.codeHint}</p>}
+          {head.next && (
             <div className="easy-actions">
               <Link className="adm-btn primary" to="/admin/access#outside-access">
-                주소 정하고 14일 써 보기
+                주소 정하러 가기
               </Link>
             </div>
           )}
-          {outside && !outside.available && <p className="pro-now-body">{outside.reason}</p>}
+          {!outside.available && <p className="pro-now-body">{outside.reason}</p>}
         </section>
       )}
 
@@ -124,7 +129,7 @@ export default function ProPage() {
         <p className="adm-help">해곰 본체는 무료이고 계속 무료예요. Pro 는 해곰이 운영하는 주소 서비스를 쓰는 값이에요.</p>
       </section>
 
-      {hasAddress && charges && !isPro && (
+      {showCode && outside.available && (
         <section className="adm-card" id="pro-code">
           <h2 className="adm-card-title">Pro 시작하기</h2>
           <ol className="pro-steps">
@@ -158,6 +163,11 @@ export default function ProPage() {
         <div className="adm-alert success" role="status">
           Pro 가 켜졌어요. 고마워요!
         </div>
+      )}
+      {showCode && (
+        <p className="adm-help">
+          PC 를 바꿨나요? <Link to="/admin/access?recover=1#outside-access">쓰던 주소 되찾기</Link>
+        </p>
       )}
       {error && (
         <div className="adm-alert error" role="alert">

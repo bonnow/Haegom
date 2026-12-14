@@ -131,6 +131,8 @@ const state = {
   // 구독 상태 (중계 서버가 알려 준 것): { standing, trialEndsAt, paidUntil, cancels, checkedAt }
   billing: null,
   billingTimer: null,
+  // 주소 서비스가 알려 준 것: { billing(요금을 받는가), buyUrl, at } — 닿지 못했으면 null
+  info: null,
 };
 
 const secrets = () => require("../lib/secrets");
@@ -504,6 +506,14 @@ async function enable({ name = "" } = {}, { updatedBy = null } = {}) {
   if (current.name && current.name !== wanted) result = await api("POST", "/v1/office/rename", { name: wanted }, { sign: true });
   else result = await api("POST", "/v1/offices", { name: wanted }, { sign: true });
   await applyRegistration(result, updatedBy);
+  // 먼저 넣어 둔 Pro 코드가 있으면 지금 이 사무실에 붙인다
+  if (saved().proCode) {
+    try {
+      await applyLicense(unseal(saved().proCode), { updatedBy });
+    } catch (err) {
+      console.warn("[Haegom][outside] 넣어 둔 Pro 코드를 붙이지 못했어요:", err.message);
+    }
+  }
   return { ...status(), recoveryCode: result.recoveryCode || null };
 }
 
@@ -564,14 +574,57 @@ async function refreshBilling({ askPolar = false } = {}) {
   return state.billing;
 }
 
-/** 해곰 Pro 코드를 넣는다 — 중계 서버가 결제 회사에 그 코드가 살아 있는지 묻는다. 코드는 이 PC 에 저장하지 않는다 */
-async function applyLicense(code) {
+/** 주소 서비스가 요금을 받는지 · 어디서 구독하는지 묻는다 (조금 전에 물었으면 다시 묻지 않는다) */
+async function refreshInfo({ maxAgeMs = 60000 } = {}) {
+  if (state.info && Date.now() - state.info.at < maxAgeMs) return state.info;
+  try {
+    const result = await api("GET", "/v1/info");
+    state.info = { billing: result.billing === true, buyUrl: /^https:\/\//.test(String(result.buyUrl || "")) ? result.buyUrl : null, at: Date.now() };
+  } catch {
+    // 닿지 못했다 — 전에 들은 것이 있으면 그대로 쓴다
+    if (state.info) state.info.at = Date.now() - maxAgeMs + 15000;
+  }
+  return state.info;
+}
+
+/**
+ * 해곰 Pro 를 샀는가 — Pro 기능(사무실 밖에서도 쓰기)은 산 뒤에만 보여 준다 (2026-12-14 주인의 결정).
+ *   요금을 받지 않는 주소 서비스면 누구에게나 열려 있다.
+ */
+function proView() {
+  const doc = saved();
+  const b = doc.enabled && doc.address ? state.billing : null;
+  const charges = state.info ? state.info.billing : b ? b.standing !== "free" : null; // null = 아직 모른다 (주소 서비스에 닿지 못했다)
+  const bought = Boolean(doc.proCode) || Boolean(b && (b.standing === "active" || b.standing === "trial"));
+  return {
+    charges,
+    // 이미 주소를 쓰고 있는 사무실에게는 계속 보여 준다 (구독이 끝났다는 것과 다시 여는 길을 알려야 한다)
+    unlocked: charges === false || bought || Boolean(doc.enabled && doc.address),
+    bought,
+    codeHint: (b && b.codeHint) || doc.proCodeHint || null,
+    buyUrl: (state.info && state.info.buyUrl) || (b && b.buyUrl) || null,
+  };
+}
+
+/**
+ * 해곰 Pro 코드를 넣는다 — 중계 서버가 결제 회사에 그 코드가 살아 있는지 묻는다.
+ *   주소를 이미 정했으면 그 사무실에 바로 붙인다.
+ *   아직 안 정했으면 확인만 하고 이 PC 에 (암호화해서) 넣어 둔다 — 주소를 정하는 순간 붙인다.
+ */
+async function applyLicense(code, { updatedBy = null } = {}) {
   ensureAvailable();
   const doc = saved();
-  if (!doc.enabled || !doc.address) throw failure("not_registered", 404);
+  const key = String(code || "").trim();
+  if (!doc.enabled || !doc.address) {
+    await ensureKey(updatedBy);
+    await api("POST", "/v1/license/check", { key }, { sign: true });
+    await save((d) => ({ ...d, proCode: secrets().encryptSecret(key), proCodeHint: key.slice(-4) }), updatedBy);
+    return null;
+  }
   const was = state.billing && state.billing.standing;
-  const result = await api("POST", "/v1/office/license", { key: String(code || "").trim() }, { sign: true });
+  const result = await api("POST", "/v1/office/license", { key }, { sign: true });
   state.billing = billingOf(result.office);
+  if (doc.proCode) await save((d) => ({ ...d, proCode: null, proCodeHint: key.slice(-4) }), updatedBy);
   // 멈춰 있던 주소면 바로 다시 붙는다
   if (was && was !== "trial" && was !== "active" && was !== "free" && !state.connected) {
     setProblem(null);
@@ -611,6 +664,7 @@ function status() {
     detail: enabled ? state.detail : null,
     certificateUntil: hasCert ? new Date(info.notAfter).toISOString() : null,
     billing: enabled ? state.billing : null,
+    pro: proView(),
   };
 }
 
@@ -625,6 +679,7 @@ async function start(app, { documents = require("../db/documents") } = {}) {
     state.front.headersTimeout = 60 * 1000;
   }
   if (whyUnavailable()) return;
+  refreshInfo().catch(() => {});
   loadCertificate();
   connect();
   // 구독 상태 — 켤 때 한 번, 그 뒤 6시간마다
@@ -650,4 +705,4 @@ async function stop() {
 
 const isEnabled = () => Boolean(saved().enabled && saved().address);
 
-module.exports = { start, stop, status, enable, disable, recover, checkName, suggestName, isEnabled, checkout, refreshBilling, applyLicense, DOC, REASONS, internals: { readProxyHeader, peekClientHello, guard, state, needsCertificate } };
+module.exports = { start, stop, status, enable, disable, recover, checkName, suggestName, isEnabled, checkout, refreshBilling, applyLicense, refreshInfo, DOC, REASONS, internals: { readProxyHeader, peekClientHello, guard, state, needsCertificate } };

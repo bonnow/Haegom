@@ -66,13 +66,14 @@ function Billing({ billing }) {
 }
 
 export default function OutsideAccessCard() {
+  const wantsRecover = new URLSearchParams(window.location.search).get('recover') === '1';
   const [outside, setOutside] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState('');
   const [verdict, setVerdict] = useState(null); // { available, message }
   const [renaming, setRenaming] = useState(false);
-  const [recovering, setRecovering] = useState(false);
+  const [recovering, setRecovering] = useState(wantsRecover);
   const [recovery, setRecovery] = useState({ name: '', code: '' });
   const [code, setCode] = useState(''); // 되찾기 코드 — 등록한 직후 한 번만 온다
   const [copied, setCopied] = useState(false);
@@ -163,6 +164,10 @@ export default function OutsideAccessCard() {
     </div>
   );
   const blocked = busy || (typed && (!verdict || !verdict.available));
+
+  // 해곰 Pro 기능 — Pro 를 산 뒤에만 보여 준다 (2026-12-14 주인의 결정). 사기 전에는 설정 맨 아래 "해곰 Pro" 에서 알아본다.
+  //   PC 를 바꿔서 쓰던 주소를 되찾으러 온 사람(?recover=1)에게는 보여 준다
+  if (outside && outside.pro && !outside.pro.unlocked && !wantsRecover) return null;
 
   return (
     <section className="adm-card easy-lan" id="outside-access">

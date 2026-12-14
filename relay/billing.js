@@ -5,7 +5,7 @@
 //   → 해곰의 설정 › 해곰 Pro 에 코드를 넣는다 → 이 서버가 Polar 에 "이 코드가 살아 있는가" 를 묻는다.
 //   코드 하나는 사무실 하나에만 붙는다 (registry.js 가 지킨다).
 //
-//   주소(회사.haegom.com)를 쓰려면 구독이 있어야 한다. 처음 며칠은 그냥 써 볼 수 있다 (RELAY_TRIAL_DAYS).
+//   주소(회사.haegom.com)를 쓰려면 구독이 있어야 한다. (RELAY_TRIAL_DAYS 를 주면 그 날수만큼 코드 없이 써 볼 수 있다 — 기본 0)
 //   - 결제 화면은 Polar 가 띄운다. 카드 번호는 이 서버를 지나가지 않는다.
 //   - "이 사무실이 돈을 냈는가" 는 Polar 에 직접 물어서 정한다 (고객 상태). 알림(웹훅)은 "다시 물어볼 때" 를 알려 줄 뿐이다
 //     → 알림 순서가 뒤바뀌거나 빠져도 틀린 상태로 남지 않는다.
@@ -30,7 +30,8 @@ function createBilling(options = {}) {
     webhookSecret: options.webhookSecret !== undefined ? options.webhookSecret : env("POLAR_WEBHOOK_SECRET", ""),
     api: String(options.api || env("POLAR_API", "https://api.polar.sh/v1")).replace(/\/+$/, ""),
     version: options.version || env("POLAR_VERSION", "2026-10"),
-    trialDays: Number(options.trialDays !== undefined ? options.trialDays : env("RELAY_TRIAL_DAYS", "14")),
+    // 코드 없이 써 볼 수 있는 날수. 기본은 0 — Pro 기능은 구독한 뒤에만 열린다 (2026-12-14 결정). 써 보기를 주려면 Polar 상품의 체험 기간을 쓴다
+    trialDays: Number(options.trialDays !== undefined ? options.trialDays : env("RELAY_TRIAL_DAYS", "0")),
     fetch: options.fetch || globalThis.fetch,
     now: options.now || (() => Date.now()),
   };

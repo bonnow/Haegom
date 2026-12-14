@@ -169,6 +169,22 @@ function createRegistry(options = {}) {
     return mine(keyLine);
   }
 
+  /**
+   * 주소를 정하기 전에 코드부터 확인한다 (해곰은 Pro 를 산 뒤에만 Pro 기능을 보여 준다).
+   *   아무것도 붙이지 않는다 — 살아 있는 코드인지, 남이 쓰고 있지 않은지만 말해 준다.
+   */
+  async function checkLicense(keyLine, rawKey) {
+    if (!billing.enabled) throw new Refused(409, "billing_off");
+    const key = String(rawKey || "").trim();
+    if (key.length < 8 || key.length > 200 || /\s/.test(key)) throw new Refused(400, "license_invalid");
+    const mineOffice = officeOfKey(keyLine);
+    const other = Object.values(data.offices).find((o) => o !== mineOffice && o.licenseKey === key);
+    if (other) throw new Refused(409, "license_in_use");
+    const lic = await billing.licenseOf(key);
+    if (!lic.valid) throw new Refused(400, lic.reason === "revoked" || lic.reason === "expired" ? "license_ended" : "license_invalid");
+    return { ok: true, until: lic.until || null };
+  }
+
   /** 결제 화면 주소 */
   async function checkout(keyLine) {
     const office = officeOfKey(keyLine);
@@ -455,6 +471,15 @@ function createRegistry(options = {}) {
         limit(ip, "mine", 120, 60000);
         return send(200, mine(verify(req, bodyText)));
       }
+      // 이 주소 서비스가 요금을 받는가 · 어디서 구독하는가 (누구나 물을 수 있다)
+      if (req.method === "GET" && url === "/v1/info") {
+        limit(ip, "check", 60, 60000);
+        return send(200, { domain: config.domain, billing: billing.enabled, buyUrl: billing.enabled ? billing.config.buyUrl || null : null, trialDays: billing.enabled ? billing.config.trialDays : 0 });
+      }
+      if (req.method === "POST" && url === "/v1/license/check") {
+        limit(ip, "license", 20, 3600000);
+        return send(200, await checkLicense(verify(req, bodyText), body.key));
+      }
       if (req.method === "POST" && url === "/v1/office/license") {
         limit(ip, "license", 20, 3600000); // 코드를 마구 넣어 보는 것을 막는다
         return send(200, await applyLicense(verify(req, bodyText), body.key));
@@ -501,7 +526,7 @@ function createRegistry(options = {}) {
   }
 
   writeRelayFiles(); // 켤 때 저장된 내용으로 한 번 맞춘다
-  return { handle, check, suggest, register, mine, rename, release, recover, checkout, applyLicense, webhook, tick, billing, config, internals: { cleanKey, data: () => data, limit, standing, refreshPayment } };
+  return { handle, check, suggest, register, mine, rename, release, recover, checkout, applyLicense, checkLicense, webhook, tick, billing, config, internals: { cleanKey, data: () => data, limit, standing, refreshPayment } };
 }
 
 /** 서명하는 글 — 사무실 PC 와 등록 서버가 똑같이 만든다 */

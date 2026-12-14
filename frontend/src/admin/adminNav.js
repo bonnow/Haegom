@@ -6,7 +6,6 @@
 // ==========================================
 export const ADMIN_NAV = [
   { id: 'home', label: '홈', to: '/admin/easy' },
-  { id: 'pro', label: '해곰 Pro', to: '/admin/pro' },
   {
     id: 'ai',
     label: 'AI',
@@ -86,6 +85,8 @@ export const ADMIN_NAV = [
       { to: '/admin/system', label: '상태 · 켜고 끄기' },
     ],
   },
+  // 맨 아래 — 요금제. Pro 기능 자체는 산 뒤에만 각 화면에 나타난다
+  { id: 'pro', label: '해곰 Pro', to: '/admin/pro' },
 ];
 
 /** 세부 메뉴를 누르면 가는 곳 (탭이 있으면 첫 탭) */
