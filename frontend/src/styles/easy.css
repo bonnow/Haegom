@@ -1863,3 +1863,9 @@
   .cost-by-count { display: none; }
   .cost-days small { display: none; }
 }
+
+/* 사무실 밖 접속 — 구독 상태 */
+.easy-outside-billing { display: grid; gap: 10px; }
+.easy-outside-billing p { margin: 0; line-height: 1.6; }
+.easy-outside-billing .easy-actions { margin: 0; }
+.easy-outside-billing-note { font-size: 0.86rem; opacity: 0.85; }

@@ -43,7 +43,7 @@ usermod -p '*' tunnel   # UsePAM no 일 때 잠긴 계정(!)은 sshd 가 거절�
 mkdir -p "$DIR" "$ETC" "$APP" /var/www/acme
 [ -f "$ETC/host_ed25519" ] || ssh-keygen -q -t ed25519 -N "" -C "relay.$DOMAIN" -f "$ETC/host_ed25519"
 chmod 600 "$ETC/host_ed25519"
-cp "$HERE/registry.js" "$HERE/names.js" "$APP/"
+cp "$HERE/registry.js" "$HERE/names.js" "$HERE/billing.js" "$APP/"
 touch "$DIR/authorized_keys" "$DIR/tenants.map"
 chown -R haegom-relay:haegom-relay "$DIR"
 chmod 755 "$DIR"
@@ -92,6 +92,8 @@ Environment=RELAY_DOMAIN=$DOMAIN
 Environment=RELAY_DIR=$DIR
 Environment=RELAY_HOSTKEY_FILE=$ETC/host_ed25519.pub
 Environment="RELAY_RELOAD=sudo /usr/bin/systemctl reload nginx"
+# 결제(Polar) 열쇠 — 이 파일이 없으면 결제 없이 돈다. 넣는 법은 README 의 "결제"
+EnvironmentFile=-$ETC/polar.env
 ExecStart=/usr/bin/node $APP/registry.js
 Restart=always
 RestartSec=2

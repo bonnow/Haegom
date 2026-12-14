@@ -727,6 +727,25 @@ function createRouter() {
       return fail(res, err);
     }
   });
+  // 구독하기 — 결제 화면 주소를 받아 온다 (결제는 결제 회사의 화면에서)
+  router.post("/outside/checkout", requireOwner, async (req, res) => {
+    try {
+      const result = await outsideAccess.checkout();
+      record(req, "easy.outside.checkout", {});
+      res.json(result);
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+  // 결제하고 돌아왔을 때 — 구독 상태를 지금 다시 확인한다
+  router.post("/outside/refresh", requireOwner, async (req, res) => {
+    try {
+      await outsideAccess.refreshBilling({ askPolar: true });
+      res.json(outsideView(req));
+    } catch (err) {
+      fail(res, err);
+    }
+  });
   router.post("/outside/recover", requireOwner, async (req, res) => {
     try {
       const result = await outsideAccess.recover(req.body || {}, { updatedBy: req.user && req.user.username });

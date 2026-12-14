@@ -211,6 +211,134 @@ async function partOne() {
     const again = createRegistry({ domain: "relay.test", dir, reload: () => {}, now: () => clock });
     return again.check("hanbit").reason === "taken" || again.check("hanbit");
   });
+
+  // ---------- 결제 (Polar) — 가짜 Polar 로 ----------
+  console.log("1부 — 결제 (Polar)");
+  const crypto = require("crypto");
+  const { createBilling } = require("../../relay/billing");
+  const payDir = fs.mkdtempSync(path.join(os.tmpdir(), "haegom-pay-"));
+  let now = Date.parse("2027-01-10T00:00:00Z");
+  const polar = { asked: [], subs: {} }; // subs[officeId] = [{product_id, current_period_end, cancel_at_period_end}]
+  const fakeFetch = async (url, init) => {
+    const body = init.body ? JSON.parse(init.body) : null;
+    polar.asked.push({ method: init.method, url, body, auth: init.headers.Authorization });
+    const reply = (status, json) => ({ status, text: async () => JSON.stringify(json) });
+    if (init.method === "POST" && url.endsWith("/checkouts/")) return reply(201, { id: "co_1", url: `https://polar.test/checkout/${body.external_customer_id}` });
+    const m = /\/customers\/external\/([^/]+)\/state$/.exec(url);
+    if (m) return polar.subs[m[1]] ? reply(200, { external_id: m[1], active_subscriptions: polar.subs[m[1]] }) : reply(404, { error: "ResourceNotFound" });
+    return reply(500, {});
+  };
+  const SECRET = `whsec_${Buffer.from("해곰-시험-열쇠-0123456789").toString("base64")}`;
+  const billing = createBilling({ token: "polar_oat_test", productId: "prod_1", webhookSecret: SECRET, api: "https://polar.test/v1", fetch: fakeFetch, now: () => now, trialDays: 14 });
+  const paid = createRegistry({ domain: "relay.test", dir: payDir, reload: () => {}, now: () => now, billing });
+  const office = newKey();
+  const sign = (event, { key = Buffer.from(SECRET.slice(6), "base64"), time = Math.floor(now / 1000), id = `evt_${Math.random()}` } = {}) => {
+    const raw = JSON.stringify(event);
+    return { raw, headers: { "webhook-id": id, "webhook-timestamp": String(time), "webhook-signature": `v1,${crypto.createHmac("sha256", key).update(`${id}.${time}.${raw}`).digest("base64")}` } };
+  };
+  const hook = async (event, options) => {
+    const { raw, headers } = sign(event, options);
+    try {
+      return await paid.webhook(headers, raw, event);
+    } catch (err) {
+      return { error: err.message };
+    }
+  };
+  const inMap = () => fs.readFileSync(path.join(payDir, "tenants.map"), "utf8").includes("saebit.relay.test");
+  let officeId = "";
+
+  await check("결제를 켜지 않은 서버에서는 예전처럼 누구나 쓴다", () => {
+    const all = Object.values(registry.internals.data().offices);
+    return (all.length > 0 && all.every((o) => registry.internals.standing(o) === "free")) || all.map((o) => registry.internals.standing(o));
+  });
+
+  await check("등록하면 14일 동안 써 볼 수 있다 (카드 없이)", async () => {
+    const res = await call(paid, office, "POST", "/v1/offices", { name: "saebit" }, { time: now });
+    const o = res.body.office;
+    officeId = Object.values(paid.internals.data().offices)[0].id;
+    return (res.status === 201 && o.standing === "trial" && o.active === true && o.trialEndsAt === "2027-01-24T00:00:00.000Z" && /^ofc_[0-9a-f]{24}$/.test(officeId) && inMap()) || res.body;
+  });
+
+  await check("결제 화면 주소를 준다 — Polar 에는 상품과 사무실 번호만 보낸다 (이름이 아니라 바뀌지 않는 번호)", async () => {
+    const res = await call(paid, office, "POST", "/v1/office/checkout", {}, { time: now });
+    const sent = polar.asked.find((q) => q.url.endsWith("/checkouts/"));
+    return (
+      (res.status === 200 && res.body.url === `https://polar.test/checkout/${officeId}` && sent.auth === "Bearer polar_oat_test" && sent.body.products.join() === "prod_1" && sent.body.external_customer_id === officeId && sent.body.success_url === "https://api.relay.test/paid") ||
+      { res: res.body, sent }
+    );
+  });
+
+  await check("서명이 틀리거나 오래된 알림은 받지 않는다", async () => {
+    polar.subs[officeId] = [{ product_id: "prod_1", current_period_end: "2027-02-10T00:00:00Z", cancel_at_period_end: false }];
+    const event = { type: "subscription.active", data: { customer: { external_id: officeId } } };
+    const wrong = await hook(event, { key: Buffer.from("남의 열쇠") });
+    const old = await hook(event, { time: Math.floor(now / 1000) - 3600 });
+    const viaHttp = await call(paid, null, "POST", "/v1/polar/webhook", event);
+    return (wrong.error === "bad_signature" && old.error === "bad_signature" && viaHttp.status === 401 && paid.internals.standing(paid.internals.data().offices.saebit) === "trial") || { wrong, old, viaHttp };
+  });
+
+  await check("진짜 알림이 오면 Polar 에 직접 물어서 '구독 중' 으로 바꾼다", async () => {
+    const res = await hook({ type: "customer.state_changed", data: { external_id: officeId } });
+    const o = (await call(paid, office, "GET", "/v1/office", null, { time: now })).body.office;
+    return (res.known === true && o.standing === "active" && o.paidUntil === "2027-02-10T00:00:00Z") || { res, o };
+  });
+
+  await check("예전 방식의 열쇠(글자 그대로)로 서명한 알림도 받는다 · 모르는 사무실 이야기는 그냥 넘긴다", async () => {
+    const legacy = await hook({ type: "subscription.updated", data: { metadata: { office_id: officeId } } }, { key: Buffer.from(SECRET, "utf8") });
+    const stranger = await hook({ type: "subscription.active", data: { customer: { external_id: "ofc_someone_else" } } });
+    return (legacy.known === true && stranger.ok === true && stranger.known === false) || { legacy, stranger };
+  });
+
+  await check("이름을 바꿔도 구독은 따라간다 (번호가 같다)", async () => {
+    await call(paid, office, "POST", "/v1/office/rename", { name: "saebit-new" }, { time: now });
+    const o = paid.internals.data().offices["saebit-new"];
+    const back = await call(paid, office, "POST", "/v1/office/rename", { name: "saebit" }, { time: now + 1 });
+    return (o && o.id === officeId && o.paid === true && back.status === 200) || { o, back: back.body };
+  });
+
+  await check("구독이 끝나고 써 보는 기간도 지났으면 중계에서 뺀다 — 다시 내면 돌아온다", async () => {
+    now = Date.parse("2027-03-01T00:00:00Z");
+    delete polar.subs[officeId]; // Polar 에 살아 있는 구독이 없다
+    await hook({ type: "subscription.revoked", data: { customer: { external_id: officeId } } });
+    const gone = paid.internals.standing(paid.internals.data().offices.saebit) === "expired" && !inMap();
+    const refused = (await call(paid, office, "GET", "/v1/office", null, { time: now })).body.office.active === false;
+    polar.subs[officeId] = [{ product_id: "prod_1", current_period_end: "2027-04-01T00:00:00Z" }];
+    const res = await call(paid, office, "POST", "/v1/office/refresh", {}, { time: now });
+    return (gone && refused && res.body.office.standing === "active" && inMap()) || { gone, refused, res: res.body };
+  });
+
+  await check("알림을 못 받았어도: 써 보는 기간이 끝나면 스스로 빼고, 하루에 한 번 Polar 에 다시 묻는다", async () => {
+    const other = newKey();
+    now = Date.parse("2027-03-02T00:00:00Z");
+    await call(paid, other, "POST", "/v1/offices", { name: "dalbit" }, { time: now });
+    const id2 = paid.internals.data().offices.dalbit.id;
+    const mapHas = () => fs.readFileSync(path.join(payDir, "tenants.map"), "utf8").includes("dalbit.relay.test");
+    const during = mapHas();
+    now += 15 * 86400000;
+    await paid.tick();
+    const after = mapHas();
+    polar.subs[id2] = [{ product_id: "prod_1", current_period_end: "2027-04-20T00:00:00Z" }]; // 결제했는데 알림이 안 왔다
+    now += 25 * 3600000;
+    await paid.tick();
+    return (during === true && after === false && mapHas() === true) || { during, after, now: mapHas() };
+  });
+
+  await check("다른 상품의 구독으로는 못 쓴다 · Polar 가 죽어 있으면 상태를 바꾸지 않는다", async () => {
+    const other = newKey();
+    await call(paid, other, "POST", "/v1/offices", { name: "byeolbit" }, { time: now });
+    const o = paid.internals.data().offices.byeolbit;
+    polar.subs[o.id] = [{ product_id: "prod_other", current_period_end: "2027-09-01T00:00:00Z" }];
+    await paid.internals.refreshPayment(o);
+    const wrongProduct = o.paid === false;
+    const down = createBilling({ token: "t", productId: "prod_1", webhookSecret: SECRET, api: "https://polar.test/v1", now: () => now, fetch: async () => ({ status: 503, text: async () => "down" }) });
+    let threw = false;
+    try {
+      await down.stateOf(officeId);
+    } catch {
+      threw = true;
+    }
+    return (wrongProduct && threw) || { wrongProduct, threw };
+  });
 }
 
 // ------------------------------------------

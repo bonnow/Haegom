@@ -18,6 +18,59 @@ const PROBLEM = {
   certificate_failed: '보안 인증서를 받지 못했어요. 한 시간 뒤에 스스로 다시 해 봐요.',
 };
 
+const day = (iso) => {
+  const d = new Date(iso);
+  return `${d.getMonth() + 1}월 ${d.getDate()}일`;
+};
+const daysLeft = (iso) => Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / 86400000));
+
+// 구독 상태 — 써 보는 중 / 구독 중 / 기간이 끝남. 결제를 받지 않는 서버(free)에서는 아무것도 안 보인다
+function Billing({ billing, paying, busy, onSubscribe, onConfirm }) {
+  if (!billing || billing.standing === 'free') return null;
+  const s = billing.standing;
+  const tone = s === 'expired' || s === 'stopped' ? 'warning' : 'info';
+  return (
+    <div className={`adm-alert ${tone} easy-outside-billing`} role="status">
+      <p>
+        {s === 'trial' && (
+          <>
+            <strong>써 보는 중이에요.</strong> {daysLeft(billing.trialEndsAt)}일 남았어요 ({day(billing.trialEndsAt)}까지). 그 뒤에도 쓰려면 구독해 주세요.
+          </>
+        )}
+        {s === 'active' && (
+          <>
+            <strong>구독 중이에요.</strong>{' '}
+            {billing.paidUntil ? (billing.cancels ? `${day(billing.paidUntil)}까지 쓸 수 있어요 (해지를 예약해 두었어요).` : `다음 결제일은 ${day(billing.paidUntil)}이에요.`) : ''}
+          </>
+        )}
+        {s === 'expired' && (
+          <>
+            <strong>주소가 멈췄어요.</strong> 써 보는 기간이나 구독이 끝났어요. 구독하면 같은 주소로 바로 다시 열려요. 사무실 안에서는 그대로 쓸 수 있어요.
+          </>
+        )}
+        {s === 'stopped' && (
+          <>
+            <strong>주소가 멈춰 있어요.</strong> 해곰에 문의해 주세요.
+          </>
+        )}
+      </p>
+      {(s === 'trial' || s === 'expired') && (
+        <div className="easy-actions">
+          <button type="button" className="adm-btn primary" onClick={onSubscribe} disabled={busy}>
+            구독하기
+          </button>
+          {paying && (
+            <button type="button" className="adm-btn secondary" onClick={onConfirm} disabled={busy}>
+              결제를 마쳤어요 — 확인하기
+            </button>
+          )}
+        </div>
+      )}
+      {paying && <p className="easy-outside-billing-note">결제는 새 창(결제 회사 Polar)에서 해요. 카드 번호는 해곰에 저장되지 않아요.</p>}
+    </div>
+  );
+}
+
 export default function OutsideAccessCard() {
   const [outside, setOutside] = useState(null);
   const [error, setError] = useState('');
@@ -91,6 +144,23 @@ export default function OutsideAccessCard() {
   const turnOn = (wanted) => send(() => api.put('/admin/easy/outside', { enabled: true, name: wanted }), '켜지 못했어요. 다시 시도해 주세요.');
   const turnOff = (release) => send(() => api.put('/admin/easy/outside', { enabled: false, release }), '끄지 못했어요. 다시 시도해 주세요.');
   const recover = () => send(() => api.post('/admin/easy/outside/recover', { name: recovery.name, recoveryCode: recovery.code }), '되찾지 못했어요. 다시 시도해 주세요.');
+
+  // 구독하기 — 결제 화면(결제 회사 Polar)을 새 창으로 연다. 창은 누른 그 순간에 열어야 브라우저가 막지 않는다
+  const [paying, setPaying] = useState(false);
+  async function subscribe() {
+    setError('');
+    const tab = window.open('', '_blank');
+    try {
+      const res = await api.post('/admin/easy/outside/checkout');
+      if (tab) tab.location = res.data.url;
+      else window.location.assign(res.data.url);
+      setPaying(true);
+    } catch (err) {
+      if (tab) tab.close();
+      setError(getErrorMessage(err, '결제 화면을 열지 못했어요. 잠시 뒤에 다시 해 주세요.'));
+    }
+  }
+  const confirmPaid = () => send(() => api.post('/admin/easy/outside/refresh'), '결제를 확인하지 못했어요. 잠시 뒤에 다시 해 주세요.').then(() => setPaying(false));
 
   async function copy(text) {
     try {
@@ -252,6 +322,8 @@ export default function OutsideAccessCard() {
               <code>{outside.address}</code> — {STAGE[outside.stage]}
             </div>
           )}
+
+          <Billing billing={outside.billing} paying={paying} busy={busy} onSubscribe={subscribe} onConfirm={confirmPaid} />
 
           {!outside.myMfa && (
             <div className="adm-alert warning">

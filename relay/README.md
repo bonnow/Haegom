@@ -19,6 +19,7 @@
 |---|---|
 | `registry.js` | 주소 등록 서버. 이름 확인 · 등록 · 이름 바꾸기 · 돌려주기 · 되찾기. nginx · sshd 가 읽는 파일 두 개를 만든다 |
 | `names.js` | 쓸 수 있는 이름 규칙 (3~30자, 못 쓰는 이름, 남의 회사 이름) |
+| `billing.js` | 결제 (Polar 구독): 결제 화면 주소, 알림 서명 확인, 구독 상태 묻기 |
 | `nginx.conf.template` · `sshd_config.template` | 중계 설정의 틀 |
 | `setup.sh` | Ubuntu 24.04 서버에 한 번에 까는 스크립트 |
 | `check.sh` | 깐 뒤에 잘 도는지 보는 스크립트 (아무것도 바꾸지 않는다) |
@@ -53,14 +54,39 @@
 - 한 주소에서 이름 확인은 분당 60번, 등록은 시간당 10번, 되찾기는 시간당 5번.
 - 사무실 수 한도 `RELAY_MAX_OFFICES` (기본 150 — 사무실 하나가 메모리 약 5MB).
 
+## 결제 (Polar)
+
+주소를 쓰려면 구독이 있어야 한다. 등록하고 14일(`RELAY_TRIAL_DAYS`)은 카드 없이 써 볼 수 있다.
+결제 화면은 Polar 가 띄우고, 이 서버는 카드 번호를 보지 않는다. "돈을 냈는가" 는 Polar 에 직접 물어서 정한다 (`billing.js`).
+
+1. polar.sh 에서 조직을 만들고 **구독 상품**을 하나 만든다 (한 달에 얼마). 처음에는 시험용 환경(sandbox)에서 한다.
+2. **접근 토큰**(Organization Access Token)을 만든다 — 결제 화면 만들기(checkouts 쓰기)와 고객 상태 읽기(customers 읽기) 권한.
+3. **알림 주소**(Webhooks)를 넣는다: `https://api.haegom.com/v1/polar/webhook`, 받을 일은 `customer.state_changed` 와 `subscription.*`. 만들어진 비밀 열쇠를 적어 둔다.
+4. 서버에 열쇠 파일을 만든다 (이 파일이 없으면 결제 없이 돈다):
+   ```
+   sudo tee /etc/haegom-relay/polar.env >/dev/null <<'ENV'
+   POLAR_ACCESS_TOKEN=polar_oat_…
+   POLAR_PRODUCT_ID=…
+   POLAR_WEBHOOK_SECRET=…
+   # 시험용 환경일 때만:
+   # POLAR_API=https://sandbox-api.polar.sh/v1
+   ENV
+   sudo chmod 600 /etc/haegom-relay/polar.env
+   sudo systemctl restart haegom-registry && journalctl -u haegom-registry -n 3 --no-pager
+   ```
+   기록에 "결제 켜짐" 이 보이면 된 것이다.
+
+- 사무실의 상태: `trial`(써 보는 중) · `active`(구독 중) · `expired`(기간 끝 — 중계에서 빠진다. 결제하면 같은 주소로 돌아온다) · `stopped`(우리가 손으로 멈춤).
+- Polar 쪽 고객 번호는 사무실의 `id`(`ofc_…`)다. 이름을 바꿔도 구독이 따라간다.
+- 알림을 놓쳐도 하루에 한 번 Polar 에 다시 묻는다. 결제 직후에는 해곰의 "결제를 마쳤어요 — 확인하기" 가 바로 묻는다.
+- 해지 · 카드 바꾸기는 Polar 가 고객에게 보내는 메일의 관리 화면에서 한다 (해곰 안의 단추는 아직 없다).
+
 ## 아직 없는 것
 
-- **결제.** `registry.js` 의 `entitled()` 가 그 자리다. 지금은 등록한 사무실 모두 쓸 수 있다 (`plan: "trial"`).
-  `plan` 을 `"stopped"` 로 바꾸면 그 사무실은 중계에서 빠진다.
 - 서버 두 대 이상 (한 대가 죽으면 모든 사무실이 밖에서 안 열린다. 사무실 안 접속은 그대로 된다).
 - 사칭 신고를 받아 주소를 회수하는 절차, 오래 안 쓰는 주소 회수, 관리 화면.
 - Let's Encrypt 발급 한도: 한 도메인 아래 일주일에 새 인증서 50장. 사무실이 수십 곳을 넘기 전에 한도 상향을 신청해야 한다.
 
 ## 점검
 
-`cd backend && npm run outside:check` — 등록 규칙 12건 + (nginx · sshd · Pebble 이 있으면) 끝에서 끝까지 11건.
+`cd backend && npm run outside:check` — 등록 규칙 12건 + 결제 10건(가짜 Polar) + (nginx · sshd · Pebble 이 있으면) 끝에서 끝까지 11건.

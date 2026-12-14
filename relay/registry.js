@@ -9,7 +9,7 @@
 //   주인 확인: 요청마다 사무실 PC 가 자기 열쇠로 서명한다. 이름은 그 열쇠에 묶인다.
 //   PC 가 망가졌을 때: 등록할 때 한 번 보여 준 되찾기 코드로 새 PC 의 열쇠에 옮긴다.
 //
-//   결제는 아직 없다 — entitled() 가 그 자리다.
+//   결제는 billing.js (Polar 구독). 열쇠가 없으면 결제 없이 누구나 쓴다 (시험용).
 //
 //   의존하는 패키지 없음 (Node 기본 모듈만).
 // ==========================================
@@ -19,6 +19,7 @@ const http = require("http");
 const crypto = require("crypto");
 const { execFile } = require("child_process");
 const names = require("./names");
+const { createBilling } = require("./billing");
 
 const env = (name, fallback) => (process.env[name] === undefined || process.env[name] === "" ? fallback : process.env[name]);
 
@@ -46,6 +47,10 @@ function createRegistry(options = {}) {
   // ------------------------------------------
   let data = { offices: {}, held: {} };
   if (fs.existsSync(storeFile)) data = { offices: {}, held: {}, ...JSON.parse(fs.readFileSync(storeFile, "utf8")) };
+  // 사무실마다 바뀌지 않는 번호 — 결제 쪽 고객 번호로 쓴다 (이름은 바꿀 수 있다)
+  const newId = () => `ofc_${crypto.randomBytes(12).toString("hex")}`;
+  for (const office of Object.values(data.offices)) if (!office.id) office.id = newId();
+  const billing = options.billing || createBilling({ now: config.now });
 
   function writeAtomic(file, text, mode = 0o644) {
     const temp = `${file}.${process.pid}.tmp`;
@@ -97,10 +102,67 @@ function createRegistry(options = {}) {
   }
 
   // ------------------------------------------
-  // 결제가 들어올 자리 — 지금은 등록한 사무실 모두 쓸 수 있다
+  // 쓸 수 있는 사무실인가 — 구독이 있거나, 써 보는 기간 안이거나 (billing.js)
+  //   plan: "trial"(기본) · "stopped"(우리가 손으로 멈춤). 돈을 냈는지는 paid 에 따로 둔다
   // ------------------------------------------
+  function standing(office) {
+    if (office.plan === "stopped") return "stopped";
+    if (!billing.enabled) return "free"; // 결제를 켜지 않은 서버
+    if (office.paid) return "active";
+    return new Date(billing.trialEnds(office)).getTime() > config.now() ? "trial" : "expired";
+  }
   function entitled(office) {
-    return office.plan !== "stopped";
+    const s = standing(office);
+    return s === "free" || s === "active" || s === "trial";
+  }
+
+  const officeOfId = (id) => Object.values(data.offices).find((o) => o.id === id) || null;
+
+  /** Polar 에 물어서 이 사무실의 결제 상태를 맞춘다. 바뀌었으면 중계 파일도 다시 쓴다 */
+  async function refreshPayment(office) {
+    if (!billing.enabled) return false;
+    const before = `${Boolean(office.paid)}|${office.paidUntil || ""}|${Boolean(office.cancels)}|${entitled(office)}`;
+    const state = await billing.stateOf(office.id);
+    office.paid = state.paid;
+    office.paidUntil = state.until || null;
+    office.cancels = Boolean(state.cancels);
+    office.paymentCheckedAt = new Date(config.now()).toISOString();
+    const changed = before !== `${Boolean(office.paid)}|${office.paidUntil || ""}|${Boolean(office.cancels)}|${entitled(office)}`;
+    if (changed) await commit();
+    return changed;
+  }
+
+  /** 결제 화면 주소 */
+  async function checkout(keyLine) {
+    const office = officeOfKey(keyLine);
+    if (!office) throw new Refused(404, "not_registered");
+    if (!billing.enabled) throw new Refused(409, "billing_off");
+    if (office.plan === "stopped") throw new Refused(403, "stopped");
+    return { url: await billing.checkoutUrl(office, `https://api.${config.domain}/paid`) };
+  }
+
+  /** Polar 의 알림 — 서명을 보고, 그 사무실의 상태를 Polar 에 다시 묻는다 */
+  async function webhook(headers, rawBody, event) {
+    if (!billing.verifyWebhook(headers, rawBody)) throw new Refused(401, "bad_signature");
+    const office = officeOfId(billing.officeIdIn(event));
+    if (!office) return { ok: true, known: false }; // 우리 사무실 이야기가 아니다 (2xx 로 받아야 Polar 가 다시 보내지 않는다)
+    await refreshPayment(office);
+    return { ok: true, known: true };
+  }
+
+  /** 때가 되어 바뀌는 것을 맞춘다: 써 보는 기간이 끝난 사무실을 중계에서 빼고, 알림을 놓쳤을 때를 대비해 하루에 한 번 다시 묻는다 */
+  let lastListed = "";
+  async function tick() {
+    if (!billing.enabled) return;
+    for (const office of Object.values(data.offices)) {
+      const checked = office.paymentCheckedAt ? new Date(office.paymentCheckedAt).getTime() : 0;
+      if (config.now() - checked > 24 * 3600 * 1000) await refreshPayment(office).catch((err) => console.error("[registry] 결제 확인 실패:", office.name, err.message));
+    }
+    const listed = Object.values(data.offices).filter(entitled).map((o) => o.name).sort().join(",");
+    if (listed !== lastListed) {
+      lastListed = listed;
+      await commit();
+    }
   }
 
   // ------------------------------------------
@@ -156,6 +218,9 @@ function createRegistry(options = {}) {
     slot: office.slot,
     plan: office.plan,
     active: entitled(office),
+    // 결제: free(결제 없는 서버) · trial(써 보는 중) · active(구독 중) · expired(써 보는 기간 끝) · stopped
+    standing: standing(office),
+    ...(billing.enabled ? { trialEndsAt: billing.trialEnds(office), paidUntil: office.paidUntil || null, cancels: Boolean(office.cancels) } : {}),
     createdAt: office.createdAt,
   });
 
@@ -196,7 +261,7 @@ function createRegistry(options = {}) {
     const slot = freeSlot();
     if (slot === null) throw new Refused(503, "full");
     const recoveryCode = newRecoveryCode();
-    const office = { name, key: keyLine, slot, plan: "trial", createdAt: new Date(config.now()).toISOString(), recovery: hashCode(recoveryCode) };
+    const office = { id: newId(), name, key: keyLine, slot, plan: "trial", createdAt: new Date(config.now()).toISOString(), recovery: hashCode(recoveryCode) };
     data.offices[name] = office;
     delete data.held[name];
     await commit();
@@ -288,13 +353,13 @@ function createRegistry(options = {}) {
   // ------------------------------------------
   // HTTP
   // ------------------------------------------
-  function readBody(req) {
+  function readBody(req, max = 8192) {
     return new Promise((resolve, reject) => {
       let size = 0;
       const chunks = [];
       req.on("data", (chunk) => {
         size += chunk.length;
-        if (size > 8192) {
+        if (size > max) {
           reject(new Refused(413, "too_large"));
           req.destroy();
         } else chunks.push(chunk);
@@ -313,7 +378,8 @@ function createRegistry(options = {}) {
       // 앞단 nginx 가 적어 준 방문자 주소 (이 서버는 127.0.0.1 에서만 듣는다)
       const ip = String(req.headers["x-real-ip"] || req.socket.remoteAddress || "");
       const url = req.url.split("?")[0];
-      const bodyText = req.method === "GET" ? "" : await readBody(req);
+      // 결제 알림은 고객 · 상품 내용이 통째로 실려 와서 크다
+      const bodyText = req.method === "GET" ? "" : await readBody(req, url === "/v1/polar/webhook" ? 512 * 1024 : 8192);
       let body = {};
       if (bodyText) {
         try {
@@ -341,6 +407,27 @@ function createRegistry(options = {}) {
         limit(ip, "mine", 120, 60000);
         return send(200, mine(verify(req, bodyText)));
       }
+      if (req.method === "POST" && url === "/v1/office/checkout") {
+        limit(ip, "checkout", 20, 3600000);
+        return send(200, await checkout(verify(req, bodyText)));
+      }
+      // 결제하고 돌아왔을 때 — 지금 바로 Polar 에 다시 물어본다 (알림이 늦을 수 있다)
+      if (req.method === "POST" && url === "/v1/office/refresh") {
+        limit(ip, "mine", 120, 60000);
+        const keyLine = verify(req, bodyText);
+        const office = officeOfKey(keyLine);
+        if (!office) throw new Refused(404, "not_registered");
+        await refreshPayment(office);
+        return send(200, mine(keyLine));
+      }
+      if (req.method === "POST" && url === "/v1/polar/webhook") {
+        limit(ip, "webhook", 600, 60000);
+        return send(200, await webhook(req.headers, bodyText, body));
+      }
+      if (req.method === "GET" && url === "/paid") {
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+        return res.end('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>해곰</title><body style="font-family:system-ui;max-width:420px;margin:18vh auto;padding:0 24px;text-align:center"><h1 style="font-size:1.5rem">결제가 끝났어요</h1><p style="color:#555;line-height:1.6">이 창은 닫고 해곰으로 돌아가 주세요.<br>주소가 켜지기까지 1분쯤 걸릴 수 있어요.</p></body>');
+      }
       if (req.method === "POST" && url === "/v1/office/rename") {
         limit(ip, "register", 10, 3600000);
         return send(200, await rename(verify(req, bodyText), body.name));
@@ -362,7 +449,7 @@ function createRegistry(options = {}) {
   }
 
   writeRelayFiles(); // 켤 때 저장된 내용으로 한 번 맞춘다
-  return { handle, check, suggest, register, mine, rename, release, recover, config, internals: { cleanKey, data: () => data, limit } };
+  return { handle, check, suggest, register, mine, rename, release, recover, checkout, webhook, tick, billing, config, internals: { cleanKey, data: () => data, limit, standing, refreshPayment } };
 }
 
 /** 서명하는 글 — 사무실 PC 와 등록 서버가 똑같이 만든다 */
@@ -378,6 +465,10 @@ if (require.main === module) {
   http.createServer(registry.handle).listen(port, host, () => {
     console.log(`[registry] ${registry.config.domain} 주소 등록 서버 → http://${host}:${port} (자료: ${registry.config.dir})`);
   });
+  console.log(registry.billing.enabled ? `[registry] 결제 켜짐 (Polar ${registry.billing.config.api} · 써 보는 기간 ${registry.billing.config.trialDays}일)` : "[registry] 결제 꺼짐 — POLAR_ACCESS_TOKEN · POLAR_PRODUCT_ID 가 없어요. 등록한 사무실은 모두 쓸 수 있어요.");
+  // 10분마다: 써 보는 기간이 끝난 사무실을 빼고, 하루 지난 결제 상태를 다시 묻는다
+  setInterval(() => registry.tick().catch((err) => console.error("[registry] tick:", err.message)), 10 * 60 * 1000).unref();
+  registry.tick().catch(() => {});
 }
 
 module.exports = { createRegistry, signedText };

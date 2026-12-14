@@ -128,6 +128,9 @@ const state = {
   detail: null,
   sockets: new Set(),
   stopped: true,
+  // 구독 상태 (중계 서버가 알려 준 것): { standing, trialEndsAt, paidUntil, cancels, checkedAt }
+  billing: null,
+  billingTimer: null,
 };
 
 const secrets = () => require("../lib/secrets");
@@ -183,6 +186,8 @@ const REASONS = {
   held: "얼마 전까지 다른 곳에서 쓰던 이름이라 아직 쓸 수 없어요.",
   already_registered: "이 PC 는 이미 다른 주소로 등록되어 있어요.",
   not_registered: "등록된 주소가 없어요.",
+  billing_off: "이 주소 서비스는 결제를 받지 않고 있어요. 그냥 쓰시면 돼요.",
+  stopped: "이 주소는 멈춰 있어요. 해곰에 문의해 주세요.",
   wrong_recovery_code: "주소 이름이나 되찾기 코드가 맞지 않아요.",
   full: "지금은 새 주소를 받을 수 없어요. 잠시 뒤에 다시 해 주세요.",
   slow_down: "너무 자주 물었어요. 잠시 뒤에 다시 해 주세요.",
@@ -482,6 +487,7 @@ async function applyRegistration(result, updatedBy) {
   loadCertificate();
   state.stopped = false;
   connect();
+  state.billing = billingOf(result.office);
 }
 
 /** 켠다. 이름이 없으면 임의 이름을 받는다. 되찾기 코드는 처음 등록할 때 한 번만 돌아온다 */
@@ -521,6 +527,38 @@ async function recover({ name, recoveryCode }, { updatedBy = null } = {}) {
   return { ...status(), recoveryCode: result.recoveryCode || null };
 }
 
+const billingOf = (office = {}) => ({ standing: office.standing || "free", trialEndsAt: office.trialEndsAt || null, paidUntil: office.paidUntil || null, cancels: Boolean(office.cancels), checkedAt: new Date().toISOString() });
+
+/**
+ * 구독 상태를 중계 서버에 묻는다 (relay/billing.js).
+ *   standing: free(결제 없는 서버) · trial(써 보는 중) · active(구독 중) · expired(기간 끝 — 주소가 멈춘다) · stopped
+ *   askPolar: 결제하고 막 돌아왔을 때 — 서버가 결제 회사에 지금 다시 물어보게 한다
+ */
+async function refreshBilling({ askPolar = false } = {}) {
+  const doc = saved();
+  if (!doc.enabled || !doc.address) return null;
+  const was = state.billing && state.billing.standing;
+  const result = askPolar ? await api("POST", "/v1/office/refresh", {}, { sign: true }) : await api("GET", "/v1/office", null, { sign: true });
+  state.billing = billingOf(result.office);
+  // 멈췄던 주소가 다시 살아났다 (결제했다) → 바로 다시 붙는다
+  const usable = (s) => s === "free" || s === "trial" || s === "active";
+  if (was && !usable(was) && usable(state.billing.standing) && !state.connected) {
+    setProblem(null);
+    disconnect();
+    state.stopped = false;
+    connect();
+  }
+  return state.billing;
+}
+
+/** 결제 화면 주소 (결제 회사 Polar 의 화면 — 카드 번호는 해곰도 중계 서버도 보지 못한다) */
+async function checkout() {
+  ensureAvailable();
+  const result = await api("POST", "/v1/office/checkout", {}, { sign: true });
+  if (!/^https:\/\//.test(String(result.url || ""))) throw failure("unreachable");
+  return { url: result.url };
+}
+
 function status() {
   const why = whyUnavailable();
   const doc = saved();
@@ -541,6 +579,7 @@ function status() {
     problem: enabled ? state.problem : null,
     detail: enabled ? state.detail : null,
     certificateUntil: hasCert ? new Date(info.notAfter).toISOString() : null,
+    billing: enabled ? state.billing : null,
   };
 }
 
@@ -557,6 +596,12 @@ async function start(app, { documents = require("../db/documents") } = {}) {
   if (whyUnavailable()) return;
   loadCertificate();
   connect();
+  // 구독 상태 — 켤 때 한 번, 그 뒤 6시간마다
+  refreshBilling().catch(() => {});
+  if (!state.billingTimer) {
+    state.billingTimer = setInterval(() => refreshBilling().catch(() => {}), 6 * 3600 * 1000);
+    state.billingTimer.unref();
+  }
   if (!state.renewTimer) {
     state.renewTimer = setInterval(() => {
       if (state.connected && saved().enabled && needsCertificate()) obtainCertificate();
@@ -574,4 +619,4 @@ async function stop() {
 
 const isEnabled = () => Boolean(saved().enabled && saved().address);
 
-module.exports = { start, stop, status, enable, disable, recover, checkName, suggestName, isEnabled, DOC, REASONS, internals: { readProxyHeader, peekClientHello, guard, state, needsCertificate } };
+module.exports = { start, stop, status, enable, disable, recover, checkName, suggestName, isEnabled, checkout, refreshBilling, DOC, REASONS, internals: { readProxyHeader, peekClientHello, guard, state, needsCertificate } };
