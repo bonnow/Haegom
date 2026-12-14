@@ -77,7 +77,7 @@ export default function EasySafetyPage() {
       </section>
 
       <p className="easy-expert-hint">
-        암호화할 항목, 접속 허용 목록, 2단계 인증 같은 세부 보안은 <Link to="/admin/security">보호 상태</Link> 에서 정할 수 있어요.
+        하나하나 점검한 결과를 보려면 <Link to="/admin/security">점검 결과 보기</Link>.
       </p>
     </div>
   );

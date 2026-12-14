@@ -9,14 +9,6 @@ function aiLine(ai) {
   return '아직 AI 가 없어요';
 }
 
-function hardwareLine(hw) {
-  const parts = [`메모리 ${hw.memLabel}`];
-  if (hw.cpuCount) parts.push(`CPU ${hw.cpuCount}코어`);
-  parts.push(hw.accelerated ? '그래픽 가속 있음' : '그래픽카드 없음');
-  if (hw.diskFreeGb !== null) parts.push(`남은 저장 공간 ${Math.round(hw.diskFreeGb)}GB`);
-  return parts.join(' · ');
-}
-
 // ==========================================
 // 쉬운 설정 > 홈 — "지금 준비됐나, 다음에 뭘 하면 되나" 한 화면
 // ==========================================
@@ -34,7 +26,7 @@ export default function EasyHomePage() {
   }
   if (!data) return <div className="adm-page easy-page easy-loading">불러오는 중…</div>;
 
-  const { checklist, ai, tools, people, safety, hardware } = data;
+  const { checklist, ai, tools, people, safety } = data;
   const next = checklist.steps.find((s) => s.id === checklist.nextId);
 
   return (
@@ -115,14 +107,6 @@ export default function EasyHomePage() {
           <strong>{safety.aiLeavesOffice ? '바깥 AI 사용 중' : '사무실 안에서 처리'}</strong>
           <span>되돌리기 어려운 일은 실행 전에 확인받아요</span>
         </Link>
-      </section>
-
-      <section className="adm-card">
-        <h2 className="adm-card-title">이 컴퓨터</h2>
-        <p className="easy-hw-line">{hardwareLine(hardware)}</p>
-        <p className="adm-card-desc">
-          <strong>{hardware.label}.</strong> {hardware.summary}
-        </p>
       </section>
     </div>
   );

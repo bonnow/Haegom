@@ -14,7 +14,8 @@ export const ADMIN_NAV = [
         label: 'AI 연결',
         tabs: [
           { to: '/admin/easy/ai', label: '연결한 AI' },
-          { to: '/admin/models', label: '모델 · 맡길 일' },
+          // 연결한 AI 와 같은 목록의 표 모양 — 탭에서 뺐다. 연결한 AI 맨 아래의 링크로 들어간다
+          { to: '/admin/models', label: '모델 · 맡길 일', hidden: true },
           { to: '/admin/models/usage', label: '요금 · 사용량' },
         ],
       },
@@ -28,8 +29,9 @@ export const ADMIN_NAV = [
       {
         label: '업무 도구',
         tabs: [
-          { to: '/admin/easy/tools', label: '간편 연결' },
-          { to: '/admin/integrations', label: '모든 연결' },
+          { to: '/admin/easy/tools', label: '연결' },
+          // 같은 연결 목록의 표 모양 — 탭에서 뺐다. 연결 화면 맨 아래의 링크로 들어간다
+          { to: '/admin/integrations', label: '모든 연결', hidden: true },
           { to: '/admin/integrations/activity', label: '사용 기록' },
         ],
       },
@@ -59,10 +61,11 @@ export const ADMIN_NAV = [
       {
         label: '보호 상태',
         tabs: [
-          { to: '/admin/security', label: '한눈에 보기' },
           { to: '/admin/security/encryption', label: '암호화' },
           { to: '/admin/security/network', label: '네트워크' },
           { to: '/admin/security/tokens', label: '서비스 토큰' },
+          // 안심 설정과 겹치는 요약 — 탭에서 뺐다. 안심 설정 맨 아래의 링크로 들어간다
+          { to: '/admin/security', label: '점검 결과', hidden: true },
         ],
       },
       { to: '/admin/security/audit', label: '감사 기록' },
@@ -90,7 +93,7 @@ export const ADMIN_NAV = [
 ];
 
 /** 세부 메뉴를 누르면 가는 곳 (탭이 있으면 첫 탭) */
-export const firstPath = (entry) => entry.to || (entry.tabs ? entry.tabs[0].to : entry.items ? firstPath(entry.items[0]) : '/admin/easy');
+export const firstPath = (entry) => entry.to || (entry.tabs ? (entry.tabs.find((t) => !t.hidden) || entry.tabs[0]).to : entry.items ? firstPath(entry.items[0]) : '/admin/easy');
 
 const covers = (to, pathname) => pathname === to || pathname.startsWith(`${to}/`);
 

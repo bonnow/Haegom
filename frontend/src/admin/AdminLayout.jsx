@@ -105,13 +105,16 @@ export default function AdminLayout() {
               <span aria-hidden="true">›</span>
               <strong>{here.item.label}</strong>
             </p>
-            {here.item.tabs && (
+            {/* 숨긴 탭(겹치는 화면)은 줄에 세우지 않는다. 볼 탭이 하나뿐이면 줄 자체가 필요 없다 — 숨긴 화면에 와 있을 때는 돌아갈 길로 보여 준다 */}
+            {here.item.tabs && (here.item.tabs.filter((t) => !t.hidden).length > 1 || (here.tab && here.tab.hidden)) && (
               <nav className="adm-tabs settings-tabs" aria-label={`${here.item.label} 안의 화면`}>
-                {here.item.tabs.map((tab) => (
-                  <Link key={tab.to} to={tab.to} className={`adm-tab${here.tab === tab ? ' active' : ''}`} aria-current={here.tab === tab ? 'page' : undefined}>
-                    {tab.label}
-                  </Link>
-                ))}
+                {here.item.tabs
+                  .filter((t) => !t.hidden)
+                  .map((tab) => (
+                    <Link key={tab.to} to={tab.to} className={`adm-tab${here.tab === tab ? ' active' : ''}`} aria-current={here.tab === tab ? 'page' : undefined}>
+                      {tab.label}
+                    </Link>
+                  ))}
               </nav>
             )}
           </div>

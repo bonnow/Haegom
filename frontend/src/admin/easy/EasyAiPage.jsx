@@ -471,7 +471,7 @@ export default function EasyAiPage() {
       </section>
 
       <p className="easy-expert-hint">
-        어느 AI 에게 맡길지 직접 정하거나 사용량 · 단가를 보려면 위의 <Link to="/admin/models">모델 · 맡길 일</Link> 탭에서 할 수 있어요.
+        어느 AI 에게 무슨 일을 맡길지 직접 정하려면 <Link to="/admin/models">모델을 직접 고르기</Link>.
       </p>
     </div>
   );

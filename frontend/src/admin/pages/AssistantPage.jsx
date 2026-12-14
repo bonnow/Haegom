@@ -68,51 +68,7 @@ function SettingsCard({ settings, chatModels, onSaved }) {
         description="끄면 해곰이 AI 모델만으로 답하고 동작을 부르지 않아요."
       />
 
-      <div className="adm-field">
-        <label className="adm-label" htmlFor="agent-selection">
-          모델에게 보여 줄 도구 수
-        </label>
-        <select id="agent-selection" className="adm-input" value={form.toolSelection || 'smart'} onChange={(e) => set('toolSelection', e.target.value)}>
-          <option value="smart">질문에 맞는 것만 (추천)</option>
-          <option value="all">매번 모든 도구</option>
-        </select>
-        <p className="adm-help">
-          플로우와 동작이 수백 개면 전부 보내는 순간 사내 모델의 컨텍스트를 넘어서 엉뚱한 것을 고르기 시작해요. “질문에 맞는 것만” 은 질문을 각 도구 설명과 견주어 짧은 목록만 보내고, 모델이 필요할 때 쓸 수 있는 <code>find_tool</code> 검색도 함께 줘요. AI 모델에 임베딩 모델이 있어야 하고, 없으면 조용히 전부 보내요.
-        </p>
-      </div>
-
-      <div className="adm-grid">
-        <div className="adm-field">
-          <label className="adm-label" htmlFor="agent-tool-limit">
-            질문당 도구 수
-          </label>
-          <input
-            id="agent-tool-limit"
-            className="adm-input"
-            type="number"
-            min={4}
-            max={40}
-            value={form.toolLimit ?? 12}
-            disabled={(form.toolSelection || 'smart') === 'all'}
-            onChange={(e) => set('toolLimit', e.target.value)}
-          />
-          <p className="adm-help">작은 사내 모델은 10–15개가 좋아요. 큰 모델은 더 많아도 괜찮아요.</p>
-        </div>
-        <div className="adm-field">
-          <label className="adm-label" htmlFor="agent-steps">
-            질문당 동작 횟수
-          </label>
-          <input id="agent-steps" className="adm-input" type="number" min={1} max={15} value={form.maxSteps} onChange={(e) => set('maxSteps', e.target.value)} />
-          <p className="adm-help">해곰이 답하기 전에 동작을 다시 부를 수 있는 횟수. 대부분 4–8 이 알맞고, 낮을수록 사내 모델에서 빨라요.</p>
-        </div>
-        <div className="adm-field">
-          <label className="adm-label" htmlFor="agent-chars">
-            동작 결과 크기 (글자 수)
-          </label>
-          <input id="agent-chars" className="adm-input" type="number" min={1000} max={50000} step={1000} value={form.maxResultChars} onChange={(e) => set('maxResultChars', e.target.value)} />
-          <p className="adm-help">이보다 긴 결과는 모델에 닿기 전에 잘라요. 모델의 컨텍스트 길이보다 작게 두세요.</p>
-        </div>
-      </div>
+      {/* 도구를 몇 개 보여 줄지 · 몇 번까지 부를지 · 결과를 얼마나 길게 받을지는 화면에서 뺐다 (2026-12-14) — 기본값이 맞고, 사람이 정할 일이 아니다. 값은 그대로 저장된다 */}
 
       <div className="adm-field">
         <label className="adm-label" htmlFor="agent-instructions">

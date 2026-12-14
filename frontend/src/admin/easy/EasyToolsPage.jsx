@@ -59,7 +59,7 @@ export default function EasyToolsPage() {
   return (
     <div className="adm-page easy-page">
       <header>
-        <h1 className="adm-page-title">업무 도구 — 간편 연결</h1>
+        <h1 className="adm-page-title">업무 도구</h1>
         <p className="adm-page-desc">연결해 두면 해곰이 그 도구에서 찾아보고, 대신 처리해요. 되돌리기 어려운 일은 실행 전에 꼭 확인받아요.</p>
       </header>
 
@@ -147,7 +147,7 @@ export default function EasyToolsPage() {
       </section>
 
       <p className="easy-expert-hint">
-        동작을 하나씩 켜고 끄거나, 누가 쓸 수 있는지 정하려면 위의 <Link to="/admin/integrations">모든 연결</Link> 탭에서 할 수 있어요.
+        동작을 하나씩 켜고 끄거나, 누가 쓸 수 있는지 정하려면 <Link to="/admin/integrations">모든 연결을 표로 보기</Link>.
       </p>
     </div>
   );
