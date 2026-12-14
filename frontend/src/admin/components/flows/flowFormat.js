@@ -66,7 +66,9 @@ export function groupByIntegration(flows) {
     }
     groups.get(key).flows.push(flow);
   }
-  return [...groups.values()].sort((a, b) => Number(b.connected) - Number(a.connected) || a.name.localeCompare(b.name));
+  // 어느 사무실에나 있는 일(kind:…)이 맨 위, 그다음 연결된 시스템
+  const general = (g) => (String(g.key).startsWith('kind:') ? 1 : 0);
+  return [...groups.values()].sort((a, b) => general(b) - general(a) || Number(b.connected) - Number(a.connected) || String(a.name || '').localeCompare(String(b.name || '')));
 }
 
 export function relativeTime(iso) {

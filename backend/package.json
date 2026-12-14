@@ -45,7 +45,8 @@
     "lan:check": "node system/lanCheck.js",
     "outside:check": "node system/outsideCheck.js",
     "bench:models": "node easy/modelBench.js",
-    "bench:plan": "node easy/planBench.js"
+    "bench:plan": "node easy/planBench.js",
+    "office:check": "node skills/officeCheck.js"
   },
   "keywords": [],
   "author": "",

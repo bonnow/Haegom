@@ -96,7 +96,13 @@ function summary(message) {
 
 async function searchMail(ctx, args) {
   const limit = limitArg(args.limit, 10, 20);
-  const list = await google(ctx, `${GMAIL_BASE}/gmail/v1/users/me/messages`, { query: { q: clip(args.query || "", 300), maxResults: limit }, action: "mail search" });
+  // unread · days · from 은 Gmail 검색 문법으로 바꿔 붙인다
+  const extra = [];
+  if (args.unread === true) extra.push("is:unread");
+  if (Number(args.days) > 0) extra.push(`newer_than:${Math.min(365, Math.floor(Number(args.days)))}d`);
+  if (args.from) extra.push(`from:${String(args.from).replace(/[\s"()]/g, "").slice(0, 80)}`);
+  const q = clip([args.query || "", ...extra].join(" ").trim(), 300);
+  const list = await google(ctx, `${GMAIL_BASE}/gmail/v1/users/me/messages`, { query: { q, maxResults: limit }, action: "mail search" });
   const ids = (list.messages || []).map((m) => m.id).slice(0, limit);
   const messages = await Promise.all(
     ids.map((id) => google(ctx, `${GMAIL_BASE}/gmail/v1/users/me/messages/${encodeURIComponent(id)}`, { query: { format: "metadata", metadataHeaders: ["From", "To", "Subject", "Date"] }, action: "mail read" }))
@@ -208,6 +214,10 @@ module.exports = {
         type: "object",
         properties: {
           query: { type: "string", description: "Gmail search query, e.g. 'is:unread newer_than:3d' or 'from:kim 견적서'" },
+          // 메일 주소로 연결한 메일(connectors/mail.js)과 같은 말 — 일반 업무 flow 가 어느 연결이든 같은 말로 부른다
+          from: { type: "string", description: "보낸 사람의 이름이나 주소 일부 (선택)" },
+          unread: { type: "boolean", description: "안 읽은 메일만 (선택)" },
+          days: { type: "integer", description: "최근 며칠 안에서 찾을지 (선택)" },
           limit: { type: "integer", description: "최대 메일 수 (기본 10, 최대 20)" },
         },
       },

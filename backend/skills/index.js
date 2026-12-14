@@ -34,7 +34,7 @@ function failure(res, err) {
 /** The connector's own display label, for a reference that has no connection yet */
 function connectorLabel(type) {
   const connector = listConnectors().find((c) => c.type === type);
-  return connector ? connector.label : type;
+  return (connector && (connector.label || connector.name)) || type;
 }
 
 /** For the list screen — connection references resolved to a real connection with its name and state */
@@ -42,11 +42,12 @@ function publicSkill(skill, { stats = {} } = {}) {
   const all = integrations.listIntegrations();
   const refs = store.usedIntegrations(skill).map((ref) => {
     const resolved = store.resolveRef(ref, all);
-    const type = resolved ? resolved.type : String(ref).startsWith("type:") ? String(ref).slice(5) : null;
+    const type = resolved ? resolved.type : /^(type|kind):/.test(String(ref)) ? String(ref).slice(5) : null;
     return {
       ref,
       id: resolved ? resolved.id : null,
-      name: resolved ? resolved.name : type ? connectorLabel(type) : ref,
+      // 종류로 가리킨 것(kind:mail)은 어느 연결이 될지 사람마다 다르다 — 종류의 이름으로 보여 준다
+      name: String(ref) === "kind:mail" ? "메일 · 일정" : resolved ? resolved.name : type ? connectorLabel(type) : ref,
       type,
       connected: Boolean(resolved && resolved.enabled),
     };

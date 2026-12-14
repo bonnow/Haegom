@@ -355,7 +355,7 @@ function validate(skill, catalog = { integrations: {} }) {
     switch (step.type) {
       case "tool": {
         let integration = catalog.integrations[step.integration];
-        if (!integration && String(step.integration).startsWith("type:")) {
+        if (!integration && /^(type|kind):/.test(String(step.integration))) {
           const type = String(step.integration).slice(5);
           const resolved = catalog.resolve ? catalog.resolve(step.integration) : null;
           if (resolved) integration = catalog.integrations[resolved.id];
@@ -365,7 +365,7 @@ function validate(skill, catalog = { integrations: {} }) {
           }
         }
         if (!integration) {
-          if (!String(step.integration).startsWith("type:")) errors.push(`${where}: there is no connection called '${step.integration}'`);
+          if (!/^(type|kind):/.test(String(step.integration))) errors.push(`${where}: there is no connection called '${step.integration}'`);
         } else {
           const action = integration.actions[step.action];
           if (!action) {

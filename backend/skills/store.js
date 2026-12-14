@@ -145,10 +145,26 @@ function userInGroups(user, allowed) {
  *   "type:servicenow"  -> the primary connection of that type, else the first enabled one
  * Built-in skills use the type: form because the connection ID differs per installation.
  */
-function resolveRef(ref, list) {
+// 종류로 가리키기 — "kind:mail" 은 메일을 어떻게 연결했든(메일 주소+비밀번호 · Google 로그인) 그 연결을 뜻한다.
+//   일반 업무 flow(skills/builtinOffice.js)가 쓴다: 두 연결은 동작 이름과 결과 모양이 같다 (search_mail · read_mail · send_mail · list_events).
+const KINDS = { mail: ["mail", "google"] };
+
+function resolveRef(ref, list, user = null) {
   const all = list || integrations.listIntegrations();
   const raw = String(ref || "");
   if (!raw) return null;
+  if (raw.startsWith("kind:")) {
+    const types = KINDS[raw.slice(5)] || [];
+    const candidates = all.filter((i) => types.includes(i.type));
+    const on = candidates.filter((i) => i.enabled);
+    // 이 사람이 자기 계정을 연결해 둔 쪽을 먼저 고른다
+    if (user) {
+      const identity = require("../integrations/identity");
+      const mine = on.find((i) => identity.resolve(i, user).ok);
+      if (mine) return mine;
+    }
+    return on[0] || candidates[0] || null;
+  }
   if (raw.startsWith("type:")) {
     const type = raw.slice(5);
     const candidates = all.filter((i) => i.type === type);
@@ -162,7 +178,7 @@ function usableBy(skill, user) {
   if (!userInGroups(user, skill.allowedGroups)) return false;
   const all = integrations.listIntegrations();
   for (const ref of usedIntegrations(skill)) {
-    const integration = resolveRef(ref, all);
+    const integration = resolveRef(ref, all, user);
     if (!integration || !integration.enabled) return false;
     if (!userInGroups(user, integration.allowedGroups)) return false;
     // 연결에 없는 동작을 쓰는 flow 는 내놓지 않는다 — 연결에서 그 모듈을 끈 경우

@@ -11,8 +11,12 @@
 
 const servicenowPack = require("./builtinServiceNow");
 const jiraPack = require("./builtinJira");
+const officePack = require("./builtinOffice");
 
 const SKILLS = [
+  // ---------- 일반 업무 (메일 · 일정) — 어느 사무실에나 있는 일 ----------
+  ...officePack,
+
   // ---------- ServiceNow ----------
   {
     id: "request_hardware",
@@ -351,7 +355,7 @@ function countsByType() {
   for (const skill of SKILLS) {
     const types = new Set();
     for (const step of skill.definition.steps) {
-      if (step.type === "tool" && String(step.integration).startsWith("type:")) types.add(String(step.integration).slice(5));
+      if (step.type === "tool" && /^(type|kind):/.test(String(step.integration))) types.add(String(step.integration).slice(5));
     }
     for (const type of types) counts[type] = (counts[type] || 0) + 1;
   }

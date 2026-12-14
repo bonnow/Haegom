@@ -89,27 +89,37 @@ export default function FlowsPage() {
 
   useEffect(load, [load]);
 
+  // 연결하지 않은 시스템(ServiceNow · Jira …)의 플로우는 목록에 늘어놓지 않는다 — 아래 "연결하면 바로 쓸 수 있어요" 에 이미 나온다.
+  //   어느 사무실에나 있는 일(메일 · 일정)은 연결 전에도 보여 준다: 무엇을 할 수 있는지 알아야 연결한다.
+  const shown = useMemo(() => {
+    const skills = (data && data.skills) || [];
+    return skills.filter((s) => {
+      const first = (s.integrationRefs || [])[0];
+      return !first || first.connected || String(first.ref).startsWith('kind:');
+    });
+  }, [data]);
+
   const flows = useMemo(() => {
     if (!data) return [];
     const q = query.trim().toLowerCase();
-    return data.skills.filter((s) => {
+    return shown.filter((s) => {
       if (filter !== 'all' && s.status !== filter) return false;
       if (!q) return true;
       return `${s.label} ${s.description} ${s.id}`.toLowerCase().includes(q);
     });
-  }, [data, filter, query]);
+  }, [data, shown, filter, query]);
 
   const groups = useMemo(() => groupByIntegration(flows), [flows]);
 
   const counts = useMemo(() => {
-    const all = (data && data.skills) || [];
+    const all = shown;
     return {
       all: all.length,
       published: all.filter((s) => s.status === 'published').length,
       draft: all.filter((s) => s.status === 'draft').length,
       disabled: all.filter((s) => s.status === 'disabled').length,
     };
-  }, [data]);
+  }, [shown]);
 
   const toggle = async (flow, status) => {
     setBusy(true);

@@ -169,8 +169,9 @@ function compare(condition, scope) {
 // Finding the action
 // ------------------------------------------
 function findToolEntry(step, ctx) {
-  const integration = store.resolveRef(step.integration);
+  const integration = store.resolveRef(step.integration, undefined, ctx && ctx.user);
   if (!integration) {
+    if (String(step.integration) === "kind:mail") throw new SkillError("메일이 연결되어 있지 않아요. 내 계정 › 메일에서 연결하면 할 수 있어요.");
     const label = String(step.integration).startsWith("type:") ? String(step.integration).slice(5) : step.integration;
     throw new SkillError(`There is no '${label}' connection set up`);
   }
