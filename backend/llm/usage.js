@@ -12,6 +12,15 @@ function localDate(date = new Date()) {
   return dateFormat.format(date);
 }
 
+// 오늘이 이번 달 며칠째인지 · 이번 달이 며칠까지인지 (사무실 날짜 기준)
+function dayOfMonth(date = new Date()) {
+  return Number(localDate(date).slice(8, 10)) || 1;
+}
+function daysInMonth(date = new Date()) {
+  const [y, m] = localDate(date).split("-").map(Number);
+  return new Date(y, m, 0).getDate();
+}
+
 let pending = new Map(); // "day|modelId|purpose" → 증가분
 let timer = null;
 let flushing = null;
@@ -178,4 +187,4 @@ async function summarize(days, modelNames = {}, modelInfo = {}) {
   };
 }
 
-module.exports = { record, summarize, flush, start, localDate };
+module.exports = { record, summarize, flush, start, localDate, dayOfMonth, daysInMonth };

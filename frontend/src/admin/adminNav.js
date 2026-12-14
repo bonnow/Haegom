@@ -15,7 +15,7 @@ export const ADMIN_NAV = [
         tabs: [
           { to: '/admin/easy/ai', label: '연결한 AI' },
           { to: '/admin/models', label: '모델 · 맡길 일' },
-          { to: '/admin/models/usage', label: '사용량' },
+          { to: '/admin/models/usage', label: '요금 · 사용량' },
         ],
       },
       { to: '/admin/integrations/assistant', label: '해곰이 일하는 방식' },

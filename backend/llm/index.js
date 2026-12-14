@@ -7,6 +7,7 @@ const express = require("express");
 const { requireRole } = require("../auth/index.js");
 const registry = require("./registry");
 const usage = require("./usage");
+const costRate = require("./costRate");
 const gateway = require("./gateway");
 const { getProvider, listProviderTypes } = require("./providers");
 
@@ -83,6 +84,8 @@ function modelInfo(data) {
           priced: Boolean(m.pricing),
           provider: connection ? connection.type : null,
           external: connection ? registry.isExternal(connection) : null,
+          // 어느 AI 인지 사람 말로 (예: Claude, ChatGPT) — 요금 화면에서 묶는다
+          connectionName: connection ? String(connection.name || "").replace(/\s*\(.*\)\s*$/, "") : null,
         },
       ];
     })
@@ -252,9 +255,20 @@ function createAdminRouter() {
 
   // ---------- 사용량 ----------
   router.get("/usage", async (req, res) => {
-    const days = [7, 30, 90].includes(Number(req.query.days)) ? Number(req.query.days) : 7;
+    // month=1 → 이번 달 1일부터 오늘까지 (요금은 달 단위로 본다)
+    const days = req.query.month ? usage.dayOfMonth() : [7, 30, 90].includes(Number(req.query.days)) ? Number(req.query.days) : 7;
     const data = registry.readRegistry();
-    res.json(await usage.summarize(days, modelNames(data), modelInfo(data)));
+    const summary = await usage.summarize(days, modelNames(data), modelInfo(data));
+    res.json({ ...summary, krwPerUsd: await costRate.get(), daysInMonth: usage.daysInMonth() });
+  });
+
+  // 원으로 보여 줄 때 쓰는 환율 — 주인이 고친다 (자동으로 가져오지 않는다: 인터넷이 막힌 사무실도 있다)
+  router.put("/usage/rate", async (req, res) => {
+    try {
+      res.json({ krwPerUsd: await costRate.set(req.body && req.body.krwPerUsd, req.user && req.user.username) });
+    } catch (err) {
+      res.status(err.status || 500).json({ error: err.message });
+    }
   });
 
   return router;

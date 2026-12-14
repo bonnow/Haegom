@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, getErrorMessage } from '../../lib/api';
 import ModelsTabs from '../components/llm/ModelsTabs';
 import UsageChart from '../components/llm/UsageChart';
+import AiCostCard from '../components/llm/AiCostCard';
 import { PROVIDER_SHORT, formatCompact, formatLatency, formatNumber, formatUsd } from '../components/llm/llmFormat';
 
 const RANGES = [7, 30, 90];
@@ -60,13 +61,16 @@ export default function ModelUsagePage() {
   return (
     <div className="adm-page wide">
       <header className="adm-page-header">
-        <h2 className="adm-page-title">사용량</h2>
-        <p className="adm-page-desc">
-          모델마다 얼마나 쓰였고 비용이 얼마인지. 실패한 요청과 관리자 시험도 포함해요.
-        </p>
+        <h2 className="adm-page-title">AI 요금 · 사용량</h2>
+        <p className="adm-page-desc">이번 달 AI 에 얼마를 썼는지, 어느 AI 에 썼는지 보여 드려요.</p>
       </header>
 
       <ModelsTabs />
+
+      <AiCostCard />
+
+      <h3 className="cost-detail-title">자세히 보기</h3>
+      <p className="adm-help cost-detail-help">모델마다 얼마나 불렀고 얼마나 걸렸는지 (달러 · 토큰). 실패한 요청과 관리자 시험도 들어 있어요.</p>
 
       <div className="adm-segmented-small llm-range" role="radiogroup" aria-label="기간">
         {RANGES.map((n) => (

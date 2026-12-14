@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, getErrorMessage } from '../../lib/api';
 import LocalUseCard from './LocalUseCard';
+import AiCostCard from '../components/llm/AiCostCard';
 
 const PHASE_TEXT = {
   'engine-download': 'AI 를 돌릴 엔진을 받는 중이에요',
@@ -298,6 +299,8 @@ export default function EasyAiPage() {
         <h1 className="adm-page-title">연결한 AI</h1>
         <p className="adm-page-desc">가진 AI 를 연결만 해 두세요. 어느 AI 에게 맡길지는 해곰이 질문마다 골라요.</p>
       </header>
+
+      <AiCostCard compact />
 
       <ConnectedAi current={current} connected={connected} running={running} onChangeKey={changeKey} onDisconnect={disconnect} busyId={disconnecting} planner={planner} />
       <LocalUseCard localUse={view.localUse} onChanged={load} />
