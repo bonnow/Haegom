@@ -1,16 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, getErrorMessage } from '../../lib/api';
-import { useAuth } from '../../auth/useAuth';
-import AgentMessage from '../../chat/AgentMessage';
-import { useAgentChat } from '../../chat/useAgentChat';
-import { integrationIcon } from '../../chat/integrationIcons';
 import { Toggle } from '../components/ProviderEditor';
 import IntegrationsTabs from '../components/integrations/IntegrationsTabs';
 import AgentDiagnosis from '../components/integrations/AgentDiagnosis';
 import { ModelNotice } from './IntegrationsPage';
-
-const EXAMPLES = ['내가 올린 티켓 중 열려 있는 게 뭐야?', 'VPN 이 자꾸 끊겨요. 알려진 해결 방법이 있나요?', '위키에서 입사자 체크리스트 찾아 줘'];
 
 function SettingsCard({ settings, chatModels, onSaved }) {
   const [form, setForm] = useState(settings);
@@ -144,151 +138,7 @@ function SettingsCard({ settings, chatModels, onSaved }) {
   );
 }
 
-function ToolSummary({ tools }) {
-  const groups = [];
-  for (const tool of tools) {
-    let group = groups.find((g) => g.id === tool.integrationId);
-    if (!group) {
-      group = { id: tool.integrationId, name: tool.integration, type: tool.integrationType, restricted: tool.restricted, tools: [] };
-      groups.push(group);
-    }
-    group.tools.push(tool);
-  }
-  return (
-    <div className="adm-card">
-      <div className="adm-card-header">
-        <div>
-          <h3 className="adm-card-title">쓰고 있는 동작</h3>
-          <p className="adm-card-desc">연결한 모든 시스템에서 해곰이 지금 부를 수 있는 것 전부.</p>
-        </div>
-      </div>
-      {groups.length === 0 ? (
-        <div className="adm-empty">
-          <strong>아직 동작이 없어요</strong>
-          <span>
-            <Link to="/admin/integrations">시스템을 연결</Link> 하면 해곰이 쓸 것이 생겨요.
-          </span>
-        </div>
-      ) : (
-        <ul className="int-tool-groups">
-          {groups.map((group) => (
-            <li key={group.id}>
-              <Link to={`/admin/integrations/${encodeURIComponent(group.id)}`} className="int-tool-group-head">
-                <span aria-hidden="true">{integrationIcon(group.type)}</span>
-                <strong>{group.name}</strong>
-                {group.restricted && <span className="adm-badge neutral">일부 그룹만</span>}
-              </Link>
-              <ul className="int-tool-preview">
-                {group.tools.map((tool) => (
-                  <li key={tool.name} title={tool.name}>
-                    <span className={tool.risk === 'write' ? 'int-risk write' : 'int-risk read'}>{tool.risk === 'write' ? '변경' : '읽기'}</span>
-                    {tool.label}
-                    {tool.risk === 'write' && !tool.confirm && <span className="adm-badge warning">확인 없음</span>}
-                  </li>
-                ))}
-              </ul>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-function Playground() {
-  const { user } = useAuth();
-  const chat = useAgentChat('/admin/integrations/agent/playground');
-  const [text, setText] = useState('');
-  const endRef = useRef(null);
-  const last = chat.messages[chat.messages.length - 1];
-  const lastPlaygroundBotId = last && last.role === 'bot' ? last.id : null;
-
-  useEffect(() => {
-    if (endRef.current && typeof endRef.current.scrollIntoView === 'function') endRef.current.scrollIntoView({ block: 'nearest' });
-  }, [chat.messages.length, chat.busy, last]);
-
-  function submit(event) {
-    event.preventDefault();
-    if (!text.trim()) return;
-    chat.send(text);
-    setText('');
-  }
-
-  return (
-    <div className="adm-card">
-      <div className="adm-card-header">
-        <div>
-          <h3 className="adm-card-title">해곰 써 보기</h3>
-          <p className="adm-card-desc">
-            내 계정 ({user.email || user.username}) 으로, 내가 쓸 수 있는 도구로 실행돼요. 동작은 연결한 시스템에서 실제로 일어나요. 단계를 열면 보낸 것과 받은 것을 볼 수 있어요.
-          </p>
-        </div>
-        {chat.messages.length > 0 && (
-          <button type="button" className="adm-btn ghost" onClick={chat.discard} disabled={chat.busy}>
-            새 대화
-          </button>
-        )}
-      </div>
-
-      <div className="int-playground" aria-live="polite">
-        {chat.messages.length === 0 && (
-          <div className="int-playground-empty">
-            <span className="adm-help">이렇게 물어보세요</span>
-            <div className="int-examples">
-              {EXAMPLES.map((example) => (
-                <button key={example} type="button" className="int-example" onClick={() => chat.send(example)} disabled={chat.busy}>
-                  {example}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-        {chat.messages.map((msg) => {
-          if (msg.role === 'user') {
-            return (
-              <div key={msg.id} className="int-pg-row user">
-                <div className="int-pg-bubble">{msg.content}</div>
-              </div>
-            );
-          }
-          if (msg.role === 'error') {
-            return (
-              <div key={msg.id} className="int-pg-row">
-                <div className="agent-error" role="alert">
-                  {msg.content}
-                </div>
-              </div>
-            );
-          }
-          return (
-            <div key={msg.id} className="int-pg-row">
-              <AgentMessage message={msg} busy={chat.busy} onConfirm={chat.confirm} onAsk={chat.send} isLast={msg.id === lastPlaygroundBotId} trace />
-            </div>
-          );
-        })}
-        {chat.busy && (
-          <div className="int-pg-row">
-            <span className="llm-status checking" role="status">
-              <span className="loading-star">✧</span> 하는 중…
-            </span>
-          </div>
-        )}
-        <div ref={endRef} />
-      </div>
-
-      <form className="int-pg-input" onSubmit={submit}>
-        <input aria-label="메시지" className="adm-input" value={text} onChange={(e) => setText(e.target.value)} placeholder="직원이 물어볼 만한 것을 물어보세요…" disabled={chat.busy} />
-        <button type="submit" className="adm-btn primary" disabled={chat.busy || !text.trim()}>
-          보내기
-        </button>
-      </form>
-    </div>
-  );
-}
-
-// ==========================================
-// 관리자 > Integrations > Assistant (설정 · 사용 중인 도구 · 테스트)
-// ==========================================
+// "쓰고 있는 동작" 과 "해곰 써 보기" 는 뺐다 (2026-12-14): 동작은 연결 › 플로우 · 동작에 이미 있고, 써 보기는 해곰 대화 화면 그 자체다.
 export default function AssistantPage() {
   const [data, setData] = useState(null);
   const [loadError, setLoadError] = useState('');
@@ -305,7 +155,7 @@ export default function AssistantPage() {
   }, []);
 
   return (
-    <div className="adm-page wide">
+    <div className="adm-page">
       <header className="adm-page-header">
         <h2 className="adm-page-title">해곰이 일하는 방식</h2>
         <p className="adm-page-desc">
@@ -318,16 +168,8 @@ export default function AssistantPage() {
       {data && (
         <>
           <ModelNotice chatModels={data.chatModels} />
-          <div className="adm-two-col int-assistant-cols">
-            <div className="int-col">
-              <SettingsCard settings={data.settings} chatModels={data.chatModels} onSaved={(settings) => setData({ ...data, settings })} />
-              <AgentDiagnosis diagnosis={data.diagnosis} />
-              <ToolSummary tools={data.tools} />
-            </div>
-            <div className="int-col">
-              <Playground />
-            </div>
-          </div>
+          <SettingsCard settings={data.settings} chatModels={data.chatModels} onSaved={(settings) => setData({ ...data, settings })} />
+          <AgentDiagnosis diagnosis={data.diagnosis} />
         </>
       )}
     </div>
