@@ -100,8 +100,9 @@ function createRouter() {
       const connectedTypes = new Set(integrations.listIntegrations().map((i) => i.type));
       res.json({
         skills: store.list().map((s) => publicSkill(s, { stats })),
-        agent: integrations.getAgentSettings(),
-        toolModes: integrations.TOOL_MODES,
+        agent: { ...integrations.getAgentSettings(), toolMode: "both" },
+        // 분류 칸에 "동작 N개" 를 적으려고 — 시스템 종류마다 동작 수
+        actionCounts: store.publicCatalog().reduce((acc, i) => ((acc[i.type || i.id] = (acc[i.type || i.id] || 0) + i.actions.length), acc), {}),
         // systems that aren't connected yet, shown as "connect this and these skills appear"
         available: listConnectors()
           .filter((c) => counts[c.type] && !connectedTypes.has(c.type))

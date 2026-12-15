@@ -95,7 +95,7 @@ function createAdminRouter() {
       actionsOffered: all.tools.length,
       actionsForYou: toolset.tools.length,
       flowsOffered: skillTools.buildSkillToolset(req.user).tools.length,
-      toolMode: settings.toolMode,
+      toolMode: "both", // 고르는 것을 없앴다 — 언제나 둘 다 (agent/runner.js buildToolset)
       toolCalling: await gateway.toolCallSupport("chat"),
     };
     res.json({

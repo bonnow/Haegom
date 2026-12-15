@@ -397,8 +397,9 @@ function updateAgentSettings(input) {
       next.toolLimit = n;
     }
     if (body.toolMode !== undefined) {
+      // 고르는 것을 없앴다 (2026-12-15) — 해곰은 언제나 플로우와 동작을 둘 다 쓴다. 예전 화면이 보내는 값은 받되 "both" 로만 적는다
       if (!TOOL_MODES.includes(body.toolMode)) throw new StoreError(`도구 방식은 다음 중 하나여야 해요: ${TOOL_MODES.join(", ")}`);
-      next.toolMode = body.toolMode;
+      next.toolMode = "both";
     }
     if (body.maxResultChars !== undefined) {
       const n = Number(body.maxResultChars);

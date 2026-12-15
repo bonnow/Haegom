@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, getErrorMessage } from '../../lib/api';
 import { integrationIcon } from '../../chat/integrationIcons';
 import FlowTabs from '../components/flows/FlowTabs';
 import { SOURCE_BADGE, STATUS_BADGE, groupByIntegration, relativeTime, flowIcon } from '../components/flows/flowFormat';
 
-const TOOL_MODE_COPY = {
-  skills: { label: '플로우만', desc: '해곰이 아래 플로우만 실행할 수 있어요. 가장 예측하기 쉬워요. 플로우가 흔한 요청을 다 다루게 되면 추천해요.' },
-  both: { label: '플로우와 동작', desc: '해곰이 플로우를 먼저 쓰고, 맞는 플로우가 없으면 동작 하나를 직접 부를 수도 있어요.' },
-  actions: { label: '동작만', desc: '예전 방식: 해곰이 동작을 직접 골라요. 플로우는 제공되지 않아요.' },
-};
+// 분류 칸의 상태 — 연결이 안 됐으면 못 쓰고, 연결됐으면 켜 둔 플로우 수로 본다
+function groupState(group) {
+  const on = group.flows.filter((f) => f.status === 'published').length;
+  if (!group.connected) return { tone: 'idle', label: '연결 안 됨', on };
+  if (on === 0) return { tone: 'off', label: '모두 꺼짐', on };
+  if (on < group.flows.length) return { tone: 'part', label: '일부만 켜짐', on };
+  return { tone: 'on', label: '동작 중', on };
+}
 
 function FlowRow({ flow, onToggle, busy }) {
   const status = STATUS_BADGE[flow.status] || STATUS_BADGE.draft;
@@ -74,6 +77,9 @@ function FlowRow({ flow, onToggle, busy }) {
 // ==========================================
 export default function FlowsPage() {
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const picked = params.get('group') || '';
+  const pick = (key) => setParams(key && key !== picked ? { group: key } : {}, { replace: true });
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -89,37 +95,34 @@ export default function FlowsPage() {
 
   useEffect(load, [load]);
 
-  // 연결하지 않은 시스템(ServiceNow · Jira …)의 플로우는 목록에 늘어놓지 않는다 — 아래 "연결하면 바로 쓸 수 있어요" 에 이미 나온다.
-  //   어느 사무실에나 있는 일(메일 · 일정)은 연결 전에도 보여 준다: 무엇을 할 수 있는지 알아야 연결한다.
-  const shown = useMemo(() => {
-    const skills = (data && data.skills) || [];
-    return skills.filter((s) => {
-      const first = (s.integrationRefs || [])[0];
-      return !first || first.connected || String(first.ref).startsWith('kind:');
-    });
-  }, [data]);
+  // 분류(연결한 시스템)마다 칸 하나. 연결하지 않은 시스템도 칸으로 보여 준다 — 무엇이 쉬고 있는지 한눈에 보이게.
+  const shown = useMemo(() => (data && data.skills) || [], [data]);
+  const tiles = useMemo(() => groupByIntegration(shown), [shown]);
+  const searching = query.trim().length > 0;
 
   const flows = useMemo(() => {
     if (!data) return [];
     const q = query.trim().toLowerCase();
     return shown.filter((s) => {
       if (filter !== 'all' && s.status !== filter) return false;
+      if (!searching && ((s.integrationRefs || [])[0] ? s.integrationRefs[0].ref : 'general') !== picked) return false;
       if (!q) return true;
       return `${s.label} ${s.description} ${s.id}`.toLowerCase().includes(q);
     });
-  }, [data, shown, filter, query]);
+  }, [data, shown, filter, query, searching, picked]);
 
   const groups = useMemo(() => groupByIntegration(flows), [flows]);
+  const connectable = useMemo(() => new Set(((data && data.available) || []).map((a) => a.type)), [data]);
 
   const counts = useMemo(() => {
-    const all = shown;
+    const all = searching ? shown : shown.filter((s) => ((s.integrationRefs || [])[0] ? s.integrationRefs[0].ref : 'general') === picked);
     return {
       all: all.length,
       published: all.filter((s) => s.status === 'published').length,
       draft: all.filter((s) => s.status === 'draft').length,
       disabled: all.filter((s) => s.status === 'disabled').length,
     };
-  }, [shown]);
+  }, [shown, searching, picked]);
 
   const toggle = async (flow, status) => {
     setBusy(true);
@@ -128,17 +131,6 @@ export default function FlowsPage() {
       load();
     } catch (err) {
       setError(getErrorMessage(err, '상태를 바꾸지 못했어요.'));
-    }
-    setBusy(false);
-  };
-
-  const changeToolMode = async (toolMode) => {
-    setBusy(true);
-    try {
-      await api.put('/admin/integrations/agent', { toolMode });
-      setData((prev) => ({ ...prev, agent: { ...prev.agent, toolMode } }));
-    } catch (err) {
-      setError(getErrorMessage(err, '설정을 저장하지 못했어요.'));
     }
     setBusy(false);
   };
@@ -180,11 +172,11 @@ export default function FlowsPage() {
           <div>
             <h2 className="adm-page-title">플로우</h2>
             <p className="adm-page-desc">
-              플로우 하나는 해곰이 직원을 위해 할 수 있는 일 하나예요. 단계의 순서, 만들어지는 기록, 사람에게 확인받는 지점이 정해져 있어요. 해곰은 플로우를 고르고, 이 서버가 여기 정한 대로 단계를 실행해요. 각 단계는 연결한 시스템의{' '}
+              플로우 하나는 해곰이 할 수 있는 일 하나예요. 순서와 사람에게 확인받는 곳이 정해져 있어요. 해곰은 맞는 플로우가 있으면 그것을 쓰고, 없으면 연결한 시스템의{' '}
               <Link to="/admin/flows/actions" className="adm-link">
                 동작
               </Link>{' '}
-              이에요.
+              을 바로 써요. 아래에서 분류를 누르면 그 안의 플로우가 나와요.
             </p>
           </div>
           <button type="button" className="adm-btn primary" onClick={create} disabled={busy}>
@@ -195,24 +187,30 @@ export default function FlowsPage() {
 
       {error && <div className="adm-alert error">{error}</div>}
 
-      <div className="adm-card">
-        <div className="adm-card-header">
-          <div>
-            <h3 className="adm-card-title">해곰이 쓸 수 있는 것</h3>
-            <p className="adm-card-desc">플로우가 있으면 해곰이 순서를 지어내지 않아요. 플로우를 고르고 입력만 채워요.</p>
-          </div>
-        </div>
-        <div className="skl-modes">
-          {['skills', 'both', 'actions'].map((mode) => (
-            <label key={mode} className={`skl-mode ${data.agent.toolMode === mode ? 'active' : ''}`}>
-              <input type="radio" name="toolMode" value={mode} checked={data.agent.toolMode === mode} disabled={busy} onChange={() => changeToolMode(mode)} />
-              <span>
-                <strong>{TOOL_MODE_COPY[mode].label}</strong>
-                <span className="adm-help">{TOOL_MODE_COPY[mode].desc}</span>
+      <div className="skl-tiles" role="list">
+        {tiles.map((group) => {
+          const st = groupState(group);
+          const runs = group.flows.reduce((n, f) => n + ((f.runStats && f.runStats.total) || 0), 0);
+          const actions = (data.actionCounts || {})[group.type] || 0;
+          return (
+            <button key={group.key} type="button" role="listitem" className={`skl-tile ${st.tone}${!searching && picked === group.key ? ' picked' : ''}`} aria-pressed={!searching && picked === group.key} onClick={() => (setQuery(''), pick(group.key))}>
+              <span className="skl-tile-top">
+                <span className="int-icon small" aria-hidden="true">
+                  {integrationIcon(group.type)}
+                </span>
+                <strong>{group.name}</strong>
               </span>
-            </label>
-          ))}
-        </div>
+              <span className={`skl-tile-state ${st.tone}`}>
+                <i aria-hidden="true" />
+                {st.label}
+              </span>
+              <span className="adm-help">
+                {st.tone === 'idle' ? `연결하면 플로우 ${group.flows.length}개를 쓸 수 있어요` : `플로우 ${group.flows.length}개 중 ${st.on}개 켜짐${actions ? ` · 동작 ${actions}개` : ''}`}
+              </span>
+              {st.tone !== 'idle' && <span className="adm-help">{runs ? `지난 7일 ${runs}회 실행` : '지난 7일 실행 없음'}</span>}
+            </button>
+          );
+        })}
       </div>
 
       <div className="skl-filters">
@@ -231,14 +229,15 @@ export default function FlowsPage() {
         </div>
       </div>
 
-      {groups.length === 0 && (
+      {groups.length === 0 && (searching || picked) && (
         <div className="adm-card">
           <div className="adm-empty">
             <strong>맞는 플로우가 없어요</strong>
-            <span>다른 말로 검색하거나 새로 만들어 보세요.</span>
+            <span>{searching ? '다른 말로 검색하거나 새로 만들어 보세요.' : '위에서 전체 · 켜짐 · 꺼짐을 바꿔 보세요.'}</span>
           </div>
         </div>
       )}
+      {!searching && !picked && <p className="adm-help skl-tiles-hint">분류를 누르면 그 안의 플로우를 보고 켜고 끌 수 있어요.</p>}
 
       {groups.map((group) => (
         <div className="adm-card" key={group.key}>
@@ -256,6 +255,11 @@ export default function FlowsPage() {
               ) : (
                 <span className="adm-badge warning">연결 안 됨</span>
               )}
+              {!group.connected && connectable.has(group.type) && (
+                <Link className="adm-btn ghost small" to={`/admin/integrations/new/${group.type}`}>
+                  연결하기
+                </Link>
+              )}
             </div>
             {group.type && (
               <Link to="/admin/flows/actions" className="adm-link">
@@ -271,34 +275,6 @@ export default function FlowsPage() {
         </div>
       ))}
 
-      {data.available.length > 0 && (
-        <div className="adm-card">
-          <div className="adm-card-header">
-            <div>
-              <h3 className="adm-card-title">연결하면 바로 쓸 수 있어요</h3>
-              <p className="adm-card-desc">이 시스템들은 플로우가 함께 들어 있어요. 연결하면 위에 나타나고 바로 동작해요.</p>
-            </div>
-          </div>
-          <div className="skl-available">
-            {data.available.map((item) => (
-              <div key={item.type} className="skl-available-item">
-                <span className="int-icon" aria-hidden="true">
-                  {item.icon}
-                </span>
-                <span>
-                  <strong>{item.label}</strong>
-                  <span className="adm-help">
-                    {item.builtinSkills} 기본 제공 플로우
-                  </span>
-                </span>
-                <Link className="adm-btn ghost" to={`/admin/integrations/new/${item.type}`}>
-                  연결
-                </Link>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

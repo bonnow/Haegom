@@ -16,7 +16,7 @@ stops a small on-premise model from, say, filing a simple request as an incident
 
 | Path | What it is |
 |---|---|
-| `/admin/flows` | **Flows** — the list grouped by connection, on/off switches, 7-day run stats, and what the assistant may use |
+| `/admin/flows` | **Flows** — a grid of categories (one tile per connected system, with its state); picking a tile lists its flows with on/off switches and 7-day run stats |
 | `/admin/flows/actions` | **Actions** — every action from every connector in one place. Connected systems get the switches (direct use, ask-first, Try) and the REST actions an administrator defines; systems that are not connected yet are listed read-only, so you can see what connecting one would bring before you do it |
 | `/admin/flows/:id` | The flow editor — Basics / Inputs / Steps / Who can use it / Versions, plus the properties panel and a test run |
 
@@ -31,17 +31,22 @@ may use the system — and links here for everything an action can do.
 > Renaming those needs a migration and would break conversations that are waiting on a confirmation
 > card, so it was left for later.
 
-## What the assistant may use (top of Admin > Flow & Action > Flows)
+## What the assistant may use — always both (2026-12-15)
 
-| Value | What the model sees |
-|---|---|
-| `skills` | Flows only — the most predictable (recommended) |
-| `both` | Flows and connector actions (**the default**, matches the old behaviour) |
-| `actions` | Connector actions only (the old behaviour) |
+The assistant is always given **flows and connector actions together**. It reaches for a matching flow first
+and calls a single action when no flow fits.
 
-Stored as `toolMode` in the assistant settings (the `integrations` document).
+There used to be a three-way choice at the top of the Flows screen (`toolMode`: flows only / both / actions only).
+The owner removed it: the assistant has to be able to call both, and a switch that hides one whole kind made the
+product harder to understand. To narrow things, switch off individual flows, or turn off an action's *Direct use*.
+A stored `toolMode` is no longer read; the API still accepts the field and stores `both`.
 
-`toolMode` decides *which kinds* of tool are eligible. How many of them the model is shown in one question is a
+The Flows screen now opens on a **grid of categories** — one tile per connected system (mail & calendar,
+Haegom calendar, ServiceNow, Jira …) showing whether it is running (`동작 중` / `일부만 켜짐` / `모두 꺼짐` /
+`연결 안 됨`), how many of its flows are on, how many actions it has and the 7-day run count. Picking a tile
+(`?group=<ref>`) lists that category's flows underneath; searching looks across all categories.
+
+How many tools the model is shown in one question is a
 separate setting — **Admin > Assistant > "How many tools the model sees"**. On `smart` (the default) the model is
 given the always-on lookups, whatever it already used in this conversation, the flows and actions closest to the
 question, and `find_tool` to search the rest; on `all` it gets every eligible tool, as before. Selection only limits
@@ -184,7 +189,7 @@ plugins in the Moveworks marketplace, with our own wording and our own steps.
 | Jira | Report a bug · My Jira issues · Look up a Jira issue · My Jira tasks · Where an issue can go next · Move an issue to another status · Close an issue · Reopen an issue · Assign issues · Unassigned issues · What is under an epic · Open epics · How is the sprint going · High-severity issues · Find issues about something · What work is due · Set a due date · Change the priority |
 | Jira — scheduled | Nudge Jira assignees about stale issues |
 
-Some of them use an `ai` step (the summaries, the category suggestion, the resolution draft) and a few
+Seven of them use an `ai` step (the summaries, the category suggestion, the resolution draft) and three
 run on a schedule and end in a `notify`.
 
 - `source: 'builtin'` is **read-only**. "Duplicate to edit" makes a copy with `source: 'forked'`

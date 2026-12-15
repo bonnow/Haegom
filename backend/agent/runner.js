@@ -30,15 +30,13 @@ const LIMIT_REPLY =
   "I couldn't finish this within the number of steps I'm allowed for one question. Here's what I tried above — could you narrow the request down a little?";
 
 /**
- * What the model is shown = skills + connector actions, per the administrator's toolMode
- *   skills  — skills only (the model picks a whole task; the server decides the order and where to confirm)
- *   actions — connector actions only (the old behaviour)
- *   both    — both (the default)
+ * What the model is shown = flows (skills) + connector actions — always both (2026-12-15, 주인).
+ *   예전에는 관리자가 "플로우만 / 둘 다 / 동작만" 을 골랐다 (toolMode). 해곰은 둘 다 부를 수 있어야 하므로 고르는 것을 없앴다.
+ *   좁히고 싶으면 플로우를 하나씩 끄거나, 동작의 "직접 쓰기" 를 끈다. 저장돼 있던 toolMode 값은 읽지 않는다.
  */
 function buildToolset(user, settings, { unattended = false, temporary = false } = {}) {
-  const mode = (settings && settings.toolMode) || "both";
-  const actionSet = mode === "skills" ? { tools: [], byName: {} } : toolsLib.buildToolset(user);
-  const skillSet = mode === "actions" ? { tools: [], byName: {} } : skillTools.buildSkillToolset(user);
+  const actionSet = toolsLib.buildToolset(user);
+  const skillSet = skillTools.buildSkillToolset(user);
   // 해곰 자체 도구: 반복 작업 등록 · 보기 · 지우기 (agent/routines.js). 혼자 도는 실행에서는 주지 않는다 — 반복 작업이 반복 작업을 만들지 않게
   const ownSet = unattended ? { tools: [], byName: {} } : routines.buildToolset(user);
   // 기억해 두기 (agent/memory.js). 혼자 도는 실행에서는 주지 않는다 — 사람이 한 말이 아닌 것을 적으면 안 된다
