@@ -1654,6 +1654,18 @@
 .cal-chip.shared { background: #e6edff; color: #1f3bd6; }
 .cal-chip.mine { background: #e8f6ee; color: #12683f; }
 .cal-more { font-size: 0.74rem; color: #6b7385; padding-left: 6px; }
+/* 쉬는 날 — 공휴일과 회사가 따로 쉬는 날. 날짜가 빨갛고 이름이 붙는다. 공휴일에도 일하는 사무실이면 이름만 (회색) */
+.cal-cell.off .cal-date { color: #d1434b; }
+.cal-cell.today.off .cal-date { color: #fff; }
+.cal-rest { position: absolute; top: 10px; left: 38px; right: 6px; font-size: 0.74rem; line-height: 1.3; color: #d1434b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-rest.work { color: #6b7385; }
+.cal-rest-tag { margin-left: 8px; padding: 2px 8px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; color: #b3323a; background: #fdecee; }
+.cal-rest-tag.work { color: #4d5567; background: #eef0f5; }
+.cal-off-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-top: 14px; padding-top: 12px; border-top: 1px solid #e9ecf3; }
+.cal-off-form { display: flex; align-items: center; gap: 8px; margin: 0; }
+.cal-off-form input[type="text"] { width: 210px; margin: 0; padding: 6px 10px; font: inherit; font-size: 0.88rem; border: 1px solid #cfd5e2; border-radius: 8px; }
+.cal-off-work { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 0.88rem; color: #4d5567; cursor: pointer; }
+.cal-off-work input { width: auto; margin: 0; }
 .cal-dot { display: none; }
 .cal-legend { display: flex; gap: 8px; margin: 12px 0 0; }
 .cal-legend .cal-chip { display: inline-block; }
@@ -1663,6 +1675,7 @@
   /* 좁은 화면: 칸에는 날짜와 점만, 내용은 아래 목록에서 */
   .cal-month { padding: 10px; }
   .cal-cell { min-height: 52px; align-items: center; padding: 6px 2px; }
+  .cal-rest { display: none; }
   .cal-date { align-self: center; }
   .cal-chips { display: none; }
   .cal-dot { display: block; width: 6px; height: 6px; border-radius: 50%; background: #2b4eff; }

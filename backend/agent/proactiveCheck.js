@@ -53,6 +53,36 @@ async function check(name, fn) {
 
   await check("쉬는 날에는 말을 걸지 않는다", async () => (proactive.forget(), (await proactive.morning(KIM, { now: SAT, outside: none })) === null));
 
+  const holidays = require("./holidays");
+  const XMAS = new Date("2026-12-25T00:30:00Z"); // 금요일 · 성탄절
+  const EVE = new Date("2026-12-24T00:30:00Z"); // 목요일
+  const at = (now) => (proactive.forget(), proactive.morning(KIM, { now, outside: none }));
+  await check("공휴일에는 말을 걸지 않고, 전날에는 내일이 쉬는 날이라고 알려 준다", async () => {
+    const eve = await at(EVE);
+    return ((await at(XMAS)) === null && eve && eve.lines.includes("내일은 성탄절, 쉬는 날이에요.")) || eve;
+  });
+  await check("공휴일에도 일하는 사무실로 정하면 그날도 말을 건다 · 달력에는 이름이 그대로 보인다", async () => {
+    await holidays.setWork(true);
+    const c = await at(XMAS);
+    const eve = await at(EVE);
+    const day = holidays.between("2026-12-20", "2026-12-31");
+    await holidays.setWork(false);
+    return (c && eve.lines.length === 1 && day.length === 1 && day[0].name === "성탄절" && day[0].off === false) || { c, eve, day };
+  });
+  await check("회사가 따로 쉬는 날을 넣으면 그날은 말을 걸지 않고, 빼면 다시 건다", async () => {
+    await holidays.addExtra({ date: "2026-12-14", name: "창립기념일" });
+    const off = await at(MON);
+    const seen = holidays.of("2026-12-14");
+    await holidays.removeExtra("2026-12-14");
+    const bad = await holidays.addExtra({ date: "2026-02-30" }).catch((err) => err.message);
+    return (off === null && seen.kind === "office" && seen.name === "창립기념일" && (await at(MON)) !== null && bad === "날짜를 다시 골라 주세요") || { off, seen, bad };
+  });
+  await check("공휴일 표: 2027년 24일 · 2028년 18일, 표가 끝난 뒤는 모르는 날 (일하는 날로 본다)", async () => {
+    const n = (y) => holidays.between(`${y}-01-01`, `${y}-12-31`).length;
+    const subs = holidays.between("2027-01-01", "2027-12-31").filter((d) => d.name.startsWith("대체공휴일")).length;
+    return (n(2027) === 24 && n(2028) === 18 && subs === 7 && n(2029) === 0 && holidays.of("2027-02-07").name === "설날" && holidays.of("2028-10-05").off === true) || [n(2027), n(2028), subs];
+  });
+
   let weekly;
   await check("오늘 일정을 시간 순서로 보여 주고, 장소가 없는 일정은 정할지 묻는다 (단추는 입력 칸을 채운다)", async () => {
     weekly = await calendar.add(KIM, { title: "주간 회의", start: "2026-12-14T15:00", where: "shared" });

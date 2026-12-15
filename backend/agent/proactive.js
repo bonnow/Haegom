@@ -11,11 +11,13 @@
 //   만드는 방식:
 //     · AI 를 부르지 않는다 — 일정과 메일 수를 코드가 읽어 정해진 말로 적는다. 빠르고, 지어내지 않는다.
 //     · 본인 것만 본다 (해곰 캘린더의 공용 + 내 일정, 본인이 연결한 메일 · 캘린더). 남에게 보이지 않는다.
-//     · 출근하는 날 = 월~금 (사무실 시간). 공휴일은 아직 모른다.
+//     · 출근하는 날 = 월~금 중 쉬는 날이 아닌 날 (agent/holidays.js — 공휴일 표 + 회사가 따로 쉬는 날).
+//     · 다음 평일이 쉬는 날이면 한 줄 알려 준다 ("내일은 성탄절이라 쉬는 날이에요").
 //     · 하루에 한 번 — 닫으면 그날은 다시 나오지 않는다.
 // ==========================================
 const calendar = require("./calendar");
 const profile = require("./profile");
+const holidays = require("./holidays");
 
 const KEY = "agent.proactive";
 const TZ = calendar._internals.TZ;
@@ -32,7 +34,14 @@ function localParts(date) {
   const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false, weekday: "short" }).formatToParts(date).map((x) => [x.type, x.value]));
   return { ymd: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) % 24, weekday: p.weekday };
 }
-const isWorkday = (date) => !["Sat", "Sun"].includes(localParts(date).weekday);
+const isWorkday = (date) => !["Sat", "Sun"].includes(localParts(date).weekday) && !holidays.isOff(localParts(date).ymd);
+
+/** 내일이 쉬는 날이면 그 이름 (금요일에는 주말이라 말하지 않는다) */
+function offTomorrow(today) {
+  if (today.weekday === "Fri" || today.weekday === "Sat") return null;
+  const hit = holidays.of(holidays._internals.next(today.ymd));
+  return hit && hit.off ? hit.name : null;
+}
 const hhmm = (iso) => new Intl.DateTimeFormat("ko-KR", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso));
 
 function isOn(username) {
@@ -138,6 +147,8 @@ async function morning(user, { now = new Date(), outside = fromOutside } = {}) {
   const name = me.callMe || user.displayName || user.username;
   const hello = `${today.hour < 11 ? "좋은 아침이에요" : today.hour < 18 ? "안녕하세요" : "늦게까지 수고 많으세요"}, ${name}.`;
   const lines = [events.length ? `오늘 일정은 ${events.length}개예요.` : "오늘은 잡힌 일정이 없어요."];
+  const rest = offTomorrow(today);
+  if (rest) lines.push(`내일은 ${rest}, 쉬는 날이에요.`);
 
   // 물어볼 것 — 해곰은 묻기만 한다. 단추를 누르면 그 말이 대화로 간다 (fill: 입력 칸에 채워 두고 사람이 마저 적는다)
   const asks = [];

@@ -51,6 +51,8 @@ export default function CalendarPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [removing, setRemoving] = useState(null);
+  const [off, setOff] = useState({ days: [], extra: [], work: false, canEdit: false, until: '' }); // 쉬는 날 — 공휴일 + 회사가 따로 쉬는 날
+  const [offName, setOffName] = useState('');
   // 보고 있는 달과 고른 날
   const [cursor, setCursor] = useState(() => ({ year: Number(todayYmd().slice(0, 4)), month: Number(todayYmd().slice(5, 7)) - 1 }));
   const [selected, setSelected] = useState(todayYmd);
@@ -75,6 +77,10 @@ export default function CalendarPage() {
         setState('ready');
       })
       .catch(() => alive && setState('failed'));
+    api
+      .get('/agent/calendar/holidays', { params: { from: rangeFrom, to: rangeTo } })
+      .then((res) => alive && setOff(res.data))
+      .catch(() => {});
     return () => {
       alive = false;
     };
@@ -93,6 +99,19 @@ export default function CalendarPage() {
     setSelected(cell.ymd);
     setRemoving(null);
     if (!cell.inMonth) setCursor({ year: Number(cell.ymd.slice(0, 4)), month: Number(cell.ymd.slice(5, 7)) - 1 });
+  }
+  // 쉬는 날을 바꾼다 (관리자만) — 회사 쉬는 날 넣기 · 빼기, 공휴일에도 일하는지
+  async function changeOff(call) {
+    setBusy(true);
+    setError('');
+    try {
+      await call();
+      setOffName('');
+      load();
+    } catch (err) {
+      setError(getErrorMessage(err, '바꾸지 못했어요. 다시 해 주세요.'));
+    }
+    setBusy(false);
   }
   function openForm() {
     setForm(blank(selected));
@@ -150,6 +169,8 @@ export default function CalendarPage() {
   const booking = form.where === 'shared';
   const today = todayYmd();
   const dayEvents = byDay.get(selected) || [];
+  const offByDay = new Map((off.days || []).map((d) => [d.date, d]));
+  const selectedOff = offByDay.get(selected);
 
   return (
     <div className="portal-page cal-page">
@@ -262,15 +283,18 @@ export default function CalendarPage() {
           ))}
           {cells.map((cell) => {
             const list = byDay.get(cell.ymd) || [];
+            const rest = offByDay.get(cell.ymd);
             const classes = ['cal-cell'];
+            if (rest && rest.off) classes.push('off');
             if (!cell.inMonth) classes.push('outside');
             if (cell.ymd === today) classes.push('today');
             if (cell.ymd === selected) classes.push('selected');
             if (cell.weekday === 0) classes.push('sun');
             if (cell.weekday === 6) classes.push('sat');
             return (
-              <button key={cell.ymd} type="button" role="gridcell" className={classes.join(' ')} onClick={() => pick(cell)} aria-pressed={cell.ymd === selected} aria-label={`${dayLabel(cell.ymd)}${list.length ? `, 일정 ${list.length}개` : ''}`}>
+              <button key={cell.ymd} type="button" role="gridcell" className={classes.join(' ')} onClick={() => pick(cell)} aria-pressed={cell.ymd === selected} aria-label={`${dayLabel(cell.ymd)}${rest ? `, ${rest.name}` : ''}${list.length ? `, 일정 ${list.length}개` : ''}`}>
                 <span className="cal-date">{cell.day}</span>
+                {rest && <span className={`cal-rest${rest.off ? '' : ' work'}`}>{rest.name}</span>}
                 <span className="cal-chips">
                   {list.slice(0, MAX_CHIPS).map((ev) => (
                     <span key={ev.id} className={`cal-chip ${ev.where === 'shared' ? 'shared' : 'mine'}`}>
@@ -294,6 +318,7 @@ export default function CalendarPage() {
         <h2 className="cal-day-title">
           {dayLabel(selected)}
           {selected === today && <span className="cal-today">오늘</span>}
+          {selectedOff && <span className={`cal-rest-tag${selectedOff.off ? '' : ' work'}`}>{selectedOff.name}{selectedOff.off ? ' · 쉬는 날' : ''}</span>}
         </h2>
         {dayEvents.length === 0 ? (
           <p className="cal-empty">
@@ -336,6 +361,32 @@ export default function CalendarPage() {
               </li>
             ))}
           </ul>
+        )}
+        {off.canEdit && (
+          <div className="cal-off-edit">
+            {selectedOff && selectedOff.kind === 'office' ? (
+              <button type="button" className="adm-btn ghost small" disabled={busy} onClick={() => changeOff(() => api.delete(`/agent/calendar/holidays/${selected}`))}>
+                회사 쉬는 날에서 빼기
+              </button>
+            ) : (
+              <form
+                className="cal-off-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  changeOff(() => api.post('/agent/calendar/holidays', { date: selected, name: offName }));
+                }}
+              >
+                <input type="text" value={offName} onChange={(e) => setOffName(e.target.value)} maxLength={30} placeholder="예: 창립기념일, 임시공휴일" aria-label="쉬는 날 이름" />
+                <button type="submit" className="adm-btn ghost small" disabled={busy}>
+                  이 날을 회사 쉬는 날로
+                </button>
+              </form>
+            )}
+            <label className="cal-off-work">
+              <input type="checkbox" checked={off.work} disabled={busy} onChange={(e) => changeOff(() => api.put('/agent/calendar/holidays', { work: e.target.checked }))} />
+              우리 사무실은 공휴일에도 일해요
+            </label>
+          </div>
         )}
       </section>
     </div>

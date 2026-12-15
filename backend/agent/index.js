@@ -15,6 +15,7 @@ const profile = require("./profile");
 const memory = require("./memory");
 const calendar = require("./calendar");
 const proactive = require("./proactive");
+const holidays = require("./holidays");
 const stop = require("../lib/stop");
 
 // 지금 답을 만들고 있는 요청들 — "멈추기" 가 이것을 찾아 신호를 보낸다 (요청 id → { controller, owner })
@@ -280,6 +281,33 @@ function createCalendarRouter() {
     const mine = actions.list(req.user).filter((a) => a.when === "booking_added" && a.enabled);
     const applies = mine.find((a) => a.mine && !a.shop) || mine.find((a) => a.shop) || null;
     res.json({ events: calendar.list(req.user, { from, to }), bookingAction: applies ? applies.name : null });
+  });
+  // 쉬는 날 (agent/holidays.js) — 공휴일 표 + 회사가 따로 쉬는 날. 누구나 보고, 관리자만 고친다
+  const boss = (req) => req.user.role === "admin";
+  const daysOff = (req, extra = {}) => {
+    const ok = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+    return { days: ok(req.query.from) && ok(req.query.to) ? holidays.between(req.query.from, req.query.to) : [], ...holidays.settings(), canEdit: boss(req), ...extra };
+  };
+  const changed = (res) => (proactive.forget(), res.json({ success: true, ...holidays.settings() }));
+  router.get("/holidays", (req, res) => res.json(daysOff(req)));
+  router.put("/holidays", async (req, res) => {
+    if (!boss(req)) return res.status(403).json({ error: "관리자만 바꿀 수 있어요" });
+    await holidays.setWork(Boolean(req.body && req.body.work), { updatedBy: req.user.username });
+    changed(res);
+  });
+  router.post("/holidays", async (req, res) => {
+    if (!boss(req)) return res.status(403).json({ error: "관리자만 바꿀 수 있어요" });
+    try {
+      await holidays.addExtra(req.body || {}, { updatedBy: req.user.username });
+      changed(res);
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+  router.delete("/holidays/:date", async (req, res) => {
+    if (!boss(req)) return res.status(403).json({ error: "관리자만 바꿀 수 있어요" });
+    await holidays.removeExtra(String(req.params.date), { updatedBy: req.user.username });
+    changed(res);
   });
   router.post("/", async (req, res) => {
     try {
