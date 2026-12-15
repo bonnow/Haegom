@@ -44,6 +44,9 @@ mkdir -p "$DIR" "$ETC" "$APP" /var/www/acme
 [ -f "$ETC/host_ed25519" ] || ssh-keygen -q -t ed25519 -N "" -C "relay.$DOMAIN" -f "$ETC/host_ed25519"
 chmod 600 "$ETC/host_ed25519"
 cp "$HERE/registry.js" "$HERE/names.js" "$HERE/billing.js" "$APP/"
+# 올린 파일의 권한이 좁으면(예: 600) 등록 서버 계정이 못 읽어서 켜지다 죽는다 — 읽을 수 있게 맞춘다
+chmod 755 "$APP"
+chmod 644 "$APP"/*.js
 touch "$DIR/authorized_keys" "$DIR/tenants.map"
 chown -R haegom-relay:haegom-relay "$DIR"
 chmod 755 "$DIR"

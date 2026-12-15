@@ -45,7 +45,8 @@ fi
 if certbot renew --dry-run >/tmp/haegom-renew.log 2>&1; then ok "갱신 연습 통과"; else no "갱신 연습 실패" "/tmp/haegom-renew.log 를 보세요"; fi
 
 echo "6. 터널 문 (사무실 PC 가 붙는 곳)"
-BANNER="$(timeout 5 bash -c "exec 3<>/dev/tcp/relay.$DOMAIN/443; head -c 7 <&3" 2>/dev/null || true)"
+# 문은 먼저 말을 걸어야 답한다 (nginx 가 첫 글자를 보고 TLS 인지 SSH 인지 가른다) — 그래서 인사를 먼저 보낸다
+BANNER="$(timeout 8 bash -c "exec 3<>/dev/tcp/relay.$DOMAIN/443; printf 'SSH-2.0-haegom-check\r\n' >&3; head -c 7 <&3" 2>/dev/null || true)"
 if [ "$BANNER" = "SSH-2.0" ]; then ok "relay.$DOMAIN:443 이 SSH 로 답해요"; else no "relay.$DOMAIN:443 이 SSH 로 답하지 않아요 (${BANNER:-응답 없음})" "journalctl -u haegom-relay-sshd -n 30 --no-pager"; fi
 
 echo "7. 자료"
