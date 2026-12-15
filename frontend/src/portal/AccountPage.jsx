@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { api, getErrorMessage } from '../lib/api';
 import { useAuth } from '../auth/useAuth';
 import MyMfaCard from '../admin/components/MyMfaCard';
+import ProactiveCard from './ProactiveCard';
 import RoutinesCard from './RoutinesCard';
 import ProfileCard from './ProfileCard';
 import MemoryCard from './MemoryCard';
@@ -91,6 +92,7 @@ export default function AccountPage() {
 
         {tab === 'auto' && (
           <>
+            {staff && <ProactiveCard />}
             {staff && <ActionsCard />}
             <RoutinesCard />
           </>

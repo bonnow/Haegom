@@ -55,8 +55,8 @@ function read() {
   // confirm: 예전 "예약 확인 메일" 설정 — 남아 있으면 저장한 작업으로 한 번 옮긴다 (actions.adoptOldBookingMail)
   return { events: Array.isArray(doc.events) ? doc.events : [], oldConfirm: doc.confirm || null };
 }
-function change(fn) {
-  return documents.mutate(
+async function change(fn) {
+  const result = await documents.mutate(
     DOC_KEY,
     (doc) => {
       if (!Array.isArray(doc.events)) doc.events = [];
@@ -64,6 +64,13 @@ function change(fn) {
     },
     { fallback: { events: [] } }
   );
+  // 일정이 바뀌었다 → 아침 인사를 다음에 열 때 새로 만든다 (서로 부르는 사이라 쓸 때 불러온다)
+  try {
+    require("./proactive").forget();
+  } catch {
+    // 아직 안 올라왔다
+  }
+  return result;
 }
 
 const canSee = (event, user) => event.where === "shared" || event.owner === user.username;
@@ -165,6 +172,47 @@ async function add(user, input, { source = "chat", notify = true } = {}) {
   return view(event);
 }
 
+/**
+ * 일정을 고친다 — 장소 · 제목 · 메모 · 시간. 볼 수 있는 일정만 (공용은 누구나, 내 일정은 나만).
+ *   고객에게는 아무것도 보내지 않는다 (시간이 바뀐 것을 알리는 일은 사람이 정한다).
+ */
+async function update(user, id, patch) {
+  const raw = patch && typeof patch === "object" ? patch : {};
+  let saved = null;
+  await change((doc) => {
+    const event = doc.events.find((e) => e.id === id && canSee(e, user));
+    if (!event) return;
+    if (raw.title !== undefined && line(raw.title, 120)) event.title = line(raw.title, 120);
+    if (raw.location !== undefined) {
+      const location = line(raw.location, 120);
+      if (location) event.location = location;
+      else delete event.location;
+    }
+    if (raw.note !== undefined) {
+      const note = line(raw.note, 300);
+      if (note) event.note = note;
+      else delete event.note;
+    }
+    if (raw.start) {
+      const start = parseWhen(raw.start);
+      if (!start) throw new CalendarError("언제인지 다시 알려 주세요. 예: 2026-12-15T15:00");
+      const length = event.end ? new Date(event.end).getTime() - new Date(event.start).getTime() : 0;
+      event.start = start.date.toISOString();
+      event.allDay = start.allDay;
+      if (event.end) event.end = new Date(start.date.getTime() + Math.max(length, 0)).toISOString(); // 길이는 그대로 옮긴다
+    }
+    if (raw.end) {
+      const end = parseWhen(raw.end);
+      if (!end || end.date <= new Date(event.start)) throw new CalendarError("끝나는 때가 시작보다 뒤여야 해요.");
+      event.end = end.date.toISOString();
+    }
+    event.updatedBy = user.username;
+    event.updatedAt = new Date().toISOString();
+    saved = { ...event };
+  });
+  return saved ? view(saved) : null;
+}
+
 /** 일정을 뺀다. 고객이 있는 예약이면 "고객 일정이 취소되면" 으로 저장해 둔 작업이 돈다 (없으면 고객에게 아무것도 안 간다) */
 async function cancel(user, id, { notify = true } = {}) {
   let gone = null;
@@ -242,6 +290,35 @@ const ACTIONS = [
     },
   },
   {
+    name: "calendar_update",
+    label: "해곰 캘린더 일정 고치기",
+    risk: "write",
+    confirm: false, // 해곰 안의 기록을 고치는 것이고 다시 고칠 수 있다. 고객에게는 아무것도 나가지 않는다
+    description:
+      "Change one event in the Haegom calendar: its place, title, note or time. Call calendar_view first to get its id. Pass only what changes. " +
+      "Use it for '주간 회의 장소를 3층 회의실로 정해 줘', '그 미팅 4시로 옮겨 줘'. The customer is NOT told about a change — say so if the event has a customer.",
+    parameters: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "The event id from calendar_view" },
+        location: { type: "string", description: "The new place" },
+        title: { type: "string" },
+        note: { type: "string" },
+        start: { type: "string", description: "New start, office local time: YYYY-MM-DDTHH:MM. The length stays the same" },
+        end: { type: "string", description: "New end (same format)" },
+      },
+      required: ["id"],
+    },
+    precheck(args, { user }) {
+      return read().events.some((e) => e.id === args.id && canSee(e, user)) ? null : "Not changed: no such event. Call calendar_view to get the right id.";
+    },
+    summarize: () => "캘린더 일정 고치기",
+    async run({ user }, args) {
+      const event = await update(user, args.id, { location: args.location, title: args.title, note: args.note, start: args.start, end: args.end });
+      return event ? { changed: true, event, ...(event.customer ? { note: "The customer was not told about this change." } : {}) } : { changed: false, error: "No such event." };
+    },
+  },
+  {
     name: "calendar_cancel",
     label: "해곰 캘린더에서 빼기",
     risk: "write",
@@ -277,4 +354,4 @@ function buildToolset(user) {
   return { tools, byName };
 }
 
-module.exports = { list, add, cancel, removeAllOf, buildToolset, ACTIONS, CalendarError, _internals: { parseWhen, normalize, TZ } };
+module.exports = { list, add, update, cancel, removeAllOf, buildToolset, ACTIONS, CalendarError, _internals: { parseWhen, normalize, TZ } };

@@ -14,6 +14,7 @@ const routines = require("./routines");
 const profile = require("./profile");
 const memory = require("./memory");
 const calendar = require("./calendar");
+const proactive = require("./proactive");
 const stop = require("../lib/stop");
 
 // 지금 답을 만들고 있는 요청들 — "멈추기" 가 이것을 찾아 신호를 보낸다 (요청 id → { controller, owner })
@@ -301,6 +302,26 @@ function createCalendarRouter() {
 
 function setupAgent(app) {
   app.use("/api/agent/calendar", requireAuth, express.json({ limit: "16kb" }), createCalendarRouter());
+
+  // 해곰이 먼저 말 걸기 (agent/proactive.js) — 아침 인사. 본인 것만 보고, 본인만 끄고 켠다
+  const proactiveRouter = express.Router();
+  proactiveRouter.get("/", async (req, res) => {
+    try {
+      res.json({ on: proactive.isOn(req.user.username), card: await proactive.morning(req.user) });
+    } catch (err) {
+      console.error("[Haegom][proactive]", err.message);
+      res.json({ on: proactive.isOn(req.user.username), card: null });
+    }
+  });
+  proactiveRouter.post("/dismiss", async (req, res) => {
+    await proactive.dismiss(req.user.username);
+    res.json({ ok: true });
+  });
+  proactiveRouter.put("/", async (req, res) => {
+    await proactive.setOn(req.user.username, Boolean(req.body && req.body.on));
+    res.json({ on: proactive.isOn(req.user.username) });
+  });
+  app.use("/api/agent/proactive", requireAuth, express.json({ limit: "4kb" }), proactiveRouter);
   app.use("/api/agent/actions", requireAuth, express.json({ limit: "16kb" }), createActionsRouter());
   app.use("/api/agent/memory", requireAuth, express.json({ limit: "16kb" }), createMemoryRouter());
   app.use("/api/agent/profile", requireAuth, express.json({ limit: "16kb" }), createProfileRouter());

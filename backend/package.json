@@ -46,7 +46,8 @@
     "outside:check": "node system/outsideCheck.js",
     "bench:models": "node easy/modelBench.js",
     "bench:plan": "node easy/planBench.js",
-    "office:check": "node skills/officeCheck.js"
+    "office:check": "node skills/officeCheck.js",
+    "proactive:check": "node agent/proactiveCheck.js"
   },
   "keywords": [],
   "author": "",

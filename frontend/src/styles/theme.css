@@ -1308,3 +1308,20 @@ button.haegom-gear.open {
 .haegom-chat-container.temporary .minimal-chat-content {
   padding-top: 56px;
 }
+
+/* 해곰이 먼저 말 걸기 — 아침 인사 */
+.morning-card { width: min(720px, 100%); margin: 0 auto 18px; padding: 16px 18px; border: 1px solid #dfe4f0; border-left: 4px solid #2b4eff; border-radius: 14px; background: #fff; text-align: left; display: grid; gap: 12px; }
+.morning-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.morning-hello { margin: 0; font-size: 1.02rem; font-weight: 600; color: #171a21; line-height: 1.5; }
+.morning-close { margin: 0; padding: 0 6px; border: 0; background: none; color: #9aa2b1; font-size: 1.3rem; line-height: 1; cursor: pointer; flex: none; }
+.morning-close:hover { color: #171a21; }
+.morning-events, .morning-asks { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.morning-events li { display: flex; gap: 12px; align-items: baseline; font-size: 0.95rem; }
+.morning-time { min-width: 68px; color: #5b6475; font-variant-numeric: tabular-nums; }
+.morning-title { font-weight: 600; }
+.morning-where { color: #7a8394; font-size: 0.88rem; }
+.morning-asks { padding-top: 12px; border-top: 1px solid #eef0f4; gap: 8px; }
+.morning-asks li { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 0.95rem; }
+.morning-do { margin: 0; padding: 6px 14px; border: 1px solid #2b4eff; border-radius: 999px; background: #fff; color: #2b4eff; font: inherit; font-size: 0.88rem; font-weight: 600; cursor: pointer; flex: none; }
+.morning-do:hover { background: #2b4eff; color: #fff; }
+@media (max-width: 640px) { .morning-asks li { flex-direction: column; align-items: flex-start; } }

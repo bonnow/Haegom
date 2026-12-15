@@ -17,6 +17,7 @@ import { BrandMark, Icon } from '../brand/Brand';
 // ==========================================
 // 처음 화면의 말 걸기 예시 — 누르면 입력창에 채워질 뿐, 바로 보내지는 않는다
 // 어느 회사에서나 통하는 것만 (특정 업무 시스템이 있어야 하는 말은 넣지 않는다)
+import MorningCard from './MorningCard';
 const STARTERS = ['오늘 일정 알려줘', '안 읽은 메일 정리해줘', '이번 주 할 일 정리해줘'];
 
 export default function HomePage() {
@@ -187,6 +188,18 @@ export default function HomePage() {
                 </p>
               )}
             </div>
+            {user.kind !== 'external' && (
+              <MorningCard
+                onSend={(text) => {
+                  typed();
+                  chat.send(text);
+                }}
+                onFill={(text) => {
+                  setQuery(text);
+                  if (inputRef.current) inputRef.current.focus();
+                }}
+              />
+            )}
             {user.kind !== 'external' && <DoneInbox inbox={inbox} chat={chat} />}
             {user.kind !== 'external' && (
               <div className="home-starters" aria-label="이렇게 말해 보세요">
