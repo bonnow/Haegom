@@ -22,10 +22,13 @@ function fakeCatalog() {
     integrations[id] = { id, name: connector.label, type: connector.type, enabled: true, actions };
     byType[connector.type] = integrations[id];
   }
+  // 해곰에 들어 있는 동작 (해곰 캘린더) — 연결은 아니지만 flow 에서는 "haegom" 으로 가리킨다
+  integrations.haegom = { id: "haegom", name: "해곰 캘린더", type: "haegom", enabled: true, actions: Object.fromEntries(require("../agent/calendar").ACTIONS.map((a) => [a.name, a])) };
   return {
     integrations,
     byType,
-    resolve: (ref) => (String(ref).startsWith("type:") ? byType[String(ref).slice(5)] || null : integrations[ref] || null),
+    // "kind:mail" = 메일을 어떻게 연결했든 (여기서는 메일 주소 연결로 본다)
+    resolve: (ref) => (String(ref) === "kind:mail" ? byType.mail || null : String(ref).startsWith("type:") ? byType[String(ref).slice(5)] || null : integrations[ref] || null),
   };
 }
 

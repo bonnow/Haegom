@@ -169,6 +169,13 @@ function compare(condition, scope) {
 // Finding the action
 // ------------------------------------------
 function findToolEntry(step, ctx) {
+  // 해곰에 들어 있는 동작 (해곰 캘린더) — 연결을 거치지 않고 바로 부른다
+  if (step.integration === "haegom") {
+    const set = require("../agent/calendar").buildToolset(ctx && ctx.user);
+    const entry = set.byName[step.action];
+    if (!entry) throw new SkillError(`'${step.action}' 은(는) 해곰에 없는 동작이에요.`);
+    return { ...entry, integration: store.resolveRef("haegom") };
+  }
   const integration = store.resolveRef(step.integration, undefined, ctx && ctx.user);
   if (!integration) {
     if (String(step.integration) === "kind:mail") throw new SkillError("메일이 연결되어 있지 않아요. 내 계정 › 메일에서 연결하면 할 수 있어요.");
@@ -269,6 +276,20 @@ function confirmView(skill, step, state, user) {
 //   예전에는 boolean 하나였다: 카드 한 장을 승인하면 그 뒤의 모든 쓰기가 카드 없이 실행됐다.
 //   사람이 승인한 카드와 실제로 실행되는 동작이 전혀 다를 수 있었다는 뜻이다.
 // ------------------------------------------
+/** 해곰에 들어 있는 동작을 부른다 (대화에서 부를 때와 같은 검사 · 같은 실행) */
+async function runHaegomAction(entry, args, ctx) {
+  const started = Date.now();
+  try {
+    if (entry.action.precheck) {
+      const refused = entry.action.precheck(args, { user: ctx.user });
+      if (refused) return { ok: false, error: refused, latencyMs: Date.now() - started };
+    }
+    return { ok: true, result: await entry.action.run({ user: ctx.user }, args), latencyMs: Date.now() - started };
+  } catch (err) {
+    return { ok: false, error: err.message, latencyMs: Date.now() - started };
+  }
+}
+
 function isConfirmed(state, stepId) {
   return Array.isArray(state.confirmedSteps) && state.confirmedSteps.includes(stepId);
 }
@@ -587,14 +608,16 @@ async function runFrom(skill, state, cursor, ctx) {
 
           const stepConfirmed = isConfirmed(state, step.id);
           consumeConfirmed(state, step.id);
-          const outcome = await toolsLib.execute(entry, checked.value, {
-            user: ctx.user,
-            source: ctx.source,
-            confirmed: stepConfirmed ? true : null,
-            conversationId: ctx.conversationId,
-            skillId: skill.id,
-            skillRunId: state.runId,
-          });
+          const outcome = entry.builtin
+            ? await runHaegomAction(entry, checked.value, ctx)
+            : await toolsLib.execute(entry, checked.value, {
+                user: ctx.user,
+                source: ctx.source,
+                confirmed: stepConfirmed ? true : null,
+                conversationId: ctx.conversationId,
+                skillId: skill.id,
+                skillRunId: state.runId,
+              });
           state.steps[step.id] = { ok: outcome.ok, result: outcome.ok ? outcome.result : undefined, error: outcome.error };
           // 커넥터가 "이렇게 보여 주라" 고 선언한 카드는 스킬 안에서 실행됐어도 화면까지 가야 한다.
           // (스킬이 감싸고 있다는 이유로 방금 올린 요청이 번호 한 줄로만 남지 않게)

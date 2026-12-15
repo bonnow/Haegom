@@ -277,4 +277,4 @@ function buildToolset(user) {
   return { tools, byName };
 }
 
-module.exports = { list, add, cancel, removeAllOf, buildToolset, CalendarError, _internals: { parseWhen, normalize, TZ } };
+module.exports = { list, add, cancel, removeAllOf, buildToolset, ACTIONS, CalendarError, _internals: { parseWhen, normalize, TZ } };

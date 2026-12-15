@@ -44,6 +44,20 @@ const FUNCTIONS = {
     const d = v === undefined ? new Date() : new Date(v);
     return Number.isNaN(d.getTime()) ? toText(v) : d.toISOString().slice(0, 10);
   },
+  // "김 과장 <kim@corp.kr>, lee@corp.kr" → "kim@corp.kr, lee@corp.kr" — 메일 주소만 꺼낸다 (답장 · 안내 메일의 받는 사람).
+  //   주소가 하나도 없으면 빈 글 — 보내는 동작이 "받는 사람 주소를 알려 주세요" 로 멈춘다 (엉뚱한 곳으로 나가지 않는다)
+  address: (v) => {
+    const text = (Array.isArray(v) ? v : [v]).map(toText).join(", ");
+    const found = text.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g) || [];
+    return [...new Set(found.map((a) => a.toLowerCase()))].slice(0, 20).join(", ");
+  },
+  // "2026-12-16T15:00" → "12월 16일 (수) 15:00", "2026-12-16" → "12월 16일 (수)" — 적힌 그대로의 시각 (시간대를 바꾸지 않는다)
+  when: (v) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(toText(v).trim());
+    if (!m) return toText(v);
+    const day = "일월화수목금토"[new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay()];
+    return `${Number(m[2])}월 ${Number(m[3])}일 (${day})${m[4] ? ` ${m[4]}:${m[5]}` : ""}`;
+  },
 };
 
 const FUNCTION_NAMES = Object.keys(FUNCTIONS);

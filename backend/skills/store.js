@@ -149,10 +149,17 @@ function userInGroups(user, allowed) {
 //   일반 업무 flow(skills/builtinOffice.js)가 쓴다: 두 연결은 동작 이름과 결과 모양이 같다 (search_mail · read_mail · send_mail · list_events).
 const KINDS = { mail: ["mail", "google"] };
 
+// 해곰에 들어 있는 동작 (해곰 캘린더) — 연결이 아니지만 flow 에서는 연결처럼 가리킨다: integration "haegom"
+const HAEGOM = { id: "haegom", name: "해곰 캘린더", type: "haegom", enabled: true, allowedGroups: [], tools: {} };
+const haegomActions = () => require("../agent/calendar").ACTIONS;
+/** 연결의 동작 목록 — 해곰 자신의 것도 같은 모양으로 */
+const actionsFor = (integration) => (integration && integration.type === "haegom" ? haegomActions() : actionsOf(integration));
+
 function resolveRef(ref, list, user = null) {
   const all = list || integrations.listIntegrations();
   const raw = String(ref || "");
   if (!raw) return null;
+  if (raw === "haegom") return HAEGOM;
   if (raw.startsWith("kind:")) {
     const types = KINDS[raw.slice(5)] || [];
     const candidates = all.filter((i) => types.includes(i.type));
@@ -218,7 +225,7 @@ function actionsAvailable(skill) {
 function hasActions(integration, skill, ref) {
   let names;
   try {
-    names = new Set(actionsOf(integration).map((a) => a.name));
+    names = new Set(actionsFor(integration).map((a) => a.name));
   } catch {
     return false;
   }
@@ -238,10 +245,10 @@ function usedIntegrations(skill) {
 // ------------------------------------------
 function buildCatalog() {
   const catalog = { integrations: {}, byType: {}, resolve: (ref) => resolveRef(ref) };
-  for (const integration of integrations.listIntegrations()) {
+  for (const integration of [HAEGOM, ...integrations.listIntegrations()]) {
     let actions = [];
     try {
-      actions = actionsOf(integration);
+      actions = actionsFor(integration);
     } catch {
       continue;
     }

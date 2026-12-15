@@ -67,7 +67,7 @@ export function groupByIntegration(flows) {
     groups.get(key).flows.push(flow);
   }
   // 어느 사무실에나 있는 일(kind:…)이 맨 위, 그다음 연결된 시스템
-  const general = (g) => (String(g.key).startsWith('kind:') ? 1 : 0);
+  const general = (g) => (String(g.key).startsWith('kind:') ? 2 : g.key === 'haegom' ? 1 : 0);
   return [...groups.values()].sort((a, b) => general(b) - general(a) || Number(b.connected) - Number(a.connected) || String(a.name || '').localeCompare(String(b.name || '')));
 }
 
