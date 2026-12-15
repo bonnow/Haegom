@@ -1017,6 +1017,11 @@
 }
 
 /* ---------- 설정 메뉴: 큰 갈래 → 세부 메뉴 (admin/adminNav.js) ---------- */
+/* 메뉴가 화면보다 길면 메뉴 안에서만 스크롤한다 — 안 그러면 아래쪽(돌아가기 · 로그아웃)이 메뉴 바탕 밖으로 삐져나온다 */
+@media (min-width: 761px) {
+  .app-container.easy .sidebar.settings-nav { overflow-y: auto; overscroll-behavior: contain; }
+  .app-container.easy .sidebar.settings-nav > * { flex-shrink: 0; }
+}
 /* 갈래 이름은 세부 메뉴보다 크고 굵게 — 눌러서 접고 편다 */
 .settings-nav .nav-fold-all {
   align-self: flex-end;
@@ -1902,6 +1907,7 @@
 .pro-no { color: #c5cad6; }
 .pro-steps { margin: 4px 0 12px; padding-left: 22px; display: grid; gap: 18px; line-height: 1.6; }
 .pro-steps .easy-actions { margin-top: 8px; }
+.pro-steps li.later { color: var(--ds-ink-3, #6b7385); }
 .pro-code-form { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .pro-code-form input { flex: 1; min-width: 220px; width: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .pro-code-form button { margin: 0; }

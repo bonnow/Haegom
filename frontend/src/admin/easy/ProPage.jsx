@@ -34,7 +34,7 @@ function headline(outside) {
   if (b && b.standing === 'stopped') return { tone: 'ended', title: 'Pro 가 멈춰 있어요', body: '해곰에 문의해 주세요.' };
   if (b && b.standing === 'expired') return { tone: 'ended', title: 'Pro 가 끝났어요', body: '사무실 밖 주소가 멈췄어요. 사무실 안에서는 그대로 쓸 수 있어요. 구독하고 코드를 넣으면 같은 주소로 바로 다시 열려요.' };
   if (pro.bought && !hasAddress) return { tone: 'pro', title: 'Pro 가 켜졌어요 — 이제 주소를 정해 주세요', body: '사무실 밖에서 해곰을 열 주소(회사.haegom.com)를 정하면 바로 쓸 수 있어요.', next: true };
-  if (pro.charges === null || pro.charges === undefined) return { tone: 'free', title: '지금은 무료로 쓰고 있어요', body: '해곰 Pro 에 닿지 못했어요. 이 PC 의 인터넷 연결을 확인하고 다시 열어 주세요.' };
+  if (pro.charges === null || pro.charges === undefined) return { tone: 'free', title: '지금은 무료로 쓰고 있어요', body: 'Pro 를 구독하고 받은 코드를 넣으면 사무실 밖에서도, 휴대폰으로도 쓸 수 있어요.', offline: true };
   return { tone: 'free', title: '지금은 무료로 쓰고 있어요', body: 'Pro 를 구독하고 받은 코드를 넣으면 사무실 밖에서도, 휴대폰으로도 쓸 수 있어요.' };
 }
 
@@ -76,8 +76,11 @@ export default function ProPage() {
   const head = headline(outside);
   const isPro = Boolean((b && b.standing === 'active') || (pro.bought && !(outside && outside.enabled)));
   const buyUrl = pro.buyUrl;
-  // 코드 넣는 곳: 요금을 받는 주소 서비스이고, 아직 Pro 가 아닐 때
-  const showCode = pro.charges === true && !isPro && !(b && b.standing === 'stopped');
+  // 코드 넣는 곳: 아직 Pro 가 아닐 때는 언제나 보여 준다 — 해곰 Pro 서버에 닿지 못해도 어디에 넣는지는 보여야 한다.
+  //   요금을 받지 않는 주소 서비스(charges === false)에서만 숨긴다.
+  const showCode = Boolean(outside) && pro.charges !== false && !isPro && !(b && b.standing === 'stopped');
+  const offline = Boolean(head.offline);
+  const hasAddress = Boolean(outside && outside.enabled);
 
   return (
     <div className="adm-page easy-page pro-page">
@@ -101,6 +104,7 @@ export default function ProPage() {
             </div>
           )}
           {!outside.available && <p className="pro-now-body">{outside.reason}</p>}
+          {outside.available && offline && <p className="pro-now-body">지금은 해곰 Pro 서버에 닿지 않아요. 코드는 서버에 닿아야 확인할 수 있어요. 이 PC 의 인터넷 연결을 확인해 주세요.</p>}
         </section>
       )}
 
@@ -129,7 +133,7 @@ export default function ProPage() {
         <p className="adm-help">해곰 본체는 무료이고 계속 무료예요. Pro 는 해곰이 운영하는 주소 서비스를 쓰는 값이에요.</p>
       </section>
 
-      {showCode && outside.available && (
+      {showCode && (
         <section className="adm-card" id="pro-code">
           <h2 className="adm-card-title">Pro 시작하기</h2>
           <ol className="pro-steps">
@@ -141,7 +145,7 @@ export default function ProPage() {
                     Pro 구독하러 가기 ({PRO_PRICE})
                   </a>
                 ) : (
-                  <span className="adm-help">구독 페이지를 준비하고 있어요.</span>
+                  <span className="adm-help">{offline ? '해곰 Pro 서버에 닿으면 여기에 구독 단추가 나와요.' : '구독 페이지를 준비하고 있어요.'}</span>
                 )}
               </div>
             </li>
@@ -149,10 +153,20 @@ export default function ProPage() {
               <strong>받은 코드를 넣어요.</strong>
               <form className="pro-code-form" onSubmit={submit}>
                 <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="메일로 받은 코드" aria-label="해곰 Pro 코드" autoComplete="off" spellCheck="false" />
-                <button type="submit" className="adm-btn primary" disabled={busy || !code.trim()}>
+                <button type="submit" className="adm-btn primary" disabled={busy || !code.trim() || !outside.available}>
                   {busy ? '확인하는 중…' : '코드 넣기'}
                 </button>
               </form>
+            </li>
+            <li className={hasAddress ? '' : 'later'}>
+              <strong>사무실 밖에서 열 주소를 정해요.</strong> 회사.haegom.com 같은 주소예요. {hasAddress ? '이미 정해 두셨어요.' : '코드를 넣으면 바로 정할 수 있어요.'}
+              {hasAddress && (
+                <div className="easy-actions">
+                  <Link className="adm-btn secondary" to="/admin/access#outside-access">
+                    주소 보러 가기
+                  </Link>
+                </div>
+              )}
             </li>
           </ol>
           <p className="adm-help">코드 하나는 사무실 한 곳에서 써요. 결제는 결제 회사(Polar)의 화면에서 하고, 카드 번호는 해곰에 저장되지 않아요.</p>
