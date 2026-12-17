@@ -25,3 +25,6 @@ desktop/node_modules/
 
 # 내부 계획 문서 (공개 저장소에 올리지 않는다)
 docs/internal/
+
+# 내 PC 에서 잰 AI 측정 기록 (제품 코드가 아니다 — PC 사양이 적혀 있다)
+bench-results/
