@@ -56,13 +56,19 @@ stub("../db/sessionStore", { PgSessionStore: session.MemoryStore });
 stub("../security/keyring", { sessionSecrets: () => ["people-check-secret"] });
 // 사무실 안 접속: 켜져 있는 것처럼
 const lanState = { enabled: true };
+// 메일 보내기 도구 — 켜면 관리자에게 연결된 메일이 있는 것처럼 군다. 보낸 것은 mailState.sent 에 쌓인다
+const mailState = { on: false, fail: false, sent: [] };
+stub("../integrations/tools", {
+  buildToolset: () => ({ byName: mailState.on ? { mail__send_mail: { action: { name: "send_mail" } } } : {} }),
+  execute: async (entry, args, context) => (mailState.fail ? { ok: false, error: "서버가 받지 않았어요" } : (mailState.sent.push({ args, context }), { ok: true })),
+});
 stub("../system/lanAccess", { status: () => ({ enabled: lanState.enabled, addresses: lanState.enabled ? [{ url: "http://192.168.0.10:4747", host: "192.168.0.10" }] : [] }) });
 // 사무실 밖 접속과 해곰 Pro 단계 — 중계 서버 대신. 여기서는 Pro 10 이 두 명까지라고 친다 (주인 + 한 명)
-const outsideState = { limited: false, tier: { id: "pro10", name: "Pro 10", seats: 2, price: 9900, yearPrice: 99000 }, calls: [], payFails: false };
+const outsideState = { on: false, limited: false, tier: { id: "pro10", name: "Pro 10", seats: 2, price: 9900, yearPrice: 99000 }, calls: [], payFails: false };
 stub("../system/outsideAccess", {
   seatLimited: () => outsideState.limited,
-  isEnabled: () => outsideState.limited,
-  status: () => ({ billing: outsideState.limited ? { tier: outsideState.tier, pendingTier: null, interval: "month" } : null }),
+  isEnabled: () => outsideState.limited || outsideState.on,
+  status: () => ({ enabled: outsideState.on, url: outsideState.on ? "https://bon.haegom.example" : null, billing: outsideState.limited ? { tier: outsideState.tier, pendingTier: null, interval: "month" } : null }),
   setSeats: async (count, { upgradeTo = null } = {}) => {
     outsideState.calls.push({ count, upgradeTo });
     if (count > outsideState.tier.seats) {
@@ -110,18 +116,22 @@ async function seed() {
 }
 
 function makeClient(baseUrl, extraHeaders = {}) {
-  let cookie = "";
+  const jar = new Map(); // 쿠키 여러 개 (세션 + 등록한 기기)
   return {
+    jar,
     headers: extraHeaders, // 점검 도중에 바꿀 수 있다 (같은 로그인으로 사무실 밖에서 온 요청을 흉내 낼 때)
     async call(method, url, body) {
       const res = await fetch(baseUrl + url, {
         method,
-        headers: { "content-type": "application/json", "x-haegom-csrf": "1", ...this.headers, ...(cookie ? { cookie } : {}) },
+        headers: { "content-type": "application/json", "x-haegom-csrf": "1", ...this.headers, ...(jar.size ? { cookie: [...jar].map(([k, v]) => `${k}=${v}`).join("; ") } : {}) },
         body: body === undefined ? undefined : JSON.stringify(body),
         redirect: "manual",
       });
       const setCookie = res.headers.getSetCookie ? res.headers.getSetCookie() : [];
-      for (const entry of setCookie) cookie = entry.split(";")[0];
+      for (const entry of setCookie) {
+        const pair = entry.split(";")[0];
+        jar.set(pair.slice(0, pair.indexOf("=")), pair.slice(pair.indexOf("=") + 1));
+      }
       const text = await res.text();
       let data = null;
       try {
@@ -236,6 +246,145 @@ function tokenOf(link) {
     assert.strictEqual(del.status, 200);
     assert.strictEqual(del.data.invites.length, 1);
   });
+  await check("초대 메일: 켜고 초대하면 내 메일로 그 주소 하나에만, 정해진 글과 링크가 간다", async () => {
+    mailState.on = true;
+    const res = await admin.call("POST", "/admin/people/invites", { email: "mail@office.example", displayName: "박주임", sendMail: true });
+    assert.deepStrictEqual(res.data.created.mail, { sent: true });
+    assert.strictEqual(res.data.canMail, true);
+    assert.strictEqual(mailState.sent.length, 1);
+    const { args, context } = mailState.sent[0];
+    assert.strictEqual(args.to, "mail@office.example");
+    assert.ok(args.body.includes(res.data.created.link) && args.body.includes("박주임 님") && args.body.includes("사무실 와이파이"), args.body);
+    assert.ok(args.subject.startsWith("[해곰] ") && !args.cc && !args.bcc);
+    assert.strictEqual(context.confirmed, true);
+    await admin.call("DELETE", `/admin/people/invites/${res.data.created.id}`);
+  });
+  await check("초대 메일: 안 켜면 안 보내고, 메일이 없거나 · 이 PC 에서만 열리는 링크거나 · 보내기에 실패하면 이유를 알려 주고 초대는 그대로 만든다", async () => {
+    mailState.sent.length = 0;
+    const quiet = await admin.call("POST", "/admin/people/invites", { email: "q1@office.example" });
+    assert.strictEqual(quiet.data.created.mail, null);
+    lanState.enabled = false;
+    const local = await admin.call("POST", "/admin/people/invites", { email: "q2@office.example", sendMail: true });
+    lanState.enabled = true;
+    assert.strictEqual(local.data.created.mail.sent, false);
+    mailState.fail = true;
+    const failed = await admin.call("POST", "/admin/people/invites", { email: "q3@office.example", sendMail: true });
+    mailState.fail = false;
+    assert.ok(failed.status === 201 && failed.data.created.link && failed.data.created.mail.reason.includes("서버가 받지 않았어요"), JSON.stringify(failed.data.created.mail));
+    mailState.on = false;
+    const none = await admin.call("POST", "/admin/people/invites", { email: "q4@office.example", sendMail: true });
+    assert.ok(none.data.created.mail.sent === false && none.data.created.mail.reason.includes("연결되어 있지 않아서"));
+    assert.strictEqual(mailState.sent.length, 0);
+    for (const r of [quiet, local, failed, none]) await admin.call("DELETE", `/admin/people/invites/${r.data.created.id}`);
+  });
+
+  console.log("\n등록한 기기 (사무실 밖에서는 등록한 기기만)");
+  const OUTSIDE = { "x-test-outside": "1" };
+  const DEV = "dev@office.example";
+  const DEV_PW = "device-person-password-1";
+  const phone = makeClient(base, OUTSIDE); // 초대 링크를 여는 휴대폰
+  const laptop = makeClient(base, OUTSIDE); // 등록 안 된 다른 기기
+  const person = (res, name = DEV) => res.data.people.find((p) => p.username === name);
+  const deviceToken = (link) => link.split("/device/")[1];
+  await check("밖에서 쓰기가 켜져 있으면 초대 링크는 밖 주소로 만들어지고, 그 링크를 연 기기가 등록된다", async () => {
+    outsideState.on = true;
+    mailState.on = true;
+    mailState.sent.length = 0;
+    const made = await admin.call("POST", "/admin/people/invites", { email: DEV, sendMail: true });
+    assert.ok(made.data.created.link.startsWith("https://bon.haegom.example/invite/"), made.data.created.link);
+    assert.strictEqual(made.data.created.reach, "outside");
+    assert.deepStrictEqual(made.data.devices, { active: true, max: 5, days: 90 });
+    assert.ok(mailState.sent[0].args.body.includes("이 링크를 연 기기가 등록돼요"), mailState.sent[0].args.body);
+    mailState.on = false;
+    const token = tokenOf(made.data.created.link);
+    assert.strictEqual((await phone.call("GET", `/auth/invite/${token}`)).data.registersDevice, true);
+    const joined = await phone.call("POST", `/auth/invite/${token}`, { password: DEV_PW, displayName: "기기 사람" });
+    assert.strictEqual(joined.status, 200, JSON.stringify(joined.data));
+    assert.ok(phone.jar.has("haegom_device"), "기기 쿠키를 받아야 한다");
+    assert.strictEqual(person(await admin.call("GET", "/admin/people")).devices, 1);
+    assert.ok(!JSON.stringify(documentStore.get("auth")).includes(phone.jar.get("haegom_device")), "쿠키의 값은 저장하지 않는다 (해시만)");
+  });
+  await check("등록한 기기는 밖에서 비밀번호만으로 들어오고, 다른 기기는 비밀번호가 맞아도 막힌다 (등록 요청이 남는다)", async () => {
+    await phone.call("POST", "/auth/logout");
+    assert.strictEqual((await phone.call("POST", "/auth/local/login", { username: DEV, password: DEV_PW })).status, 200);
+    const blocked = await laptop.call("POST", "/auth/local/login", { username: DEV, password: DEV_PW });
+    assert.strictEqual(blocked.status, 403);
+    assert.strictEqual(blocked.data.code, "device_needed_outside");
+    assert.ok(blocked.data.hint.includes("등록 링크"));
+    assert.strictEqual((await laptop.call("POST", "/auth/local/login", { username: DEV, password: "wrong-password-000" })).status, 401, "비밀번호가 틀리면 기기 이야기를 하지 않는다");
+    assert.strictEqual(person(await admin.call("GET", "/admin/people")).deviceRequested, true);
+    laptop.headers = {};
+    assert.strictEqual((await laptop.call("POST", "/auth/local/login", { username: DEV, password: DEV_PW })).status, 200, "사무실 안에서는 기기를 보지 않는다");
+    await laptop.call("POST", "/auth/logout");
+    laptop.headers = OUTSIDE;
+  });
+  await check("관리자가 기기 등록 링크를 만들어 주면, 그 링크를 밖 주소에서 연 기기가 등록된다 (한 번만)", async () => {
+    const made = await admin.call("POST", `/admin/people/${DEV}/device-link`);
+    assert.strictEqual(made.status, 201, JSON.stringify(made.data));
+    assert.ok(made.data.created.link.startsWith("https://bon.haegom.example/device/") && made.data.created.kind === "device");
+    assert.ok(!made.data.invites.some((i) => i.kind === "device"), "기기 링크는 초대 목록에 나오지 않는다");
+    assert.strictEqual(person(made).deviceRequested, false, "요청에 답했다");
+    const token = deviceToken(made.data.created.link);
+    assert.strictEqual((await laptop.call("GET", `/auth/invite/${token}`)).status, 404, "초대 화면으로는 못 쓴다");
+    assert.strictEqual((await laptop.call("GET", `/auth/device/${token}`)).data.displayName, "기기 사람");
+    laptop.headers = {};
+    const inside = await laptop.call("POST", `/auth/device/${token}`);
+    assert.strictEqual(inside.data.code, "device_wrong_address");
+    laptop.headers = OUTSIDE;
+    const done = await laptop.call("POST", `/auth/device/${token}`);
+    assert.ok(done.status === 200 && done.data.registered === true, JSON.stringify(done.data));
+    assert.strictEqual((await laptop.call("GET", "/auth/me")).status, 401, "링크만으로 들어오지는 못한다");
+    assert.strictEqual((await makeClient(base, OUTSIDE).call("POST", `/auth/device/${token}`)).status, 404);
+    assert.strictEqual((await laptop.call("POST", "/auth/local/login", { username: DEV, password: DEV_PW })).status, 200);
+    assert.strictEqual(person(await admin.call("GET", "/admin/people")).devices, 2);
+  });
+  await check("내 기기: 목록에 이 기기가 표시되고, 직접 추가 링크(10분)를 만들고, 하나를 끊으면 그 기기는 밖에서 막힌다", async () => {
+    const list = await phone.call("GET", "/auth/devices");
+    assert.strictEqual(list.data.devices.length, 2);
+    assert.deepStrictEqual(list.data.devices.filter((d) => d.current).map((d) => d.via), ["invite"]);
+    assert.ok(!JSON.stringify(list.data).includes("hash"));
+    const link = await phone.call("POST", "/auth/devices/link");
+    assert.ok(link.status === 201 && link.data.link.startsWith("https://bon.haegom.example/device/") && Date.parse(link.data.expiresAt) - Date.now() <= 10 * 60 * 1000);
+    const tablet = makeClient(base, OUTSIDE);
+    assert.strictEqual((await tablet.call("POST", `/auth/device/${deviceToken(link.data.link)}`)).status, 200);
+    const other = (await phone.call("GET", "/auth/devices")).data.devices.find((d) => d.via === "admin");
+    assert.strictEqual((await phone.call("DELETE", `/auth/devices/${other.id}`)).data.devices.length, 2);
+    await laptop.call("POST", "/auth/logout");
+    assert.strictEqual((await laptop.call("POST", "/auth/local/login", { username: DEV, password: DEV_PW })).data.code, "device_needed_outside");
+  });
+  await check("기기는 5대까지 · 90일 동안 안 쓰면 등록이 풀린다", async () => {
+    for (let i = 0; i < 3; i += 1) {
+      const link = await phone.call("POST", "/auth/devices/link");
+      assert.strictEqual((await makeClient(base, OUTSIDE).call("POST", `/auth/device/${deviceToken(link.data.link)}`)).status, 200);
+    }
+    assert.strictEqual((await phone.call("GET", "/auth/devices")).data.devices.length, 5);
+    const full = await phone.call("POST", "/auth/devices/link");
+    assert.ok(full.status === 409 && full.data.code === "device_limit", JSON.stringify(full.data));
+    assert.strictEqual((await admin.call("POST", `/admin/people/${DEV}/device-link`)).status, 409);
+    // 이 휴대폰을 91일 전에 마지막으로 쓴 것으로 만든다
+    const doc = documentStore.get("auth");
+    const me = doc.localAdmins.find((a) => a.username === DEV);
+    const mine = me.devices.find((d) => d.via === "invite");
+    mine.lastSeenAt = new Date(Date.now() - 91 * 24 * 60 * 60 * 1000).toISOString();
+    await phone.call("POST", "/auth/logout");
+    assert.strictEqual((await phone.call("POST", "/auth/local/login", { username: DEV, password: DEV_PW })).data.code, "device_needed_outside");
+    assert.strictEqual(person(await admin.call("GET", "/admin/people")).devices, 4);
+  });
+  await check("관리자가 기기를 모두 끊으면 열려 있던 화면도 닫히고, 밖에서 쓰기를 끄면 기기를 보지 않는다", async () => {
+    const tablet = makeClient(base, OUTSIDE);
+    const made = await admin.call("POST", `/admin/people/${DEV}/device-link`);
+    await tablet.call("POST", `/auth/device/${deviceToken(made.data.created.link)}`);
+    assert.strictEqual((await tablet.call("POST", "/auth/local/login", { username: DEV, password: DEV_PW })).status, 200);
+    const cleared = await admin.call("DELETE", `/admin/people/${DEV}/devices`);
+    assert.strictEqual(person(cleared).devices, 0);
+    assert.strictEqual((await tablet.call("GET", "/auth/me")).status, 401);
+    outsideState.on = false;
+    assert.strictEqual((await admin.call("GET", "/admin/people")).data.devices.active, false);
+    assert.strictEqual((await admin.call("POST", `/admin/people/${DEV}/device-link`)).status, 409);
+    assert.strictEqual((await admin.call("DELETE", `/admin/people/${DEV}`)).status, 200);
+    removedConversations.length = 0; // 뒤의 "내보내기" 점검이 처음부터 센다
+  });
+
   await check("관리자는 관리자를 초대할 수 없다", async () => {
     const res = await admin.call("POST", "/admin/people/invites", { email: "lee@office.example", rank: "admin" });
     assert.strictEqual(res.status, 403);

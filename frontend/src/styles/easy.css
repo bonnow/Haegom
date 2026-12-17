@@ -1928,3 +1928,15 @@
 .easy-outside-switch.fixed { color: var(--ds-ink-3, #6b7385); cursor: default; }
 .easy-person-confirm.upgrade { background: #f2f5ff; border-color: #c9d4ff; color: #1c2a6b; }
 .easy-person-confirm.upgrade .easy-actions { margin-top: 12px; }
+
+/* 초대 메일도 보내기 · 등록한 기기 규칙 */
+.easy-invite-mail { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 0; font-size: 0.92rem; cursor: pointer; }
+.easy-invite-mail input { width: auto; margin: 0; }
+p.easy-invite-mail { cursor: default; }
+.easy-invite-rule { margin: 4px 0 0; padding: 10px 12px; border-radius: 10px; background: #f4f6fb; line-height: 1.55; }
+/* 내 계정 › 내 기기 */
+.device-list { list-style: none; margin: 12px 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.device-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid #e4e8f1; border-radius: 12px; }
+.device-row > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.device-row .adm-help { flex-basis: 100%; margin: 0; }
+.device-row button { width: auto; flex-shrink: 0; }

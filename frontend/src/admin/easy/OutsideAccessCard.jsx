@@ -206,15 +206,10 @@ export default function OutsideAccessCard() {
             <li>이 PC 가 켜져 있고 인터넷에 연결되어 있는 동안에만 열려요.</li>
             <li>주고받는 내용은 이 PC 에서만 풀려요. 가운데서 이어 주는 해곰 주소 서비스는 내용을 볼 수 없어요.</li>
             <li>
-              켜면 <strong>2단계 인증이 모두에게 필수</strong>가 돼요. 밖에서는 2단계 인증을 켠 계정만 들어올 수 있어요.
+              밖에서는 <strong>등록한 기기에서만</strong> 들어올 수 있어요. 초대 링크를 연 기기가 자동으로 등록되고, 그 기기에서는 비밀번호만 넣으면 돼요.
             </li>
             <li>주소 이름은 인터넷의 공개 기록에 남아요. 회사 이름을 드러내고 싶지 않으면 이름을 비워 두세요.</li>
           </ul>
-          {!outside.myMfa && (
-            <div className="adm-alert warning">
-              지금 계정은 2단계 인증이 꺼져 있어요. <Link to="/account?tab=login">내 계정</Link>에서 먼저 켜 두면 밖에서 바로 들어올 수 있어요.
-            </div>
-          )}
           {outside.address ? (
             <>
               <p className="easy-lan-step">
@@ -309,9 +304,9 @@ export default function OutsideAccessCard() {
 
           <Billing billing={outside.billing} />
 
-          {!outside.myMfa && (
+          {!outside.myMfa && !outside.myDevices && (
             <div className="adm-alert warning">
-              지금 계정은 2단계 인증이 꺼져 있어서 밖에서는 못 들어와요. <Link to="/account?tab=login">내 계정</Link>에서 켜 주세요.
+              주인님도 밖에서 쓸 기기를 등록해야 들어올 수 있어요. <Link to="/account?tab=login">내 계정 › 내 기기</Link>에서 “기기 추가” 를 누르고, 휴대폰으로 QR 을 찍어 주세요.
             </div>
           )}
 
@@ -337,7 +332,9 @@ export default function OutsideAccessCard() {
             <>
               <ul className="easy-lan-notes">
                 <li>이 PC 가 꺼지거나 잠들면 밖에서 열리지 않아요.</li>
-                <li>밖에서는 2단계 인증을 켠 계정만 들어올 수 있어요. 직원은 사무실 안에서 먼저 켜 둬야 해요.</li>
+                <li>
+                  밖에서는 <strong>등록한 기기에서만</strong> 들어올 수 있어요. 초대 링크를 연 기기가 자동으로 등록돼요. 기기를 더 쓰려면 <Link to="/account?tab=login">내 계정 › 내 기기</Link>에서 추가해요.
+                </li>
                 <li>지금은 시험 운영 중이라 무료예요.</li>
               </ul>
               <div className="easy-actions">

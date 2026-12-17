@@ -12,6 +12,7 @@ const qr = require("./qr");
 const accounts = require("./accounts");
 const securityAudit = require("../security/audit");
 const outsideSeats = require("./outsideSeats");
+const devices = require("./devices");
 
 const router = express.Router();
 
@@ -42,6 +43,9 @@ function personView(account, config, req) {
     outside: accounts.outsideAllowed(account),
     outsideFixed: account.rank === "owner",
     outsideRequested: Boolean(account.outsideRequestedAt) && !accounts.outsideAllowed(account) && !account.disabled,
+    // 등록한 기기 (auth/devices.js) — 몇 대인지와, 밖에서 새 기기로 들어오려다 막혀서 등록을 요청했는지. 어떤 기기인지는 본인만 본다
+    devices: devices.alive(account).length,
+    deviceRequested: Boolean(account.deviceRequestedAt) && !account.disabled,
     self: req.user.authType === "local" && req.user.username === account.username,
     canManage: accounts.canManage(actorRank(req), account.rank),
   };
@@ -53,27 +57,34 @@ function listView(config, req) {
   return {
     me: { rank, canInviteAdmin: accounts.canInvite(rank, "admin"), canSetOutside: rank === "owner" && req.user.authType === "local" },
     outside: outsideSeats.view(config),
+    // 밖에서 쓰기가 켜져 있으면 등록한 기기만 들어온다 — 화면이 그 규칙과 기기 단추를 보여 준다
+    devices: { active: devices.active(), max: devices.MAX_DEVICES, days: devices.IDLE_DAYS },
+    canMail: Boolean(mailTool(req.user)),
     localLoginEnabled: config.localLoginEnabled !== false,
     mfa: { mode: config.mfa.local.mode },
     people: config.localAdmins.map((a) => personView(a, config, req)),
     invites: (config.invites || [])
-      .filter((i) => Date.parse(i.expiresAt) > now)
+      .filter((i) => Date.parse(i.expiresAt) > now && i.kind !== "device")
       .map((i) => ({ ...accounts.inviteView(i), canManage: i.kind === "invite" ? accounts.canInvite(rank, i.rank) : true })),
   };
 }
 
 /**
  * 링크를 어느 주소로 만들까.
- * 설정을 이 PC 에서(localhost) 보고 있으면 그 주소는 다른 기기에서 안 열린다 —
- * "사무실 다른 기기에서도 쓰기" 가 켜져 있으면 그 주소로 만든다.
+ * 1. "사무실 밖에서도 쓰기" 가 켜져 있으면 밖 주소(회사.haegom.com)로 — 어디서든 열리고, 그 링크를 연 기기가 등록된다 (auth/devices.js).
+ * 2. 설정을 이 PC 에서(localhost) 보고 있으면 그 주소는 다른 기기에서 안 열린다 —
+ *    "사무실 다른 기기에서도 쓰기" 가 켜져 있으면 그 주소로 만든다.
  */
-function linkFor(req, token) {
-  const path = `/invite/${token}`;
+function linkFor(req, token, path = `/invite/${token}`) {
   const host = String(req.hostname || "").toLowerCase();
   const isThisPc = host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
   let base = `${req.protocol}://${req.get("host")}`;
   let reach = isThisPc ? "this_pc" : "address";
-  if (isThisPc) {
+  const outsideUrl = devices.outsideUrl();
+  if (outsideUrl) {
+    base = outsideUrl;
+    reach = "outside";
+  } else if (isThisPc) {
     try {
       const lan = require("../system/lanAccess").status();
       if (lan.enabled && lan.addresses && lan.addresses[0]) {
@@ -93,6 +104,72 @@ function linkFor(req, token) {
   }
   return { link, qr: image, reach };
 }
+
+// ------------------------------------------
+// 메일로 보내기 — 초대 · 기기 등록 링크를, 만드는 사람의 메일(내 계정에서 연결한 것)로 보낸다. 해곰에는 따로 메일 서버가 없다.
+//   글은 여기 정해 둔 문구이고 빈칸만 코드가 채운다 (AI 가 쓰지 않는다). 받는 사람은 그 사람의 주소 하나.
+//   이 PC 에서만 열리는 링크(localhost)는 보내지 않는다 — 받은 사람이 열 수 없다.
+// ------------------------------------------
+function mailTool(user) {
+  try {
+    const toolsLib = require("../integrations/tools");
+    const entry = Object.values(toolsLib.buildToolset(user).byName).find((e) => e.action && e.action.name === "send_mail");
+    return entry ? { toolsLib, entry } : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+const WHERE = {
+  outside: "· 이 링크를 연 기기가 등록돼요. 앞으로 해곰을 쓸 휴대폰이나 PC 에서 열어 주세요. 사무실 밖에서는 등록한 기기에서만 들어올 수 있어요.",
+  office: "· 사무실 와이파이 · 랜에 연결된 기기에서 열려요.",
+};
+
+function inviteMail({ inviter, displayName, link, reach }) {
+  const lines = [
+    `안녕하세요${displayName ? `, ${displayName} 님` : ""}.`,
+    "",
+    `${inviter} 님이 해곰에 초대했어요. 해곰은 사무실에서 같이 쓰는 AI 비서예요.`,
+    "아래 링크를 열어 이름과 비밀번호를 정하면 바로 쓸 수 있어요.",
+    "",
+    link,
+    "",
+    "· 링크는 7일 동안, 한 번만 쓸 수 있어요.",
+    ...(WHERE[reach] ? [WHERE[reach]] : []),
+    "· 초대받은 적이 없다면 이 메일은 지우셔도 돼요.",
+  ];
+  return { subject: `[해곰] ${inviter} 님이 해곰에 초대했어요`, body: lines.join("\n") };
+}
+
+function deviceMail({ inviter, displayName, link }) {
+  const lines = [
+    `안녕하세요${displayName ? `, ${displayName} 님` : ""}.`,
+    "",
+    `${inviter} 님이 해곰에 새 기기를 등록할 링크를 보냈어요.`,
+    "해곰을 쓸 휴대폰이나 PC 에서 아래 링크를 열면 그 기기가 등록돼요. 그다음부터 그 기기에서는 비밀번호만 넣으면 돼요.",
+    "",
+    link,
+    "",
+    "· 링크는 24시간 동안, 한 번만 쓸 수 있어요.",
+    `· 한 사람에 ${devices.MAX_DEVICES}대까지 등록할 수 있고, ${devices.IDLE_DAYS}일 동안 안 쓰면 등록이 풀려요.`,
+    "· 요청한 적이 없다면 이 메일은 지우고 관리자에게 알려 주세요.",
+  ];
+  return { subject: "[해곰] 기기 등록 링크예요", body: lines.join("\n") };
+}
+
+async function sendLinkMail(req, to, mail, reach) {
+  if (reach === "this_pc") return { sent: false, reason: "이 링크는 이 컴퓨터에서만 열려서 메일로 보내지 않았어요." };
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(to || ""))) return { sent: false, reason: "이 사람의 메일 주소를 몰라서 보내지 못했어요." };
+  const tool = mailTool(req.user);
+  if (!tool) return { sent: false, reason: "내 계정에 메일이 연결되어 있지 않아서 보내지 못했어요." };
+  try {
+    const sent = await tool.toolsLib.execute(tool.entry, { to, ...mail }, { user: req.user, source: "invite", confirmed: true });
+    return sent.ok ? { sent: true } : { sent: false, reason: `메일을 보내지 못했어요: ${sent.error || "알 수 없는 문제"}` };
+  } catch (err) {
+    return { sent: false, reason: `메일을 보내지 못했어요: ${err.message || "알 수 없는 문제"}` };
+  }
+}
+const inviterName = (req) => req.user.displayName || req.user.username;
 
 router.get("/", (req, res) => {
   res.json(listView(store.readAuthConfig(), req));
@@ -115,7 +192,11 @@ router.post("/invites", async (req, res) => {
   }, req.user.username);
 
   audit(req, "people.invited", { username: email, rank });
-  res.status(201).json({ ...listView(config, req), created: { ...accounts.inviteView(result.invite), ...linkFor(req, result.token) } });
+  const link = linkFor(req, result.token);
+  // 초대 메일 — 화면에서 "초대 메일도 보내기" 를 켰을 때만. 못 보내도 초대는 만들어져 있고, 링크는 화면에 그대로 나온다
+  const mail = body.sendMail === true ? await sendLinkMail(req, email, inviteMail({ inviter: inviterName(req), displayName, link: link.link, reach: link.reach }), link.reach) : null;
+  if (mail && mail.sent) audit(req, "people.invite.mailed", { username: email });
+  res.status(201).json({ ...listView(config, req), created: { ...accounts.inviteView(result.invite), ...link, mail } });
 });
 
 router.delete("/invites/:id", async (req, res) => {
@@ -153,6 +234,42 @@ router.post("/:username/reset-link", async (req, res) => {
   }, req.user.username);
   audit(req, "people.resetLink.created", { username: result.invite.username });
   res.status(201).json({ ...listView(config, req), created: { ...accounts.inviteView(result.invite), ...linkFor(req, result.token) } });
+});
+
+// 기기 등록 링크 (auth/devices.js) — 휴대폰을 바꿨거나, 밖에서 새 기기로 들어오려다 막힌 사람에게 보낸다. 24시간, 한 번.
+//   링크를 연 기기가 그 사람의 기기로 등록된다. 링크만으로 들어올 수는 없다 (비밀번호로 로그인해야 한다).
+router.post("/:username/device-link", async (req, res) => {
+  const body = req.body || {};
+  const base = devices.outsideUrl();
+  if (!base) throw fail(409, "사무실 밖에서도 쓰기가 켜져 있을 때만 기기를 등록해요.");
+  const { config, result } = await store.updateAuthConfig((config) => {
+    const target = loadTarget(config, req);
+    if (!isSelf(req, target) && !accounts.canManage(actorRank(req), target.rank)) throw fail(403, "이 사람의 기기는 주인만 등록해 줄 수 있어요");
+    if (target.disabled) throw fail(400, "잠근 계정이에요. 먼저 잠금을 풀어 주세요.");
+    if (devices.alive(target).length >= devices.MAX_DEVICES) throw fail(409, `이 사람은 이미 기기 ${devices.MAX_DEVICES}대를 등록했어요. 본인이 내 계정에서 안 쓰는 기기를 끊거나, 아래에서 모두 끊은 뒤 다시 해 주세요.`);
+    delete target.deviceRequestedAt; // 요청에 답했다
+    const made = accounts.createInvite(config, { kind: "device", username: target.username, createdBy: req.user.username, ttlMs: devices.ADMIN_LINK_TTL_MS });
+    return { ...made, email: target.email || target.username, displayName: target.displayName || "" };
+  }, req.user.username);
+  audit(req, "people.deviceLink.created", { username: result.invite.username });
+  const link = linkFor(req, result.token, `/device/${result.token}`);
+  const mail = body.sendMail === true ? await sendLinkMail(req, result.email, deviceMail({ inviter: inviterName(req), displayName: result.displayName, link: link.link }), link.reach) : null;
+  res.status(201).json({ ...listView(config, req), created: { ...accounts.inviteView(result.invite), ...link, mail } });
+});
+
+// 기기 모두 끊기 — 휴대폰을 잃어버렸을 때. 열려 있는 화면도 모두 닫는다
+router.delete("/:username/devices", async (req, res) => {
+  const { config, result } = await store.updateAuthConfig((config) => {
+    const target = loadTarget(config, req);
+    if (!isSelf(req, target) && !accounts.canManage(actorRank(req), target.rank)) throw fail(403, "이 사람의 기기는 주인만 끊을 수 있어요");
+    const count = devices.alive(target).length;
+    target.devices = [];
+    delete target.deviceRequestedAt;
+    target.sessionsValidFrom = new Date().toISOString();
+    return { username: target.username, count };
+  }, req.user.username);
+  audit(req, "people.devices.cleared", result);
+  res.json(listView(config, req));
 });
 
 // 역할 바꾸기 · 잠그기 · 이름 고치기

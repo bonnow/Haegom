@@ -94,11 +94,11 @@ function findInviteByToken(config, token, now = Date.now()) {
 }
 
 /**
- * 초대(kind "invite") 또는 비밀번호 재설정(kind "reset") 링크를 하나 만든다.
+ * 초대(kind "invite") · 비밀번호 재설정(kind "reset") · 기기 등록(kind "device", auth/devices.js) 링크를 하나 만든다.
  * 같은 사람에게 가는 같은 종류의 예전 링크는 지운다 — 살아 있는 링크는 언제나 하나다.
  * @returns {{ invite, token }} token 은 이 순간에만 알 수 있다
  */
-function createInvite(config, { kind, username, rank, displayName, createdBy }, now = Date.now()) {
+function createInvite(config, { kind, username, rank, displayName, createdBy, ttlMs }, now = Date.now()) {
   pruneInvites(config, now);
   const name = String(username).toLowerCase();
   config.invites = config.invites.filter((i) => !(i.kind === kind && i.username.toLowerCase() === name));
@@ -115,7 +115,7 @@ function createInvite(config, { kind, username, rank, displayName, createdBy }, 
     displayName: displayName || "",
     createdBy: createdBy || "",
     createdAt: new Date(now).toISOString(),
-    expiresAt: new Date(now + (kind === "reset" ? RESET_TTL_MS : INVITE_TTL_MS)).toISOString(),
+    expiresAt: new Date(now + (ttlMs || (kind === "reset" ? RESET_TTL_MS : INVITE_TTL_MS))).toISOString(),
   };
   config.invites.push(invite);
   return { invite, token };

@@ -695,6 +695,8 @@ function createRouter() {
       qr: status.enabled && status.url ? qr.toDataUrl(status.url, { moduleSize: 6, margin: 3 }) : null,
       // 밖에서 들어오려면 2단계 인증이 필요하다 — 켜는 사람 자신의 것부터 알려 준다
       myMfa: mfaPolicy.isEnrolled(me),
+      // 내가 밖에서 쓸 기기를 등록해 뒀는가 (auth/devices.js) — 없으면 카드가 등록하라고 알려 준다
+      myDevices: me ? require("../auth/devices").alive(me).length : 0,
       mfaRequired: mfaPolicy.localRequired(config.mfa),
       ...extra,
     };
@@ -716,10 +718,8 @@ function createRouter() {
     try {
       if (body.enabled === true) {
         const result = await outsideAccess.enable({ name: body.name }, actor);
-        // 인터넷에서 닿게 되는 순간부터 2단계 인증은 모두에게 필수다 (큰 그림 A-4)
-        await authStore.updateAuthConfig((config) => {
-          config.mfa = mfaPolicy.normalizePolicyInput({ local: { mode: "required" } }, config.mfa);
-        }, actor.updatedBy);
+        // 밖에서는 등록한 기기만 들어온다 (auth/devices.js, 2026-12-15 결정) — 예전처럼 2단계 인증을 모두에게 필수로 바꾸지 않는다.
+        //   인증 앱은 원하는 사람만 쓴다. 이미 "모두 쓰기" 로 정해 둔 사무실은 그대로 둔다.
         await require("../auth/outsideSeats").sync(actor.updatedBy);
         record(req, "easy.outside.changed", { enabled: true, address: result.address });
         return res.json(outsideView(req, { recoveryCode: result.recoveryCode }));
@@ -782,9 +782,6 @@ function createRouter() {
     try {
       const result = await outsideAccess.recover(req.body || {}, { updatedBy: req.user && req.user.username });
       await require("../auth/outsideSeats").sync(req.user && req.user.username);
-      await authStore.updateAuthConfig((config) => {
-        config.mfa = mfaPolicy.normalizePolicyInput({ local: { mode: "required" } }, config.mfa);
-      }, req.user && req.user.username);
       record(req, "easy.outside.recovered", { address: result.address });
       res.json(outsideView(req, { recoveryCode: result.recoveryCode }));
     } catch (err) {

@@ -156,6 +156,17 @@ const unseal = (value) => (value ? secrets().decryptSecret(value) : "");
 function whyUnavailable() {
   if (process.env.HAEGOM_DESKTOP !== "1") return "서버로 설치한 해곰은 세부 설정의 접속 주소와 TLS 로 정해요.";
   if (!state.app) return "해곰이 아직 켜지는 중이에요.";
+  // 터널(ssh2)과 인증서(acme-client) 부품이 안 깔려 있으면 "잠시 문제가 생겼어요" 대신 무엇이 없는지 말한다
+  //   (저장소를 받아 쓰는 사람이 npm install 을 다시 안 돌렸을 때 — 설치 파일에는 같이 들어 있다)
+  const missing = ["ssh2", "acme-client"].filter((name) => {
+    try {
+      require.resolve(name);
+      return false;
+    } catch {
+      return true;
+    }
+  });
+  if (missing.length) return `사무실 밖 접속에 필요한 부품(${missing.join(", ")})이 설치되어 있지 않아요. 해곰의 backend 폴더에서 npm install 을 한 번 돌리고 해곰을 다시 켜 주세요.`;
   return null;
 }
 

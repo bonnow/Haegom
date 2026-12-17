@@ -34,6 +34,7 @@ export default function PeopleCard() {
   const [form, setForm] = useState({ email: '', displayName: '', rank: 'member' });
   const [created, setCreated] = useState(null); // 방금 만든 링크 (이 화면에서만 보인다)
   const [copied, setCopied] = useState(false);
+  const [mailOn, setMailOn] = useState(true); // 초대 메일도 보내기 (내 메일이 연결되어 있을 때만 보인다)
   const [openRow, setOpenRow] = useState(null); // 관리 단추를 펼친 사람
   const [confirmRemove, setConfirmRemove] = useState(null);
   const [notice, setNotice] = useState('');
@@ -73,7 +74,7 @@ export default function PeopleCard() {
   function invite(e) {
     e.preventDefault();
     run(
-      () => api.post('/admin/people/invites', form),
+      () => api.post('/admin/people/invites', { ...form, sendMail: Boolean(data.canMail && mailOn) }),
       '초대 링크를 만들지 못했어요. 다시 시도해 주세요.',
       ({ link }) => {
         setCreated(link);
@@ -81,6 +82,25 @@ export default function PeopleCard() {
         setForm({ email: '', displayName: '', rank: 'member' });
       }
     );
+  }
+
+  // 기기 등록 링크 — 휴대폰을 바꿨거나, 밖에서 새 기기로 들어오려다 막힌 사람에게 (내 메일이 연결되어 있으면 메일로도 간다)
+  function deviceLink(person) {
+    run(
+      () => api.post(`/admin/people/${encodeURIComponent(person.username)}/device-link`, { sendMail: Boolean(data.canMail) }),
+      '기기 등록 링크를 만들지 못했어요. 다시 시도해 주세요.',
+      ({ link }) => {
+        setCreated(link);
+        setCopied(false);
+        setOpenRow(null);
+      }
+    );
+  }
+  function clearDevices(person) {
+    run(() => api.delete(`/admin/people/${encodeURIComponent(person.username)}/devices`), '기기를 끊지 못했어요. 다시 시도해 주세요.', () => {
+      setNotice(`${person.displayName} 님의 기기를 모두 끊었어요. 열려 있던 화면도 닫혔어요.`);
+      setOpenRow(null);
+    });
   }
 
   function resetLink(person) {
@@ -198,6 +218,7 @@ export default function PeopleCard() {
   const isOwner = data.me.rank === 'owner';
   const pendingInvites = data.invites.filter((i) => i.kind === 'invite');
   const pendingResets = data.invites.filter((i) => i.kind === 'reset');
+  const devicesOn = Boolean(data.devices && data.devices.active); // 밖에서 쓰기가 켜져 있다 — 등록한 기기만 들어온다
   const seats = data.outside && data.outside.limited ? data.outside : null; // 사람마다 켜야 하는 구독일 때만
   const canSetOutside = Boolean(seats && data.me.canSetOutside);
 
@@ -253,6 +274,8 @@ export default function PeopleCard() {
                     {p.disabled && <span className="adm-badge warning">잠김</span>}
                     {p.mfaEnrolled && <span className="adm-badge success">2단계 인증</span>}
                     {seats && p.outsideRequested && <span className="adm-badge warning">밖에서 쓰기를 요청했어요</span>}
+                    {devicesOn && p.deviceRequested && <span className="adm-badge warning">기기 등록을 요청했어요</span>}
+                    {devicesOn && p.devices > 0 && <span className="adm-badge">기기 {p.devices}대</span>}
                     {pendingReset && <span className="adm-badge muted">비밀번호 링크 {daysLeft(pendingReset.expiresAt)}</span>}
                   </div>
                   {seats && !p.disabled && (
@@ -310,6 +333,16 @@ export default function PeopleCard() {
                     {!p.disabled && (
                       <button type="button" className="adm-btn secondary small" disabled={busy} onClick={() => resetLink(p)}>
                         비밀번호 다시 정하게 하기
+                      </button>
+                    )}
+                    {devicesOn && !p.disabled && (
+                      <button type="button" className="adm-btn secondary small" disabled={busy} onClick={() => deviceLink(p)}>
+                        기기 등록 링크 보내기
+                      </button>
+                    )}
+                    {devicesOn && p.devices > 0 && (
+                      <button type="button" className="adm-btn secondary small" disabled={busy} onClick={() => clearDevices(p)}>
+                        기기 모두 끊기
                       </button>
                     )}
                     {isOwner && p.rank === 'member' && (
@@ -416,9 +449,24 @@ export default function PeopleCard() {
                   </select>
                 </label>
               )}
+              {devicesOn && (
+                <p className="adm-help easy-invite-rule">
+                  밖에서는 <strong>등록한 기기에서만</strong> 들어올 수 있어요. 초대 링크를 연 기기가 자동으로 등록되니, 앞으로 쓸 휴대폰이나 PC 에서 열게 해 주세요. (한 사람에 {data.devices.max}대, {data.devices.days}일 안 쓰면 풀려요)
+                </p>
+              )}
+              {data.canMail ? (
+                <label className="easy-invite-mail">
+                  <input type="checkbox" checked={mailOn} onChange={(e) => setMailOn(e.target.checked)} />
+                  초대 메일도 보내기 <span className="adm-help">내 메일로, 정해진 안내 글과 링크가 가요.</span>
+                </label>
+              ) : (
+                <p className="adm-help easy-invite-mail">
+                  내 계정에서 메일을 연결해 두면 초대 메일을 바로 보낼 수 있어요. <a href="/account?tab=mail">내 계정 열기</a>
+                </p>
+              )}
               <div className="easy-actions">
                 <button type="submit" className="adm-btn primary" disabled={busy || !form.email.trim()}>
-                  {busy ? '만드는 중…' : '초대 링크 만들기'}
+                  {busy ? '만드는 중…' : data.canMail && mailOn ? '초대하기' : '초대 링크 만들기'}
                 </button>
               </div>
             </form>
@@ -430,8 +478,10 @@ export default function PeopleCard() {
         {created && (
           <div className="easy-invite-link" role="status">
             <h3>
-              {created.kind === 'reset' ? `${created.username} 님에게 이 링크를 전해 주세요` : `${created.username} 님에게 이 링크를 보내 주세요`}
+              {created.kind === 'device' ? `${created.username} 님이 등록할 기기에서 이 링크를 열게 해 주세요` : created.kind === 'reset' ? `${created.username} 님에게 이 링크를 전해 주세요` : `${created.username} 님에게 이 링크를 보내 주세요`}
             </h3>
+            {created.mail && created.mail.sent && <div className="adm-alert success">{created.username} 님에게 메일로 보냈어요. 아래 링크는 메일이 안 갔을 때를 위한 거예요.</div>}
+            {created.mail && !created.mail.sent && <div className="adm-alert warning">{created.mail.reason} 아래 링크를 직접 전해 주세요.</div>}
             <div className="easy-lan-open">
               {created.qr && <img className="easy-lan-qr" src={created.qr} alt="링크로 가는 QR 코드" width="168" height="168" />}
               <div className="easy-lan-how">
@@ -453,8 +503,14 @@ export default function PeopleCard() {
             )}
             <ul className="easy-lan-notes">
               {created.reach === 'office' && <li>이 PC 와 같은 와이파이 · 랜에 있는 기기에서 열려요.</li>}
+              {created.reach === 'outside' && (
+                <li>
+                  <strong>이 링크를 연 기기가 등록돼요.</strong> 사무실 밖에서는 등록한 기기에서만 들어올 수 있으니, 앞으로 쓸 휴대폰이나 PC 에서 열게 해 주세요.
+                </li>
+              )}
+              {created.kind === 'device' && <li>링크만으로 들어올 수는 없어요. 등록한 뒤 비밀번호로 로그인해요.</li>}
               <li>
-                한 번만 쓸 수 있고, {created.kind === 'reset' ? '24시간' : '7일'} 뒤에 닫혀요.
+                한 번만 쓸 수 있고, {created.kind === 'invite' ? '7일' : '24시간'} 뒤에 닫혀요.
               </li>
               <li>이 화면을 닫으면 링크를 다시 볼 수 없어요. 잃어버리면 새로 만들면 돼요 (예전 링크는 닫혀요).</li>
               {created.kind === 'reset' && <li>새 비밀번호를 정하면 그 사람이 열어 둔 다른 화면은 모두 닫혀요.</li>}

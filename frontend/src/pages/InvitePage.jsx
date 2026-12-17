@@ -186,6 +186,11 @@ export default function InvitePage() {
             : `${invite.invitedBy ? `${invite.invitedBy} 님이 ` : ''}${RANK_LABELS[invite.rank] || '직원'}으로 초대했어요. 이름과 비밀번호만 정하면 바로 쓸 수 있어요.`}
         </p>
 
+        {invite.registersDevice && (
+          <p className="auth-device-note">
+            <strong>이 기기가 등록돼요.</strong> 사무실 밖에서는 등록한 기기에서만 해곰에 들어올 수 있어요. 앞으로 쓸 휴대폰이나 PC 가 아니라면, 그 기기에서 이 링크를 다시 열어 주세요.
+          </p>
+        )}
         <form className="auth-form" onSubmit={submit}>
           <label className="auth-label" htmlFor="invite-username">
             로그인할 때 쓰는 메일 주소

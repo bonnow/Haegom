@@ -1,3 +1,4 @@
+import DevicesCard from './DevicesCard';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api, getErrorMessage } from '../lib/api';
@@ -167,6 +168,8 @@ export default function AccountPage() {
             <p className="adm-card-desc easy-gap">지금 비밀번호가 기억나지 않으면 회사 관리자에게 “비밀번호 다시 정하게 하기” 를 부탁하세요.</p>
           </section>
         )}
+
+        {tab === 'login' && local && <DevicesCard />}
 
         {tab === 'login' && local && <MyMfaCard username={user.username} />}
       </div>

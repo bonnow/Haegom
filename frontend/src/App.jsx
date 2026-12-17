@@ -21,6 +21,7 @@ import { useAuth } from './auth/useAuth';
 import LoginPage from './pages/LoginPage';
 import SetupPage from './pages/SetupPage';
 import InvitePage from './pages/InvitePage';
+import DevicePage from './pages/DevicePage';
 import WelcomePage from './welcome/WelcomePage';
 
 import PortalLayout from './portal/PortalLayout';
@@ -91,6 +92,8 @@ export default function App() {
       <Route path="/setup" element={<SetupPage />} />
       {/* 초대 링크 · 비밀번호 재설정 링크 (로그인 전에 연다) */}
       <Route path="/invite/:token" element={<InvitePage />} />
+      {/* 기기 등록 링크 — 사무실 밖에서는 등록한 기기만 들어온다 */}
+      <Route path="/device/:token" element={<DevicePage />} />
       {/* 처음 시작하기: 계정을 만든 직후 한 화면씩 (AI → 업무 도구 → 끝) */}
       <Route
         path="/welcome"

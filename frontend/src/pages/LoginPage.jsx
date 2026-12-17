@@ -36,6 +36,7 @@ export default function LoginPage() {
   const [form, setForm] = useState({ username: '', password: '' });
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
+  const [formHint, setFormHint] = useState(''); // 막힌 이유 아래에 붙는 "그래서 어떻게 하면 되는지" (등록 안 된 기기)
 
   // 'password' → ('verify' | 'enroll') → ('codes') 로 이어지는 2단계 인증 흐름
   const [stage, setStage] = useState('password');
@@ -101,6 +102,7 @@ export default function LoginPage() {
     e.preventDefault();
     setSubmitting(true);
     setFormError('');
+    setFormHint('');
     try {
       const res = await api.post('/auth/local/login', form);
       if (!res.data.mfaRequired) {
@@ -119,6 +121,7 @@ export default function LoginPage() {
       setSubmitting(false);
     } catch (error) {
       setFormError(getErrorMessage(error, '로그인하지 못했어요. 다시 시도해 주세요.'));
+      setFormHint((error.response && error.response.data && error.response.data.hint) || '');
       setSubmitting(false);
     }
   }
@@ -307,6 +310,7 @@ export default function LoginPage() {
                 {formError && (
                   <div className="auth-alert error" role="alert">
                     {formError}
+                    {formHint && <span className="auth-alert-hint">{formHint}</span>}
                   </div>
                 )}
                 <button type="submit" className="auth-primary-btn" disabled={submitting}>

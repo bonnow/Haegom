@@ -8,6 +8,7 @@ const saml = require("./saml");
 const mfa = require("./mfa");
 const totp = require("./totp");
 const accounts = require("./accounts");
+const devices = require("./devices");
 const qr = require("./qr");
 const { hashPassword, verifyPassword, getDummyHash, validatePasswordStrength } = require("./password");
 const { buildSsoUser, buildLocalAdminUser, sanitizeReturnTo, toPublicUser } = require("./identity");
@@ -55,6 +56,26 @@ function establishSession(req, user, extras) {
       req.session.save((saveErr) => (saveErr ? reject(saveErr) : resolve()));
     });
   });
+}
+
+/**
+ * 밖 주소로 로그인을 마친 브라우저를 그 사람의 기기로 적어 둔다 (auth/devices.js).
+ *   이미 등록된 기기면 마지막으로 쓴 때만 고친다 (반나절에 한 번). 5대가 차서 못 넣어도 로그인은 그대로 된다.
+ */
+async function keepDevice(req, res, username, via) {
+  if (!req.haegomOutside || !devices.active()) return;
+  const account = findLocalAdmin(store.readAuthConfig(), username);
+  if (!account) return;
+  const known = devices.match(req, account);
+  if (known && !devices.stale(known)) return;
+  let value = null;
+  await store
+    .updateAuthConfig((draft) => {
+      const me = findLocalAdmin(draft, username);
+      if (me) value = devices.register(me, req, { via }).value;
+    }, username)
+    .catch(() => {});
+  if (value) devices.setCookie(res, value);
 }
 
 // 비밀번호는 맞았지만 아직 2단계가 남은 상태. 이 세션에는 user 가 없으므로 어떤 API 도 열리지 않는다.
@@ -230,13 +251,22 @@ router.post("/local/login", authLimiter, async (req, res, next) => {
     }
 
     const step = mfa.localNextStep(admin, config.mfa);
-    // 사무실 밖(회사.haegom.com)에서 비밀번호로 들어오려면 2단계 인증이 이미 등록되어 있어야 한다.
-    //   밖에서 새로 등록하게 두면, 비밀번호만 훔친 사람이 자기 휴대폰을 등록해 버린다.
-    if (req.haegomOutside && step !== "verify") {
-      audit("local.login.denied", { username: admin.username, ip: req.ip, reason: "outside_without_mfa" }, req);
+    // 사무실 밖(회사.haegom.com)에서는 등록한 기기만 들어온다 (auth/devices.js). 인증 앱을 쓰는 사람은 6자리로도 들어온다.
+    //   밖에서 새 기기를 그냥 받으면, 비밀번호만 훔친 사람이 들어온다. 등록해 달라는 요청을 남겨 둔다 — 관리자가 설정 › 구성원에서 본다.
+    if (req.haegomOutside && step !== "verify" && !devices.match(req, admin)) {
+      if (!admin.deviceRequestedAt) {
+        await store
+          .updateAuthConfig((draft) => {
+            const me = accounts.findAccount(draft, admin.username);
+            if (me && !me.deviceRequestedAt) me.deviceRequestedAt = new Date().toISOString();
+          }, admin.username)
+          .catch(() => {});
+      }
+      audit("local.login.denied", { username: admin.username, ip: req.ip, reason: "outside_unknown_device" }, req);
       return res.status(403).json({
-        code: "mfa_needed_outside",
-        error: "사무실 밖에서는 2단계 인증을 켠 계정만 들어올 수 있어요. 사무실 안에서 로그인한 뒤 내 계정에서 2단계 인증을 먼저 켜 주세요.",
+        code: "device_needed_outside",
+        error: "이 기기는 아직 등록되지 않았어요. 사무실 밖에서는 등록한 기기에서만 들어올 수 있어요.",
+        hint: "관리자에게 기기 등록을 요청해 뒀어요. 관리자가 보내 주는 등록 링크를 이 기기에서 열면 돼요. 이미 들어와 있는 다른 기기가 있으면 내 계정 › 내 기기에서 직접 추가할 수도 있어요.",
       });
     }
     if (step !== "none") {
@@ -253,6 +283,7 @@ router.post("/local/login", authLimiter, async (req, res, next) => {
     await loginThrottle.clear(req.ip, username);
     const user = buildLocalAdminUser(admin);
     await establishSession(req, user);
+    await keepDevice(req, res, admin.username, "login");
     audit("local.login.ok", { username: admin.username, ip: req.ip });
     res.json({ user: toPublicUser(user) });
   } catch (e) {
@@ -312,6 +343,7 @@ router.post("/local/mfa/verify", authLimiter, async (req, res, next) => {
     const user = buildLocalAdminUser(admin);
     user.mfa = { verified: true, method };
     await establishSession(req, user);
+    await keepDevice(req, res, admin.username, "mfa"); // 인증 앱을 통과한 기기는 등록해 둔다
     audit(method === "recovery" ? "local.mfa.recovery.used" : "local.mfa.ok", { username: admin.username, ip: req.ip, remaining });
     res.json({ user: toPublicUser(user), method, recoveryCodesRemaining: remaining });
   } catch (e) {
@@ -354,6 +386,7 @@ router.post("/local/mfa/enroll", authLimiter, async (req, res, next) => {
     const user = buildLocalAdminUser(admin);
     user.mfa = { verified: true, method: "totp" };
     await establishSession(req, user);
+    await keepDevice(req, res, admin.username, "mfa");
     audit("local.mfa.enrolled", { username: admin.username, ip: req.ip });
     res.json({ user: toPublicUser(user), recoveryCodes: codes });
   } catch (e) {
@@ -500,7 +533,7 @@ const INVITE_GONE = { error: "이 링크는 쓸 수 없어요. 이미 썼거나 
 router.get("/invite/:token", authLimiter, (req, res) => {
   const config = store.readAuthConfig();
   const invite = accounts.findInviteByToken(config, req.params.token);
-  if (!invite || !config.localLoginEnabled) return res.status(404).json(INVITE_GONE);
+  if (!invite || invite.kind === "device" || !config.localLoginEnabled) return res.status(404).json(INVITE_GONE);
   const account = accounts.findAccount(config, invite.username);
   if (invite.kind === "reset" && (!account || account.disabled)) return res.status(404).json(INVITE_GONE);
   if (invite.kind === "invite" && account) return res.status(404).json(INVITE_GONE);
@@ -512,6 +545,8 @@ router.get("/invite/:token", authLimiter, (req, res) => {
     rank: invite.kind === "invite" ? invite.rank : account.rank,
     invitedBy: inviter ? inviter.displayName || inviter.username : "",
     expiresAt: invite.expiresAt,
+    // 밖 주소로 연 링크면 이 기기가 등록된다 — 화면이 미리 알려 준다
+    registersDevice: Boolean(req.haegomOutside && devices.active()),
   });
 });
 
@@ -519,7 +554,9 @@ router.post("/invite/:token", authLimiter, async (req, res, next) => {
   try {
     const body = req.body || {};
     const current = store.readAuthConfig();
-    if (!current.localLoginEnabled || !accounts.findInviteByToken(current, req.params.token)) return res.status(404).json(INVITE_GONE);
+    const found = accounts.findInviteByToken(current, req.params.token);
+    if (!current.localLoginEnabled || !found || found.kind === "device") return res.status(404).json(INVITE_GONE);
+    let deviceValue = null;
 
     const weak = validatePasswordStrength(body.password);
     if (weak) return res.status(400).json({ error: weak });
@@ -552,8 +589,17 @@ router.post("/invite/:token", authLimiter, async (req, res, next) => {
         account.sessionsValidFrom = new Date().toISOString();
       }
       config.invites = config.invites.filter((i) => i.id !== invite.id);
+      // 밖 주소로 링크를 연 기기는 그 사람의 기기로 등록한다 — 관리자가 그 사람에게 보낸 링크다 (auth/devices.js)
+      if (req.haegomOutside && devices.active()) {
+        try {
+          deviceValue = devices.register(account, req, { via: invite.kind }).value;
+        } catch (err) {
+          if (!(err instanceof devices.DeviceError)) throw err; // 5대가 찼다 — 비밀번호는 바꾸고, 기기는 본인이 정리한다
+        }
+      }
       return { username: account.username, kind: invite.kind };
     }, "invite");
+    if (deviceValue) devices.setCookie(res, deviceValue);
 
     const config = store.readAuthConfig();
     const account = accounts.findAccount(config, result.username);
@@ -575,6 +621,96 @@ router.post("/invite/:token", authLimiter, async (req, res, next) => {
     res.json({ user: toPublicUser(user) });
   } catch (e) {
     if (e.status === 404) return res.status(404).json(INVITE_GONE);
+    next(e);
+  }
+});
+
+// ------------------------------------------
+// 등록한 기기 (auth/devices.js) — 사무실 밖에서는 등록한 기기만 들어온다
+//   GET    /devices            내 기기 목록
+//   DELETE /devices/:id        기기 하나 끊기
+//   POST   /devices/link       새 기기를 등록할 링크 · QR (10분, 한 번)
+//   GET    /device/:token      링크가 살아 있는지 (로그인 없이)
+//   POST   /device/:token      이 링크를 연 기기를 등록한다 (로그인 없이, 밖 주소에서만)
+//     링크만으로 들어올 수는 없다 — 등록한 뒤에도 비밀번호로 로그인해야 한다.
+// ------------------------------------------
+const DEVICE_GONE = { error: "이 링크는 쓸 수 없어요. 이미 썼거나 시간이 지났어요. 새 링크를 만들어 주세요.", code: "device_link_gone" };
+
+function devicesView(req) {
+  const account = findLocalAdmin(store.readAuthConfig(), req.user.username);
+  return { active: devices.active(), outsideUrl: devices.outsideUrl(), max: devices.MAX_DEVICES, days: devices.IDLE_DAYS, devices: account ? devices.view(account, req) : [] };
+}
+
+router.get("/devices", requireAuth, requireLocalAccount, (req, res) => res.json(devicesView(req)));
+
+router.delete("/devices/:id", authLimiter, requireAuth, requireLocalAccount, async (req, res, next) => {
+  try {
+    let removed = false;
+    await store.updateAuthConfig((draft) => {
+      const me = findLocalAdmin(draft, req.user.username);
+      if (me) removed = devices.remove(me, String(req.params.id));
+    }, req.user.username);
+    if (removed) audit("device.removed", { username: req.user.username, ip: req.ip });
+    res.json(devicesView(req));
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.post("/devices/link", authLimiter, requireAuth, requireLocalAccount, async (req, res, next) => {
+  try {
+    const base = devices.outsideUrl();
+    if (!base) return res.status(409).json({ error: "사무실 밖에서도 쓰기가 켜져 있을 때만 기기를 등록해요." });
+    const { result } = await store.updateAuthConfig((draft) => {
+      const me = findLocalAdmin(draft, req.user.username);
+      if (!me) throw Object.assign(new Error("계정을 찾을 수 없어요"), { status: 404 });
+      if (devices.alive(me).length >= devices.MAX_DEVICES) throw new devices.DeviceError(`기기는 ${devices.MAX_DEVICES}대까지 등록할 수 있어요. 안 쓰는 기기를 끊은 뒤 다시 해 주세요.`, "device_limit");
+      return accounts.createInvite(draft, { kind: "device", username: me.username, createdBy: me.username, ttlMs: devices.SELF_LINK_TTL_MS });
+    }, req.user.username);
+    const link = `${base}/device/${result.token}`;
+    let image = null;
+    try {
+      image = qr.toDataUrl(link, { moduleSize: 6, margin: 3 });
+    } catch {
+      image = null;
+    }
+    audit("device.link.created", { username: req.user.username, ip: req.ip, by: "self" });
+    res.status(201).json({ link, qr: image, expiresAt: result.invite.expiresAt });
+  } catch (e) {
+    if (e instanceof devices.DeviceError) return res.status(409).json({ error: e.message, code: e.code });
+    next(e);
+  }
+});
+
+router.get("/device/:token", authLimiter, (req, res) => {
+  const config = store.readAuthConfig();
+  const invite = accounts.findInviteByToken(config, req.params.token);
+  const account = invite && invite.kind === "device" ? accounts.findAccount(config, invite.username) : null;
+  if (!account || account.disabled || !devices.active()) return res.status(404).json(DEVICE_GONE);
+  res.json({ displayName: account.displayName || account.username, outside: Boolean(req.haegomOutside), outsideUrl: devices.outsideUrl(), label: devices.labelOf(req), expiresAt: invite.expiresAt });
+});
+
+router.post("/device/:token", authLimiter, async (req, res, next) => {
+  try {
+    if (!devices.active()) return res.status(404).json(DEVICE_GONE);
+    // 쿠키는 주소마다 따로다 — 사무실 안 주소에서 등록해도 밖에서는 안 보인다
+    if (!req.haegomOutside) return res.status(400).json({ error: "이 링크는 사무실 밖 주소에서 열어야 해요.", code: "device_wrong_address", outsideUrl: devices.outsideUrl() });
+    let value = null;
+    const { result } = await store.updateAuthConfig((draft) => {
+      const invite = accounts.findInviteByToken(draft, req.params.token);
+      const account = invite && invite.kind === "device" ? accounts.findAccount(draft, invite.username) : null;
+      if (!account || account.disabled) throw Object.assign(new Error(DEVICE_GONE.error), { status: 404 });
+      const made = devices.register(account, req, { via: invite.createdBy && invite.createdBy.toLowerCase() !== account.username.toLowerCase() ? "admin" : "link" });
+      value = made.value;
+      draft.invites = draft.invites.filter((i) => i.id !== invite.id);
+      return { username: account.username, label: made.device.label };
+    }, "device");
+    devices.setCookie(res, value);
+    audit("device.registered", { username: result.username, ip: req.ip, label: result.label });
+    res.json({ registered: true, username: result.username, label: result.label });
+  } catch (e) {
+    if (e instanceof devices.DeviceError) return res.status(409).json({ error: e.message, code: e.code });
+    if (e.status === 404) return res.status(404).json(DEVICE_GONE);
     next(e);
   }
 });
