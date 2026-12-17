@@ -228,6 +228,8 @@ async function partOne() {
     if (init.method === "POST" && url.endsWith("/checkouts/")) return reply(201, { id: "co_1", url: `https://polar.test/checkout/${body.external_customer_id}` });
     if (init.method === "POST" && url.endsWith("/license-keys/validate")) {
       if (polar.down) return reply(503, {});
+      // 토큰의 권한이 모자랄 때 Polar 가 하는 답 (2026-12-17 진짜 서버에서 본 그대로)
+      if (polar.noScope) return reply(403, { error: "insufficient_scope", error_description: "The request requires higher privileges than provided by the access token. Any of these scopes grants access: license_keys:write." });
       const k = polar.keys[body.key];
       // 혜택 번호를 같이 물으면 그 혜택에서 나온 코드만 맞다고 한다 (benefit 을 적어 두지 않은 코드는 해곰 Pro 의 것으로 친다)
       if (k && body.benefit_id && (k.benefit || "ben_pro") !== body.benefit_id) return reply(404, { error: "ResourceNotFound" });
@@ -378,6 +380,18 @@ async function partOne() {
   const proOffice = () => paid.internals.data().offices.haneul;
   const mapHasPro = () => fs.readFileSync(path.join(payDir, "tenants.map"), "utf8").includes("haneul.relay.test");
   await call(paid, pro, "POST", "/v1/offices", { name: "haneul" }, { time: now });
+
+  await check("토큰의 권한이 모자라면 '틀린 코드' 가 아니라 결제 설정 문제라고 말한다 · 점검(/healthz)이 알아챈다", async () => {
+    const ask = () => call(paid, null, "GET", "/healthz?fresh=1", null);
+    const before = await ask();
+    polar.noScope = true;
+    const res = await call(paid, pro, "POST", "/v1/office/license", { key: "HAEGOM-0000-NOPE" }, { time: now - 3000 });
+    const chk = await call(paid, pro, "POST", "/v1/license/check", { key: "HAEGOM-0000-NOPE" }, { time: now - 2000 });
+    const during = await ask();
+    polar.noScope = false;
+    const after = await ask();
+    return (res.status === 503 && res.body.error === "billing_setup" && chk.body.error === "billing_setup" && before.body.billing === "ok" && during.body.billing === "token" && after.body.billing === "ok") || { res, chk: chk.body, before, during, after };
+  });
 
   await check("틀린 코드는 받지 않는다 · 구독하는 곳의 주소를 알려 준다", async () => {
     const res = await call(paid, pro, "POST", "/v1/office/license", { key: "HAEGOM-0000-NOPE" }, { time: now });

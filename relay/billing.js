@@ -59,6 +59,17 @@ class BillingRefused extends Error {
   }
 }
 
+/**
+ * 결제 쪽 설정이 틀렸다 (토큰이 틀렸거나 권한이 모자라다) — 손님의 코드가 틀린 것이 아니다.
+ *   이것을 "맞지 않는 코드" 로 말하면 돈 낸 사람이 헤맨다 (2026-12-17 진짜 서버에서 겪었다: 토큰에 license_keys:write 가 없었다).
+ */
+class BillingSetup extends Error {
+  constructor(detail) {
+    super(`billing_setup: ${detail}`);
+    this.code = "billing_setup";
+  }
+}
+
 function createBilling(options = {}) {
   const config = {
     token: options.token !== undefined ? options.token : env("POLAR_ACCESS_TOKEN", ""),
@@ -195,7 +206,18 @@ function createBilling(options = {}) {
     // 단계를 켠 서버는 해곰 Pro 의 혜택에서 나온 코드만 받는다 (같은 조직의 다른 상품 코드를 막는다)
     if (plansEnabled && !config.benefitId) throw new Error("POLAR_BENEFIT_ID 가 없어요 — 단계를 켜면 해곰 Pro 의 License Keys 혜택 번호가 꼭 있어야 해요");
     const { status, json, text } = await call("POST", "/license-keys/validate", { key, organization_id: config.orgId, ...(config.benefitId ? { benefit_id: config.benefitId } : {}) });
-    if (status === 404 || status === 422 || status === 400 || status === 403) return { valid: false, reason: "unknown" }; // 없는 코드 · 모양이 틀린 코드
+    // 토큰을 안 받아 줬다 — 우리 설정 문제다. 코드가 틀렸다고 말하지 않는다
+    if (status === 401 || status === 403) {
+      const why = String((json && (json.error_description || json.error || json.detail)) || text || "").slice(0, 200);
+      console.error(`[billing] Polar 가 접근 토큰을 받지 않았어요 (${status}): ${why} — POLAR_ACCESS_TOKEN 과 그 권한(license_keys:write · customers:read · subscriptions:write · products:read)을 확인하세요`);
+      throw new BillingSetup(`${status} ${why}`);
+    }
+    if (status === 404) return { valid: false, reason: "unknown" }; // 없는 코드 (또는 이 조직 · 이 혜택의 코드가 아니다)
+    if (status === 422 || status === 400) {
+      // 코드의 모양이 틀렸을 수도, 우리 조직 · 혜택 번호의 모양이 틀렸을 수도 있다 — 뒤의 경우를 알아보게 적어 둔다
+      console.warn(`[billing] Polar 가 코드 확인 요청의 모양을 받지 않았어요 (${status}): ${String(text).slice(0, 200)} — 코드가 이상하거나, POLAR_ORG_ID · POLAR_BENEFIT_ID 가 잘렸을 수 있어요`);
+      return { valid: false, reason: "unknown" };
+    }
     if (status < 200 || status >= 300 || !json) throw new Error(`polar license ${status}: ${String(text).slice(0, 200)}`);
     const expired = json.expires_at && new Date(json.expires_at).getTime() <= config.now();
     const granted = !json.status || json.status === "granted";
@@ -205,6 +227,23 @@ function createBilling(options = {}) {
       until: json.expires_at || null,
       customerId: json.customer_id || (json.customer && json.customer.id) || null,
     };
+  }
+
+  /**
+   * 결제 연결이 살아 있는지 스스로 본다 — 없는 코드를 하나 물어봐서 "없다(404)" 는 답이 오면 토큰과 권한이 맞는 것이다.
+   *   켤 때와 점검(check.sh → /healthz)에서 부른다. @returns "off" | "ok" | "token" | "config" | "unreachable"
+   */
+  async function health() {
+    if (!enabled) return "off";
+    if (!config.orgId) return "config";
+    try {
+      const { status } = await call("POST", "/license-keys/validate", { key: "HAEGOM-SELF-CHECK-0000", organization_id: config.orgId, ...(config.benefitId ? { benefit_id: config.benefitId } : {}) });
+      if (status === 401 || status === 403) return "token";
+      if (status === 422 || status === 400) return "config"; // 조직 · 혜택 번호의 모양이 틀렸다
+      return status === 404 || (status >= 200 && status < 300) ? "ok" : "unreachable";
+    } catch {
+      return "unreachable";
+    }
   }
 
   /**
@@ -318,9 +357,9 @@ function createBilling(options = {}) {
   }
 
   return {
-    enabled, config, checkoutUrl, stateOf, licenseOf, verifyWebhook, officeIdIn, customerIdIn, trialEnds,
+    enabled, config, checkoutUrl, stateOf, licenseOf, health, verifyWebhook, officeIdIn, customerIdIn, trialEnds,
     plans, plansEnabled, planOf, planOfProduct, planForSeats, planView, priceIn, warmPrices, subscriptionOf, changePlan, clearPending, estimateUpgrade,
   };
 }
 
-module.exports = { createBilling, BillingRefused, PLAN_TABLE, ZERO_DECIMAL };
+module.exports = { createBilling, BillingRefused, BillingSetup, PLAN_TABLE, ZERO_DECIMAL };

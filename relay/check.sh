@@ -61,6 +61,15 @@ if grep -q "limits.conf" /etc/nginx/nginx.conf 2>/dev/null; then
 else
   no "nginx 설정이 예전 버전이에요 (동시 연결 수 한도가 없어요)" "sudo bash setup.sh 를 다시 돌리세요"
 fi
+# 결제 연결 — 등록 서버가 Polar 에 없는 코드를 하나 물어보고 답을 본다 (토큰의 권한이 모자라면 여기서 걸린다)
+BILL="$(curl -fsS -m 25 "https://api.$DOMAIN/healthz?fresh=1" 2>/dev/null | sed -n 's/.*"billing":"\([a-z]*\)".*/\1/p')"
+case "$BILL" in
+  ok) ok "결제 연결 (Polar) 이 답해요" ;;
+  off) ok "결제를 받지 않아요 (polar.env 없음) — 누구나 그냥 써요" ;;
+  token) no "Polar 가 접근 토큰을 받지 않아요" "토큰이 틀렸거나 권한이 모자라요. 권한 넷: license_keys:write · customers:read · subscriptions:write · products:read → /etc/haegom-relay/polar.env 를 고치고 sudo systemctl restart haegom-registry" ;;
+  config) no "Polar 가 조직 · 혜택 번호를 받지 않아요" "POLAR_ORG_ID · POLAR_BENEFIT_ID 가 잘렸는지 보세요 (/etc/haegom-relay/polar.env)" ;;
+  *) no "결제 연결을 확인하지 못했어요 (${BILL:-응답 없음})" "journalctl -u haegom-registry -n 30 --no-pager" ;;
+esac
 MEM="$(free -m | awk '/^Mem:/{print $7}')"
 [ "${MEM:-0}" -gt 150 ] && ok "남은 메모리 ${MEM}MB" || no "남은 메모리가 ${MEM}MB 뿐이에요" "서버를 한 단계 키우세요"
 

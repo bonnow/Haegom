@@ -627,6 +627,7 @@ function createRegistry(options = {}) {
     });
   }
 
+  let billingHealth = { at: 0, state: "off" };
   async function handle(req, res) {
     const send = (status, body) => {
       res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
@@ -647,7 +648,13 @@ function createRegistry(options = {}) {
         }
       }
 
-      if (req.method === "GET" && url === "/healthz") return send(200, { ok: true, domain: config.domain, offices: Object.keys(data.offices).length });
+      // billing: 결제 연결 — off(안 받음) · ok · token(토큰이나 권한이 틀림) · config(조직 · 혜택 번호가 틀림) · unreachable. 10분 동안 기억한다
+      if (req.method === "GET" && url === "/healthz") {
+        const fresh = /[?&]fresh=1/.test(String(req.url));
+        if (fresh) limit(ip, "health", 6, 60000); // 아무나 Polar 를 두드리게 하지 않는다
+        if (!billingHealth.at || Date.now() - billingHealth.at > 600000 || fresh) billingHealth = { at: Date.now(), state: await billing.health() };
+        return send(200, { ok: true, domain: config.domain, offices: Object.keys(data.offices).length, billing: billingHealth.state });
+      }
       if (req.method === "GET" && url === "/v1/suggest") {
         limit(ip, "check", 60, 60000);
         return send(200, suggest());
@@ -723,6 +730,8 @@ function createRegistry(options = {}) {
       return send(404, { error: "not_found" });
     } catch (err) {
       if (err instanceof Refused) return send(err.status, { error: err.code, ...(err.extra || {}) });
+      // 결제 설정이 틀렸다 (토큰 · 권한) — 손님 잘못이 아니라고 따로 알린다. 이유는 billing.js 가 기록에 적었다
+      if (err && err.code === "billing_setup") return send(503, { error: "billing_setup" });
       console.error("[registry]", err);
       return send(500, { error: "server_error" });
     }
