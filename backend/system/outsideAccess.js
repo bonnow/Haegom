@@ -197,6 +197,17 @@ const REASONS = {
   full: "지금은 새 주소를 받을 수 없어요. 잠시 뒤에 다시 해 주세요.",
   slow_down: "너무 자주 물었어요. 잠시 뒤에 다시 해 주세요.",
   clock: "이 PC 의 시계가 맞지 않아요. 시계를 맞추고 다시 해 주세요.",
+  // 단계 (Pro 10 · 25 · 50)
+  upgrade_needed: "지금 단계에는 자리가 없어요. 더 큰 단계로 바꿔야 해요.",
+  too_many: "해곰 Pro 는 50명까지예요. 더 많은 인원은 해곰에 문의해 주세요.",
+  payment_failed: "결제가 되지 않아서 단계를 바꾸지 못했어요. 구독에 등록한 카드를 확인해 주세요.",
+  plan_locked: "구독이 바뀌는 중이에요. 잠시 뒤에 다시 해 주세요.",
+  plan_refused: "결제 회사가 단계 바꾸기를 받아 주지 않았어요. 구독 상태를 확인해 주세요.",
+  plan_unknown: "이 구독은 여기서 단계를 바꿀 수 없어요. 해곰에 문의해 주세요.",
+  plan_too_small: "지금 밖에서 쓰는 사람이 그 단계보다 많아요. 먼저 사람을 줄여 주세요.",
+  plan_invalid: "없는 단계예요.",
+  plan_currency: "이 구독의 통화로는 그 단계의 값이 정해져 있지 않아요. 해곰에 문의해 주세요.",
+  bad_count: "사람 수가 맞지 않아요.",
 };
 
 function failure(code, status = 400) {
@@ -231,7 +242,8 @@ async function api(method, pathName, body = null, { sign = false } = {}) {
     throw failure("unreachable");
   }
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw failure(data.error || "unreachable", response.status);
+  // needs: 단계를 올려야 할 때 "어느 단계로 · 얼마" (relay/registry.js 의 setSeats)
+  if (!response.ok) throw Object.assign(failure(data.error || "unreachable", response.status), { needs: data.needs || null });
   return data;
 }
 
@@ -492,7 +504,7 @@ async function applyRegistration(result, updatedBy) {
   loadCertificate();
   state.stopped = false;
   connect();
-  state.billing = billingOf(result.office);
+  await noteBilling(result.office);
 }
 
 /** 켠다. 이름이 없으면 임의 이름을 받는다. 되찾기 코드는 처음 등록할 때 한 번만 돌아온다 */
@@ -540,8 +552,22 @@ async function recover({ name, recoveryCode }, { updatedBy = null } = {}) {
   return { ...status(), recoveryCode: result.recoveryCode || null };
 }
 
+// 값은 그 구독의 통화로, 가장 작은 단위다 (원화는 원, 달러는 센트). 중계 서버가 값을 모르면 null
+const amountOf = (n) => (Number.isFinite(n) ? n : null);
+const tierOf = (t) =>
+  t && typeof t.id === "string" && Number.isInteger(t.seats)
+    ? { id: t.id, name: String(t.name || t.id), seats: t.seats, price: amountOf(t.price), yearPrice: amountOf(t.yearPrice), currency: /^[a-z]{3}$/.test(String(t.currency || "")) ? t.currency : "krw" }
+    : null;
 const billingOf = (office = {}) => ({
   standing: office.standing || "free",
+  // 단계 (Pro 10 · 25 · 50): 지금 단계 · 밖에서 쓰는 사람 수 · 고를 수 있는 단계 · 다음 결제부터 바뀔 단계 · 월/연
+  tier: tierOf(office.tier),
+  tiers: Array.isArray(office.tiers) ? office.tiers.map(tierOf).filter(Boolean) : [],
+  seatsUsed: Number.isInteger(office.seatsUsed) ? office.seatsUsed : null,
+  pendingTier: tierOf(office.pendingTier),
+  interval: office.interval === "year" ? "year" : "month",
+  currency: /^[a-z]{3}$/.test(String(office.currency || "")) ? office.currency : "krw",
+  canChangeTier: office.canChangeTier === true,
   trialEndsAt: office.trialEndsAt || null,
   paidUntil: office.paidUntil || null,
   cancels: Boolean(office.cancels),
@@ -551,6 +577,42 @@ const billingOf = (office = {}) => ({
   buyUrl: /^https:\/\//.test(String(office.buyUrl || "")) ? office.buyUrl : null,
   checkedAt: new Date().toISOString(),
 });
+
+/** 중계 서버가 알려 준 구독 상태를 적어 둔다. 사람 수를 세는 구독인지는 저장도 한다 (중계에 못 닿아도 문지기가 알도록) */
+async function noteBilling(office) {
+  state.billing = billingOf(office);
+  const limited = Boolean(state.billing.tier);
+  if (Boolean(saved().seatLimited) !== limited) await save((doc) => ({ ...doc, seatLimited: limited }));
+  return state.billing;
+}
+
+/**
+ * 사무실 밖에서 쓰는 사람을 사람마다 켜 줘야 하는가 — 단계가 있는 구독일 때만 (2026-12-15 결정).
+ *   요금을 받지 않는 주소 서비스나 단계가 없는 구독에서는 예전처럼 누구나 들어온다.
+ */
+function seatLimited() {
+  const doc = saved();
+  if (!doc.enabled || !doc.address) return false;
+  return state.billing ? Boolean(state.billing.tier) : Boolean(doc.seatLimited);
+}
+
+/**
+ * 밖에서 쓰는 사람 수를 중계 서버에 알린다.
+ *   지금 단계에 자리가 없으면 code "upgrade_needed" 와 needs(어느 단계로 · 얼마)를 달고 던진다.
+ *   주인이 확인했으면 upgradeTo 에 그 단계를 적어 다시 부른다 — 그때 단계가 바뀌고 차액이 결제된다.
+ */
+async function setSeats(count, { upgradeTo = null } = {}) {
+  ensureAvailable();
+  const result = await api("PUT", "/v1/office/seats", { count, ...(upgradeTo ? { upgradeTo: String(upgradeTo) } : {}) }, { sign: true });
+  return noteBilling(result.office);
+}
+
+/** 단계를 고른다. 더 큰 단계는 confirm 이 있어야 바뀐다 (바로 · 차액 결제). 더 작은 단계는 다음 결제부터 */
+async function changePlan(planId, { confirm = false } = {}) {
+  ensureAvailable();
+  const result = await api("POST", "/v1/office/plan", { plan: String(planId || ""), ...(confirm ? { confirm: true } : {}) }, { sign: true });
+  return noteBilling(result.office);
+}
 
 /**
  * 구독 상태를 중계 서버에 묻는다 (relay/billing.js).
@@ -562,7 +624,7 @@ async function refreshBilling({ askPolar = false } = {}) {
   if (!doc.enabled || !doc.address) return null;
   const was = state.billing && state.billing.standing;
   const result = askPolar ? await api("POST", "/v1/office/refresh", {}, { sign: true }) : await api("GET", "/v1/office", null, { sign: true });
-  state.billing = billingOf(result.office);
+  await noteBilling(result.office);
   // 멈췄던 주소가 다시 살아났다 (결제했다) → 바로 다시 붙는다
   const usable = (s) => s === "free" || s === "trial" || s === "active";
   if (was && !usable(was) && usable(state.billing.standing) && !state.connected) {
@@ -623,7 +685,7 @@ async function applyLicense(code, { updatedBy = null } = {}) {
   }
   const was = state.billing && state.billing.standing;
   const result = await api("POST", "/v1/office/license", { key }, { sign: true });
-  state.billing = billingOf(result.office);
+  await noteBilling(result.office);
   if (doc.proCode) await save((d) => ({ ...d, proCode: null, proCodeHint: key.slice(-4) }), updatedBy);
   // 멈춰 있던 주소면 바로 다시 붙는다
   if (was && was !== "trial" && was !== "active" && was !== "free" && !state.connected) {
@@ -705,4 +767,4 @@ async function stop() {
 
 const isEnabled = () => Boolean(saved().enabled && saved().address);
 
-module.exports = { start, stop, status, enable, disable, recover, checkName, suggestName, isEnabled, checkout, refreshBilling, applyLicense, refreshInfo, DOC, REASONS, internals: { readProxyHeader, peekClientHello, guard, state, needsCertificate } };
+module.exports = { start, stop, status, enable, disable, recover, checkName, suggestName, isEnabled, checkout, refreshBilling, applyLicense, refreshInfo, seatLimited, setSeats, changePlan, DOC, REASONS, internals: { readProxyHeader, peekClientHello, guard, state, needsCertificate } };

@@ -13,8 +13,10 @@ stream {
 
   # 한 주소에서 동시에 여는 연결 수 — 느린 연결로 자리를 차지하는 것을 막는다
   limit_conn_zone $binary_remote_addr zone=perip:10m;
+  # 사무실 하나가 동시에 여는 연결 수 — 해곰 Pro 의 단계에 따라 다르다 (limits.conf, 등록 서버가 만든다)
+  limit_conn_zone $server_port zone=peroffice:1m;
 
-  # 주소 이름 → 그 사무실의 자리. 모르는 이름은 닫힌 문으로
+  # 주소 이름 → 그 사무실의 문지기(127.0.0.2:자리). 모르는 이름은 닫힌 문으로
   map $ssl_preread_server_name $tenant {
     hostnames;
     include __DIR__/tenants.map;
@@ -37,6 +39,10 @@ stream {
     proxy_protocol on;       # 방문자 주소를 사무실 PC 까지 전달
     proxy_pass $upstream;
   }
+  # 사무실마다 문지기 하나: 동시 연결 수를 세고 그 사무실의 자리(127.0.0.1:자리)로 넘긴다.
+  #   위의 443 은 이름을 읽기 "전에" 수를 세므로 이름별로 셀 수 없다 — 그래서 한 번 더 거친다.
+  #   방문자 주소(PROXY 머리말)는 443 이 붙인 것이 그대로 지나간다 (여기서는 떼지도 붙이지도 않는다).
+  include __DIR__/limits.conf;
   # SSH 쪽은 PROXY 머리말을 여기서 떼어 내고 sshd 로 넘긴다 (sshd 는 그 머리말을 모른다)
   server {
     listen 127.0.0.1:2223 proxy_protocol;

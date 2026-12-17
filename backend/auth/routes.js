@@ -77,6 +77,14 @@ function readMfaPending(req, step) {
   return pending;
 }
 
+/**
+ * 사무실 밖에서 회사 계정(SSO)으로 들어오는 것을 막아야 하는가.
+ *   해곰 Pro 의 단계는 "밖에서도 쓰기" 를 켠 해곰 계정 수를 센다. 회사 계정은 사람마다 켤 수 없어서, 단계가 있는 동안에는 밖에서 받지 않는다.
+ */
+function outsideSsoBlocked(req) {
+  return Boolean(req.haegomOutside) && require("../system/outsideAccess").seatLimited();
+}
+
 function redirectWithError(res, code) {
   res.redirect(`/login?error=${encodeURIComponent(code)}`);
 }
@@ -201,6 +209,24 @@ router.post("/local/login", authLimiter, async (req, res, next) => {
     if (admin.disabled) {
       audit("local.login.denied", { username: admin.username, ip: req.ip, reason: "disabled" }, req);
       return res.status(403).json({ error: "이 계정은 잠겨 있어요. 회사 관리자에게 문의해 주세요." });
+    }
+
+    // 사무실 밖에서는 주인이 "밖에서도 쓰기" 를 켜 준 사람만 들어온다 (해곰 Pro 의 단계가 이 사람 수를 센다).
+    //   켜 달라는 요청을 남겨 둔다 — 주인이 설정 › 직원에서 본다.
+    if (req.haegomOutside && !accounts.outsideAllowed(admin) && require("../system/outsideAccess").seatLimited()) {
+      if (!admin.outsideRequestedAt) {
+        await store
+          .updateAuthConfig((draft) => {
+            const me = accounts.findAccount(draft, admin.username);
+            if (me && !me.outsideRequestedAt) me.outsideRequestedAt = new Date().toISOString();
+          }, admin.username)
+          .catch(() => {});
+      }
+      audit("local.login.denied", { username: admin.username, ip: req.ip, reason: "outside_not_allowed" }, req);
+      return res.status(403).json({
+        code: "outside_not_allowed",
+        error: "사무실 밖에서 쓰려면 주인님이 켜 줘야 해요. 주인님께 요청을 남겨 뒀어요.",
+      });
     }
 
     const step = mfa.localNextStep(admin, config.mfa);
@@ -659,6 +685,10 @@ router.get("/oidc/:id/callback", async (req, res) => {
       return saveAndRedirectWithError(req, res, "mfa_required");
     }
 
+    if (outsideSsoBlocked(req)) {
+      audit("oidc.login.denied", { provider: provider.id, username: user.username, ip: req.ip, reason: "outside_not_allowed" }, req);
+      return saveAndRedirectWithError(req, res, "outside_not_allowed");
+    }
     await establishSession(req, user, { idToken });
     audit("oidc.login.ok", { provider: provider.id, username: user.username, role: user.role, kind: user.kind, externalReasons: user.externalReasons, mfa: check.satisfied, ip: req.ip });
     res.redirect(flow.returnTo || "/");
@@ -689,6 +719,10 @@ router.post("/saml/:id/acs", express.urlencoded({ extended: false, limit: "2mb" 
       return redirectWithError(res, "mfa_required");
     }
 
+    if (outsideSsoBlocked(req)) {
+      audit("saml.login.denied", { provider: provider.id, username: user.username, ip: req.ip, reason: "outside_not_allowed" }, req);
+      return redirectWithError(res, "outside_not_allowed");
+    }
     await establishSession(req, user);
     audit("saml.login.ok", { provider: provider.id, username: user.username, role: user.role, kind: user.kind, externalReasons: user.externalReasons, mfa: check.satisfied, ip: req.ip });
     res.redirect(sanitizeReturnTo(req.body && req.body.RelayState));

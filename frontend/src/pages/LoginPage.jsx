@@ -9,6 +9,7 @@ const ERROR_MESSAGES = {
   sso_provider_not_found: '그 로그인 방식은 더 이상 쓸 수 없어요. 다른 방식을 고르거나 관리자에게 문의하세요.',
   sso_unavailable: "로그인 시스템에 연결하지 못했어요. 잠시 뒤에 다시 해 보세요.",
   sso_session_expired: '로그인 시간이 지났거나 다른 탭에서 시작됐어요. 다시 해 보세요.',
+  outside_not_allowed: '사무실 밖에서는 주인님이 “밖에서도 쓰기” 를 켜 준 해곰 계정으로만 들어올 수 있어요.',
   sso_denied: '로그인이 취소됐거나 로그인 시스템에서 거절했어요.',
   sso_failed: "로그인을 확인하지 못했어요. 다시 해 보시고, 계속되면 관리자에게 문의하세요.",
   mfa_required:

@@ -59,6 +59,17 @@ function canInvite(actorRank, rank) {
   return false;
 }
 
+/**
+ * 사무실 밖(회사.haegom.com)에서 들어올 수 있는 사람인가 — 해곰 Pro 의 단계가 이 수를 센다 (2026-12-15 결정).
+ *   주인은 언제나. 나머지는 주인이 "밖에서도 쓰기" 를 켜 준 사람만. 잠근 계정은 세지 않는다.
+ */
+function outsideAllowed(account) {
+  return Boolean(account) && !account.disabled && (account.rank === "owner" || account.outside === true);
+}
+function outsideCount(config) {
+  return (config.localAdmins || []).filter(outsideAllowed).length;
+}
+
 function hashToken(token) {
   return crypto.createHash("sha256").update(String(token)).digest("hex");
 }
@@ -134,6 +145,8 @@ module.exports = {
   roleFor,
   canManage,
   canInvite,
+  outsideAllowed,
+  outsideCount,
   hashToken,
   pruneInvites,
   findInviteByToken,

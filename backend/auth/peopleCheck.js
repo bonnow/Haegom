@@ -57,6 +57,23 @@ stub("../security/keyring", { sessionSecrets: () => ["people-check-secret"] });
 // 사무실 안 접속: 켜져 있는 것처럼
 const lanState = { enabled: true };
 stub("../system/lanAccess", { status: () => ({ enabled: lanState.enabled, addresses: lanState.enabled ? [{ url: "http://192.168.0.10:4747", host: "192.168.0.10" }] : [] }) });
+// 사무실 밖 접속과 해곰 Pro 단계 — 중계 서버 대신. 여기서는 Pro 10 이 두 명까지라고 친다 (주인 + 한 명)
+const outsideState = { limited: false, tier: { id: "pro10", name: "Pro 10", seats: 2, price: 9900, yearPrice: 99000 }, calls: [], payFails: false };
+stub("../system/outsideAccess", {
+  seatLimited: () => outsideState.limited,
+  isEnabled: () => outsideState.limited,
+  status: () => ({ billing: outsideState.limited ? { tier: outsideState.tier, pendingTier: null, interval: "month" } : null }),
+  setSeats: async (count, { upgradeTo = null } = {}) => {
+    outsideState.calls.push({ count, upgradeTo });
+    if (count > outsideState.tier.seats) {
+      const next = { id: "pro25", name: "Pro 25", seats: 25, price: 19900, yearPrice: 199000 };
+      if (upgradeTo !== next.id) throw Object.assign(new Error("지금 단계에는 자리가 없어요."), { code: "upgrade_needed", status: 409, needs: { kind: "upgrade", plan: next, from: outsideState.tier, interval: "month", price: 19900, chargeNow: 5000 } });
+      if (outsideState.payFails) throw Object.assign(new Error("결제가 되지 않아서 단계를 바꾸지 못했어요."), { code: "payment_failed", status: 402 });
+      outsideState.tier = next;
+    }
+    return { tier: outsideState.tier, seatsUsed: count };
+  },
+});
 // 내보낼 때 지우는 대화
 const removedConversations = [];
 stub("../agent/conversations", {
@@ -92,13 +109,14 @@ async function seed() {
   });
 }
 
-function makeClient(baseUrl) {
+function makeClient(baseUrl, extraHeaders = {}) {
   let cookie = "";
   return {
+    headers: extraHeaders, // 점검 도중에 바꿀 수 있다 (같은 로그인으로 사무실 밖에서 온 요청을 흉내 낼 때)
     async call(method, url, body) {
       const res = await fetch(baseUrl + url, {
         method,
-        headers: { "content-type": "application/json", "x-haegom-csrf": "1", ...(cookie ? { cookie } : {}) },
+        headers: { "content-type": "application/json", "x-haegom-csrf": "1", ...this.headers, ...(cookie ? { cookie } : {}) },
         body: body === undefined ? undefined : JSON.stringify(body),
         redirect: "manual",
       });
@@ -161,6 +179,11 @@ function tokenOf(link) {
   const app = express();
   app.set("trust proxy", true);
   app.use(express.json());
+  // 사무실 밖 접속(system/outsideAccess.js 의 guard)이 붙이는 표시를 흉내 낸다
+  app.use((req, res, next) => {
+    if (req.headers["x-test-outside"] === "1") req.haegomOutside = true;
+    next();
+  });
   setupAuth(app);
   app.use(authErrorHandler);
   const server = http.createServer(app);
@@ -384,6 +407,104 @@ function tokenOf(link) {
     assert.strictEqual((await admin.call("DELETE", "/admin/people/lee@office.example/mfa")).status, 403);
     assert.strictEqual((await owner.call("DELETE", "/admin/people/lee@office.example/mfa")).status, 200);
     assert.strictEqual((await owner.call("DELETE", "/admin/people/lee@office.example/mfa")).status, 409);
+  });
+
+  console.log("\n사무실 밖에서도 쓰기 (해곰 Pro 단계)");
+  // 회사.haegom.com 으로 들어온 것처럼. 밖에서 비밀번호로 로그인하려면 2단계 인증이 있어야 하므로 (다른 점검),
+  // 여기서는 로그인만 표시 없이 하고 그 뒤의 요청에 "밖에서 왔다" 는 표시를 붙인다
+  const outsider = makeClient(base);
+  const OUT = { "x-test-outside": "1" };
+  const outsideLogin = async () => {
+    outsider.headers = {};
+    const res = await outsider.call("POST", "/auth/local/login", { username: STAFF_EMAIL, password: "after-reset-password-1" });
+    outsider.headers = OUT;
+    return res;
+  };
+  await check("단계가 없는 구독에서는 사람마다 켜지 않는다 — 밖에서도 누구나 들어온다", async () => {
+    const people = await owner.call("GET", "/admin/people");
+    assert.strictEqual(people.data.outside.limited, false);
+    assert.strictEqual((await owner.call("PUT", `/admin/people/${STAFF_EMAIL}/outside`, { enabled: true })).status, 409);
+    assert.strictEqual((await outsideLogin()).status, 200);
+    assert.strictEqual((await outsider.call("GET", "/auth/me")).status, 200);
+  });
+  await check("단계가 있으면: 주인만 들어오고, 켜 주지 않은 사람은 밖에서 막힌다 (요청이 남는다)", async () => {
+    outsideState.limited = true;
+    assert.strictEqual((await outsider.call("GET", "/auth/me")).status, 401, "열려 있던 밖 세션도 닫힌다");
+    const login = await outsider.call("POST", "/auth/local/login", { username: STAFF_EMAIL, password: "after-reset-password-1" });
+    assert.strictEqual(login.status, 403);
+    assert.strictEqual(login.data.code, "outside_not_allowed");
+    const inside = await staff.call("GET", "/auth/me");
+    assert.strictEqual(inside.status, 200, "사무실 안에서는 그대로 쓴다");
+    const people = await owner.call("GET", "/admin/people");
+    assert.deepStrictEqual(people.data.outside, { limited: true, used: 1, tier: outsideState.tier, pendingTier: null, interval: "month" });
+    const kim = people.data.people.find((p) => p.username === STAFF_EMAIL);
+    assert.strictEqual(kim.outside, false);
+    assert.strictEqual(kim.outsideRequested, true);
+    const boss = people.data.people.find((p) => p.rank === "owner");
+    assert.strictEqual(boss.outside, true);
+    assert.strictEqual(boss.outsideFixed, true);
+    assert.strictEqual(people.data.me.canSetOutside, true);
+  });
+  await check("밖에서 쓸 사람은 주인만 정한다 · 주인은 끌 수 없다", async () => {
+    assert.strictEqual((await admin.call("PUT", `/admin/people/${STAFF_EMAIL}/outside`, { enabled: true })).status, 403);
+    assert.strictEqual((await owner.call("PUT", `/admin/people/${OWNER.username}/outside`, { enabled: false })).status, 400);
+    assert.strictEqual(outsideState.calls.length, 0);
+  });
+  await check("자리가 있으면 켜는 대로 들어온다", async () => {
+    const res = await owner.call("PUT", `/admin/people/${STAFF_EMAIL}/outside`, { enabled: true });
+    assert.strictEqual(res.status, 200, JSON.stringify(res.data));
+    assert.deepStrictEqual(outsideState.calls.pop(), { count: 2, upgradeTo: null });
+    const kim = res.data.people.find((p) => p.username === STAFF_EMAIL);
+    assert.strictEqual(kim.outside, true);
+    assert.strictEqual(kim.outsideRequested, false);
+    assert.strictEqual(res.data.outside.used, 2);
+    assert.strictEqual((await outsideLogin()).status, 200);
+    assert.strictEqual((await outsider.call("GET", "/auth/me")).status, 200);
+  });
+  await check("자리가 없으면 켜지 않고 '어느 단계로 · 얼마' 를 돌려준다 — 확인하면 단계가 오르고 켜진다", async () => {
+    const asked = await owner.call("PUT", `/admin/people/${OLD_ADMIN.username}/outside`, { enabled: true });
+    assert.strictEqual(asked.status, 409);
+    assert.strictEqual(asked.data.code, "upgrade_needed");
+    assert.strictEqual(asked.data.needs.plan.id, "pro25");
+    assert.strictEqual(asked.data.needs.chargeNow, 5000);
+    assert.strictEqual(asked.data.person, "총무");
+    let people = await owner.call("GET", "/admin/people");
+    assert.strictEqual(people.data.people.find((p) => p.username === OLD_ADMIN.username).outside, false);
+
+    outsideState.payFails = true;
+    const unpaid = await owner.call("PUT", `/admin/people/${OLD_ADMIN.username}/outside`, { enabled: true, upgradeTo: "pro25" });
+    outsideState.payFails = false;
+    assert.strictEqual(unpaid.status, 402);
+    assert.strictEqual(unpaid.data.code, "payment_failed");
+    people = await owner.call("GET", "/admin/people");
+    assert.strictEqual(people.data.people.find((p) => p.username === OLD_ADMIN.username).outside, false, "결제가 안 되면 켜지 않는다");
+
+    const done = await owner.call("PUT", `/admin/people/${OLD_ADMIN.username}/outside`, { enabled: true, upgradeTo: "pro25" });
+    assert.strictEqual(done.status, 200, JSON.stringify(done.data));
+    assert.strictEqual(done.data.people.find((p) => p.username === OLD_ADMIN.username).outside, true);
+    assert.strictEqual(done.data.outside.tier.id, "pro25");
+    assert.strictEqual(done.data.outside.used, 3);
+    const logged = auditLog.filter((e) => e.event === "people.outside.changed").pop();
+    assert.strictEqual(logged.detail.upgradedTo, "pro25");
+  });
+  await check("끄면 밖에서 열어 둔 화면이 닫히고, 줄어든 사람 수를 알린다", async () => {
+    outsideState.calls.length = 0;
+    const res = await owner.call("PUT", `/admin/people/${STAFF_EMAIL}/outside`, { enabled: false });
+    assert.strictEqual(res.status, 200);
+    assert.deepStrictEqual(outsideState.calls, [{ count: 2, upgradeTo: null }]);
+    assert.strictEqual((await outsider.call("GET", "/auth/me")).status, 401);
+    assert.strictEqual((await staff.call("GET", "/auth/me")).status, 200);
+  });
+  await check("잠그면 밖에서 쓰는 사람 수에서 빠지고, 풀어도 저절로 다시 켜지지 않는다", async () => {
+    await owner.call("PUT", `/admin/people/${STAFF_EMAIL}/outside`, { enabled: true });
+    outsideState.calls.length = 0;
+    await owner.call("PUT", `/admin/people/${STAFF_EMAIL}`, { disabled: true });
+    assert.deepStrictEqual(outsideState.calls, [{ count: 2, upgradeTo: null }]);
+    const res = await owner.call("PUT", `/admin/people/${STAFF_EMAIL}`, { disabled: false });
+    assert.strictEqual(res.data.people.find((p) => p.username === STAFF_EMAIL).outside, false);
+    await staff.call("POST", "/auth/local/login", { username: STAFF_EMAIL, password: "after-reset-password-1" });
+    await owner.call("PUT", `/admin/people/${OLD_ADMIN.username}/outside`, { enabled: false });
+    outsideState.limited = false;
   });
 
   console.log("\n잠금과 내보내기");

@@ -1,6 +1,7 @@
 // ==========================================
 // 사람 관리 API: /api/admin/people/*  (주인 · 관리자)
-//   초대 링크 만들기, 역할 바꾸기, 잠그기, 내보내기(퇴사), 비밀번호 재설정 링크, 2단계 인증 초기화.
+//   초대 링크 만들기, 역할 바꾸기, 잠그기, 내보내기(퇴사), 비밀번호 재설정 링크, 2단계 인증 초기화,
+//   사무실 밖에서도 쓰기 (사람마다 — 주인만. 해곰 Pro 의 단계가 이 사람 수를 센다: auth/outsideSeats.js).
 //   누가 누구를 다룰 수 있는지는 auth/accounts.js 의 canManage / canInvite 가 정한다.
 //   여기서 볼 수 있는 것은 이름 · 메일 · 역할 · 상태뿐이다. 대화와 개인 정보는 이 API 로 나가지 않는다.
 // ==========================================
@@ -10,6 +11,7 @@ const mfa = require("./mfa");
 const qr = require("./qr");
 const accounts = require("./accounts");
 const securityAudit = require("../security/audit");
+const outsideSeats = require("./outsideSeats");
 
 const router = express.Router();
 
@@ -36,6 +38,10 @@ function personView(account, config, req) {
     disabled: Boolean(account.disabled),
     createdAt: account.createdAt || null,
     mfaEnrolled: mfa.isEnrolled(account),
+    // 사무실 밖에서 들어올 수 있는가 · 주인은 언제나(끌 수 없다) · 밖에서 들어오려다 막혀서 켜 달라고 한 사람
+    outside: accounts.outsideAllowed(account),
+    outsideFixed: account.rank === "owner",
+    outsideRequested: Boolean(account.outsideRequestedAt) && !accounts.outsideAllowed(account) && !account.disabled,
     self: req.user.authType === "local" && req.user.username === account.username,
     canManage: accounts.canManage(actorRank(req), account.rank),
   };
@@ -45,7 +51,8 @@ function listView(config, req) {
   const rank = actorRank(req);
   const now = Date.now();
   return {
-    me: { rank, canInviteAdmin: accounts.canInvite(rank, "admin") },
+    me: { rank, canInviteAdmin: accounts.canInvite(rank, "admin"), canSetOutside: rank === "owner" && req.user.authType === "local" },
+    outside: outsideSeats.view(config),
     localLoginEnabled: config.localLoginEnabled !== false,
     mfa: { mode: config.mfa.local.mode },
     people: config.localAdmins.map((a) => personView(a, config, req)),
@@ -169,6 +176,9 @@ router.put("/:username", async (req, res) => {
       if (body.disabled) {
         target.disabled = true;
         target.disabledAt = new Date().toISOString();
+        // 잠근 사람은 밖에서 쓰는 사람 수에서 빠진다. 풀 때는 주인이 다시 켜 준다 (자리가 있는지 그때 본다)
+        delete target.outside;
+        delete target.outsideRequestedAt;
         target.sessionsValidFrom = target.disabledAt;
         // 잠근 사람에게 나가 있던 비밀번호 재설정 링크도 없앤다
         config.invites = config.invites.filter((i) => i.username.toLowerCase() !== target.username.toLowerCase());
@@ -187,6 +197,49 @@ router.put("/:username", async (req, res) => {
     }
   }, req.user.username);
   if (Object.keys(changes).length) audit(req, "people.updated", { username: req.params.username, ...changes });
+  if (changes.disabled) await outsideSeats.sync(req.user.username);
+  res.json(listView(store.readAuthConfig(), req));
+});
+
+// 사무실 밖에서도 쓰기 — 사람마다 켜고 끈다 (주인만)
+//   자리가 없으면 409 code "upgrade_needed" 와 needs(어느 단계로 · 얼마)를 돌려준다.
+//   주인이 확인 카드에서 누르면 upgradeTo 에 그 단계를 적어 다시 온다 — 그때 단계가 오르고 차액이 결제된다.
+router.put("/:username/outside", async (req, res) => {
+  const body = req.body || {};
+  const enabled = body.enabled === true;
+  if (actorRank(req) !== "owner" || req.user.authType !== "local") throw fail(403, "밖에서 쓸 사람은 주인만 정할 수 있어요");
+  const outside = require("../system/outsideAccess");
+  if (!outside.seatLimited()) throw fail(409, "지금은 사람마다 따로 켜지 않아도 돼요.");
+  const before = store.readAuthConfig();
+  const target = loadTarget(before, req);
+  if (target.rank === "owner") throw fail(400, "주인은 언제나 밖에서 쓸 수 있어요");
+  if (enabled && target.disabled) throw fail(400, "잠근 계정이에요. 먼저 잠금을 풀어 주세요.");
+  if (enabled === (target.outside === true)) return res.json(listView(before, req));
+
+  let upgraded = null;
+  if (enabled) {
+    const upgradeTo = typeof body.upgradeTo === "string" ? body.upgradeTo.slice(0, 40) : null;
+    const tierBefore = (outside.status().billing || {}).tier;
+    try {
+      const billing = await outside.setSeats(accounts.outsideCount(before) + 1, { upgradeTo });
+      if (upgradeTo && billing.tier && (!tierBefore || tierBefore.id !== billing.tier.id)) upgraded = billing.tier.id;
+    } catch (err) {
+      if (err.code === "upgrade_needed" && err.needs) {
+        return res.status(409).json({ code: "upgrade_needed", error: err.message, needs: err.needs, person: target.displayName || target.username });
+      }
+      if (err.code === "payment_failed") audit(req, "people.outside.payment_failed", { username: target.username });
+      return res.status(err.code === "payment_failed" ? 402 : err.status && err.status < 500 ? err.status : 409).json({ code: err.code || "error", error: err.message });
+    }
+  }
+  const { config } = await store.updateAuthConfig((config) => {
+    const account = loadTarget(config, req);
+    if (enabled) account.outside = true;
+    else delete account.outside;
+    delete account.outsideRequestedAt;
+    // 끄면 밖에서 열어 둔 화면도 다음 요청에서 닫힌다 (attachUser 가 요청마다 다시 본다)
+  }, req.user.username);
+  if (!enabled) await outsideSeats.sync(req.user.username);
+  audit(req, "people.outside.changed", { username: target.username, enabled, ...(upgraded ? { upgradedTo: upgraded } : {}) });
   res.json(listView(config, req));
 });
 
@@ -235,6 +288,7 @@ router.delete("/:username", async (req, res) => {
   await require("../agent/profile").removeOf(result.username).catch(() => {});
   // 해곰이 그 사람에 대해 기억해 둔 것도 지운다
   await require("../agent/memory").removeAllOf(result.username).catch(() => {});
+  await outsideSeats.sync(req.user.username);
   audit(req, "people.removed", { username: result.username, rank: result.rank, conversations });
   res.json({ ...listView(config, req), removed: { username: result.username, conversations } });
 });

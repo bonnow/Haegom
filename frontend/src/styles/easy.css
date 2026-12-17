@@ -1911,3 +1911,20 @@
 .pro-code-form { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .pro-code-form input { flex: 1; min-width: 220px; width: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .pro-code-form button { margin: 0; }
+
+/* 해곰 Pro 단계 (Pro 10 · 25 · 50) 와 사람마다 "밖에서도 쓰기" */
+.pro-tiers { list-style: none; margin: 12px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.pro-tier { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border: 1px solid #e3e6ee; border-radius: 12px; background: #fff; }
+.pro-tier.current { border-color: #12a150; box-shadow: 0 0 0 1px #12a150 inset; }
+.pro-tier-name { display: flex; align-items: center; gap: 8px; font-size: 1.05rem; }
+.pro-tier-seats { color: #5b6475; font-size: 0.92rem; }
+.pro-tier-price { font-weight: 700; color: #2b4eff; }
+.pro-tier-price small { font-weight: 500; color: #7a8394; }
+.pro-tier .adm-btn { margin-top: 6px; align-self: flex-start; }
+.easy-seats { margin: 4px 0 14px; padding: 12px 14px; border-radius: 12px; background: #f4f6fb; font-size: 14px; line-height: 1.6; color: var(--ds-ink, #171a21); }
+.easy-seats small { display: block; color: var(--ds-ink-3, #6b7385); }
+.easy-outside-switch { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; cursor: pointer; white-space: nowrap; }
+.easy-outside-switch input { width: 18px; height: 18px; margin: 0; accent-color: #2b4eff; }
+.easy-outside-switch.fixed { color: var(--ds-ink-3, #6b7385); cursor: default; }
+.easy-person-confirm.upgrade { background: #f2f5ff; border-color: #c9d4ff; color: #1c2a6b; }
+.easy-person-confirm.upgrade .easy-actions { margin-top: 12px; }

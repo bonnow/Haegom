@@ -47,7 +47,7 @@ cp "$HERE/registry.js" "$HERE/names.js" "$HERE/billing.js" "$APP/"
 # 올린 파일의 권한이 좁으면(예: 600) 등록 서버 계정이 못 읽어서 켜지다 죽는다 — 읽을 수 있게 맞춘다
 chmod 755 "$APP"
 chmod 644 "$APP"/*.js
-touch "$DIR/authorized_keys" "$DIR/tenants.map"
+touch "$DIR/authorized_keys" "$DIR/tenants.map" "$DIR/limits.conf"
 chown -R haegom-relay:haegom-relay "$DIR"
 chmod 755 "$DIR"
 
@@ -117,6 +117,10 @@ cp "$HERE/check.sh" "$APP/" 2>/dev/null || true
 chmod 644 "$ETC/host_ed25519.pub"
 systemctl daemon-reload
 systemctl enable --now haegom-relay-sshd haegom-registry
+# 다시 돌린 것이면 (새 버전을 올렸다) 등록 서버를 새 파일로 다시 켠다 — 켜지면서 tenants.map · limits.conf 를 새로 쓴다.
+#   nginx 는 그 뒤에 다시 켠다: 이름 → 문지기(127.0.0.2) → 자리. 둘의 버전이 어긋나면 사무실 주소가 안 열린다.
+systemctl restart haegom-registry
+for _ in 1 2 3 4 5 6 7 8 9 10; do curl -fsS -o /dev/null http://127.0.0.1:8787/healthz 2>/dev/null && break; sleep 1; done
 nginx -t && systemctl enable nginx && systemctl restart nginx
 
 echo

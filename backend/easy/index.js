@@ -720,6 +720,7 @@ function createRouter() {
         await authStore.updateAuthConfig((config) => {
           config.mfa = mfaPolicy.normalizePolicyInput({ local: { mode: "required" } }, config.mfa);
         }, actor.updatedBy);
+        await require("../auth/outsideSeats").sync(actor.updatedBy);
         record(req, "easy.outside.changed", { enabled: true, address: result.address });
         return res.json(outsideView(req, { recoveryCode: result.recoveryCode }));
       }
@@ -734,10 +735,27 @@ function createRouter() {
   router.post("/outside/license", requireOwner, async (req, res) => {
     try {
       await outsideAccess.applyLicense(req.body && req.body.code, { updatedBy: req.user && req.user.username });
+      await require("../auth/outsideSeats").sync(req.user && req.user.username);
       record(req, "easy.pro.code_applied", {});
       res.json(outsideView(req));
     } catch (err) {
       record(req, "easy.pro.code_applied", { reason: err.code || "error" }, "failed");
+      fail(res, err);
+    }
+  });
+  // 해곰 Pro 단계 고르기 (Pro 10 · 25 · 50)
+  //   더 큰 단계: 확인(confirm) 전에는 409 code "upgrade_needed" 와 needs(얼마)를 돌려준다 — 확인하면 바로 바뀌고 차액이 결제된다.
+  //   더 작은 단계: 다음 결제부터. 지금 단계: 내리기로 해 둔 것을 그만둔다.
+  router.post("/outside/plan", requireOwner, async (req, res) => {
+    const body = req.body || {};
+    try {
+      await outsideAccess.changePlan(body.plan, { confirm: body.confirm === true });
+      record(req, "easy.pro.plan_changed", { plan: String(body.plan || "").slice(0, 40), confirmed: body.confirm === true });
+      res.json(outsideView(req));
+    } catch (err) {
+      if (err.code === "upgrade_needed" && err.needs) return res.status(409).json({ code: "upgrade_needed", error: err.message, needs: err.needs });
+      record(req, "easy.pro.plan_changed", { plan: String(body.plan || "").slice(0, 40), reason: err.code || "error" }, "failed");
+      if (err.code === "payment_failed") return res.status(402).json({ code: "payment_failed", error: err.message });
       fail(res, err);
     }
   });
@@ -763,6 +781,7 @@ function createRouter() {
   router.post("/outside/recover", requireOwner, async (req, res) => {
     try {
       const result = await outsideAccess.recover(req.body || {}, { updatedBy: req.user && req.user.username });
+      await require("../auth/outsideSeats").sync(req.user && req.user.username);
       await authStore.updateAuthConfig((config) => {
         config.mfa = mfaPolicy.normalizePolicyInput({ local: { mode: "required" } }, config.mfa);
       }, req.user && req.user.username);

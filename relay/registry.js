@@ -19,7 +19,7 @@ const http = require("http");
 const crypto = require("crypto");
 const { execFile } = require("child_process");
 const names = require("./names");
-const { createBilling } = require("./billing");
+const { createBilling, BillingRefused } = require("./billing");
 
 const env = (name, fallback) => (process.env[name] === undefined || process.env[name] === "" ? fallback : process.env[name]);
 
@@ -35,6 +35,12 @@ function createRegistry(options = {}) {
     // 사무실 하나가 중계 서버 메모리를 5MB 쯤 쓴다 — 서버 크기에 맞춰 정한다
     maxOffices: Number(options.maxOffices || env("RELAY_MAX_OFFICES", "150")),
     holdDays: Number(options.holdDays || env("RELAY_HOLD_DAYS", "90")),
+    // 사무실 하나가 동시에 열 수 있는 연결 수 — 단계의 사람 수 × 이 값 (브라우저 하나가 많아야 여섯 개쯤 연다).
+    //   사람 수는 사무실 PC 가 알려 주는 것이라 고친 해곰은 속일 수 있다. 이 한도는 nginx 가 세므로 속일 수 없다:
+    //   Pro 10 을 내고 서른 명이 쓰면 Pro 10 만큼의 길만 열린다.
+    connsPerSeat: Number(options.connsPerSeat || env("RELAY_CONNS_PER_SEAT", "8")),
+    // 단계가 없는 사무실 (결제 없는 서버 · 써 보는 중 · 단계가 꺼진 서버) 의 한도
+    maxConns: Number(options.maxConns || env("RELAY_MAX_CONNS", "400")),
     reload: options.reload === undefined ? env("RELAY_RELOAD", "nginx -s reload") : options.reload,
     now: options.now || (() => Date.now()),
   };
@@ -69,13 +75,24 @@ function createRegistry(options = {}) {
   }
   const fingerprint = (keyLine) => crypto.createHash("sha256").update(Buffer.from(keyLine.split(" ")[1], "base64")).digest("base64").replace(/=+$/, "");
 
-  /** 중계가 읽는 두 파일을 저장된 내용 그대로 다시 만든다 */
+  /** 이 사무실이 동시에 열 수 있는 연결 수 */
+  const connectionCap = (office) => Math.max(1, Math.floor(tiered(office) ? planNow(office).seats * config.connsPerSeat : config.maxConns));
+
+  /**
+   * 중계가 읽는 세 파일을 저장된 내용 그대로 다시 만든다.
+   *   authorized_keys — sshd: 사무실 PC 의 열쇠와 그 열쇠로 열 수 있는 자리 (127.0.0.1:자리)
+   *   tenants.map     — nginx 1단계: 주소 이름 → 그 사무실의 문지기 (127.0.0.2:자리)
+   *   limits.conf     — nginx 2단계: 사무실마다 문지기 하나. 동시 연결 수를 세고 자리(127.0.0.1:자리)로 넘긴다.
+   *                     1단계는 이름을 읽기 전에 수를 세기 때문에 이름별로 셀 수 없다 — 그래서 사무실마다 문을 따로 둔다.
+   */
   function writeRelayFiles() {
     const offices = Object.values(data.offices).filter(entitled).sort((a, b) => a.slot - b.slot);
     const keys = offices.map((o) => `restrict,port-forwarding,permitlisten="127.0.0.1:${o.slot}" ${o.key}`);
-    const map = offices.map((o) => `${o.name}.${config.domain} 127.0.0.1:${o.slot};`);
+    const map = offices.map((o) => `${o.name}.${config.domain} 127.0.0.2:${o.slot};`);
+    const limits = offices.map((o) => `server { listen 127.0.0.2:${o.slot}; limit_conn peroffice ${connectionCap(o)}; proxy_connect_timeout 5s; proxy_timeout 1h; proxy_pass 127.0.0.1:${o.slot}; }`);
     writeAtomic(path.join(config.dir, "authorized_keys"), keys.join("\n") + (keys.length ? "\n" : ""), 0o644);
     writeAtomic(path.join(config.dir, "tenants.map"), map.join("\n") + (map.length ? "\n" : ""), 0o644);
+    writeAtomic(path.join(config.dir, "limits.conf"), limits.join("\n") + (limits.length ? "\n" : ""), 0o644);
   }
 
   let reloading = Promise.resolve();
@@ -121,7 +138,8 @@ function createRegistry(options = {}) {
   /** Polar 에 물어서 이 사무실의 결제 상태를 맞춘다. 바뀌었으면 중계 파일도 다시 쓴다 */
   async function refreshPayment(office) {
     if (!billing.enabled) return false;
-    const before = `${Boolean(office.paid)}|${office.paidUntil || ""}|${Boolean(office.cancels)}|${entitled(office)}`;
+    const mark = () => `${Boolean(office.paid)}|${office.paidUntil || ""}|${Boolean(office.cancels)}|${entitled(office)}|${office.planId || ""}|${office.interval || ""}|${office.pendingPlanId || ""}|${office.subscriptionId || ""}`;
+    const before = mark();
     if (office.licenseKey) {
       // 코드로 붙은 사무실 — 그 코드가 살아 있는지 묻는다
       const lic = await billing.licenseOf(office.licenseKey);
@@ -129,6 +147,8 @@ function createRegistry(options = {}) {
       office.paidUntil = lic.until || null;
       office.cancels = false;
       if (lic.customerId) office.customerId = lic.customerId;
+      // 어느 단계의 구독인지도 맞춘다 (못 물었으면 알던 대로 둔다)
+      if (lic.valid) await learnPlan(office).catch((err) => console.error("[registry] 단계 확인 실패:", office.name, err.message));
     } else if (billing.config.productId) {
       const state = await billing.stateOf(office.id);
       office.paid = state.paid;
@@ -139,9 +159,163 @@ function createRegistry(options = {}) {
       office.paidUntil = null;
     }
     office.paymentCheckedAt = new Date(config.now()).toISOString();
-    const changed = before !== `${Boolean(office.paid)}|${office.paidUntil || ""}|${Boolean(office.cancels)}|${entitled(office)}`;
+    const changed = before !== mark();
     if (changed) await commit();
     return changed;
+  }
+
+  // ------------------------------------------
+  // 단계 (Pro 10 · 25 · 50) — 사무실 밖에서 쓰는 사람 수 (2026-12-15 결정)
+  //   사람 수는 사무실 PC 가 알려 준다 (주인이 "밖에서도 쓰기" 를 켜 준 계정 수). 이 서버는 오가는 내용을 못 보므로 스스로 셀 수 없다.
+  //   올릴 때: 주인이 확인한 뒤에만(upgradeTo) 바로 바꾸고 차액을 지금 청구한다. 결제가 안 되면 바꾸지 않는다.
+  //   내릴 때: 다음 결제부터.
+  // ------------------------------------------
+  /** 이 사무실의 구독과 단계를 Polar 에서 찾아 적는다 */
+  async function learnPlan(office) {
+    if (!billing.plansEnabled || !office.customerId) return;
+    const taken = Object.values(data.offices).filter((o) => o !== office && o.subscriptionId).map((o) => o.subscriptionId);
+    const sub = await billing.subscriptionOf(office.customerId, { taken, prefer: office.subscriptionId || null });
+    if (!sub) {
+      // 단계 상품이 아닌 구독(단계가 생기기 전에 산 것)이다 — 가장 작은 단계로 본다. 이 서버에서 단계를 바꿀 수는 없다
+      office.subscriptionId = null;
+      office.planId = billing.plans[0].id;
+      office.interval = "month";
+      delete office.pendingPlanId;
+      return;
+    }
+    office.subscriptionId = sub.id;
+    office.planId = sub.planId;
+    office.interval = sub.interval;
+    office.periodStart = sub.periodStart;
+    office.periodEnd = sub.periodEnd;
+    office.currency = sub.currency; // 이 구독이 내는 통화 — 화면의 값과 차액 어림을 이 통화로 만든다
+    if (office.pendingPlanId === sub.planId) delete office.pendingPlanId; // 내리기로 한 날이 왔다
+    await billing.warmPrices();
+  }
+
+  const tiered = (office) => billing.plansEnabled && Boolean(office.licenseKey) && standing(office) === "active";
+  const planNow = (office) => billing.planOf(office.planId) || billing.plans[0];
+  const currencyOf = (office) => office.currency || "krw";
+  /** 주인에게 확인받을 것: 어느 단계로 · 얼마 (그 구독의 통화로, 가장 작은 단위). 그 통화의 값이 상품에 없으면 plan_currency 로 던진다 */
+  async function needsOf(office, kind, plan, from) {
+    const currency = currencyOf(office);
+    const interval = office.interval || "month";
+    const price = await billing.priceIn(plan, interval, currency);
+    const was = kind === "upgrade" ? await billing.priceIn(from, interval, currency) : 0;
+    return {
+      kind, // upgrade(올린다 — 지금 차액 결제) · keep(내리기로 한 것을 그만둔다 — 더 내는 돈 없음)
+      plan: billing.planView(plan, currency),
+      from: billing.planView(from, currency),
+      interval,
+      currency,
+      price,
+      chargeNow: kind === "upgrade" ? billing.estimateUpgrade(was, price, office.periodStart, office.periodEnd, currency) : 0,
+    };
+  }
+
+  const changing = new Set(); // 단계를 바꾸는 중인 사무실 — 두 번 청구하지 않게 한 번에 하나만
+  async function oneAtATime(office, work) {
+    if (changing.has(office.id)) throw new Refused(429, "slow_down");
+    changing.add(office.id);
+    try {
+      return await work();
+    } catch (err) {
+      if (err instanceof BillingRefused) {
+        if (err.code !== "payment_failed") console.error("[registry] 단계 바꾸기 거절:", office.name, err.message);
+        throw new Refused(err.code === "payment_failed" ? 402 : 409, err.code);
+      }
+      throw err;
+    } finally {
+      changing.delete(office.id);
+    }
+  }
+
+  async function dropPending(office) {
+    if (!office.pendingPlanId) return;
+    if (office.subscriptionId) await billing.clearPending(office.subscriptionId);
+    delete office.pendingPlanId;
+  }
+
+  /** 지금 바로 더 큰 단계로 (차액을 지금 청구한다) */
+  async function moveUp(office, plan) {
+    if (!office.subscriptionId) throw new Refused(409, "plan_unknown");
+    await dropPending(office);
+    const result = await billing.changePlan(office.subscriptionId, plan.id, office.interval, "now");
+    office.planId = plan.id;
+    if (result.periodStart) office.periodStart = result.periodStart;
+    if (result.periodEnd) office.periodEnd = result.periodEnd;
+    office.planChangedAt = new Date(config.now()).toISOString();
+  }
+
+  /**
+   * 사무실 밖에서 쓰는 사람 수를 받는다.
+   *   지금 단계에 들어가면 그대로 적는다. 넘으면 upgrade_needed 와 함께 "어느 단계로 · 얼마" 를 돌려준다 —
+   *   주인이 확인하고 upgradeTo 에 그 단계를 적어 다시 보내면 그때 바꾼다.
+   */
+  async function setSeats(keyLine, rawCount, upgradeTo) {
+    const office = officeOfKey(keyLine);
+    if (!office) throw new Refused(404, "not_registered");
+    const count = Number(rawCount);
+    if (!Number.isInteger(count) || count < 0 || count > 100000) throw new Refused(400, "bad_count");
+    if (!tiered(office)) {
+      office.seats = count;
+      await commit();
+      return mine(keyLine);
+    }
+    return oneAtATime(office, async () => {
+      if (!office.planId) await learnPlan(office);
+      const current = planNow(office);
+      const pending = office.pendingPlanId ? billing.planOf(office.pendingPlanId) : null;
+      const want = String(upgradeTo || "");
+      if (count > current.seats) {
+        const next = billing.planForSeats(count);
+        if (!next) throw new Refused(409, "too_many", { max: billing.plans[billing.plans.length - 1].seats });
+        const needs = await needsOf(office, "upgrade", next, current); // 그 통화의 값이 없으면 여기서 멈춘다 (확인받기 전에)
+        if (want !== next.id) throw new Refused(409, "upgrade_needed", { needs });
+        await moveUp(office, next);
+      } else if (pending && count > pending.seats) {
+        // 다음 결제부터 내리기로 해 둔 단계에는 이 사람 수가 안 들어간다
+        if (want !== current.id) throw new Refused(409, "upgrade_needed", { needs: await needsOf(office, "keep", current, pending) });
+        await dropPending(office);
+      }
+      office.seats = count;
+      await commit();
+      return mine(keyLine);
+    });
+  }
+
+  /**
+   * 단계를 고른다 (설정 › 해곰 Pro).
+   *   더 큰 단계: confirm 이 있어야 하고, 바로 바꾸며 차액을 지금 청구한다.
+   *   더 작은 단계: 다음 결제부터 (지금 쓰는 사람 수가 들어가야 한다).
+   *   지금 단계: 내리기로 해 둔 것을 그만둔다.
+   */
+  async function setPlan(keyLine, planId, confirm) {
+    const office = officeOfKey(keyLine);
+    if (!office) throw new Refused(404, "not_registered");
+    if (!tiered(office)) throw new Refused(409, "billing_off");
+    const target = billing.planOf(String(planId || ""));
+    if (!target) throw new Refused(400, "plan_invalid");
+    return oneAtATime(office, async () => {
+      if (!office.planId) await learnPlan(office);
+      const current = planNow(office);
+      if (target.seats < (office.seats || 0)) throw new Refused(409, "plan_too_small", { seatsUsed: office.seats });
+      if (target.id === current.id) {
+        await dropPending(office);
+      } else if (target.seats > current.seats) {
+        const needs = await needsOf(office, "upgrade", target, current);
+        if (confirm !== true) throw new Refused(409, "upgrade_needed", { needs });
+        await moveUp(office, target);
+      } else {
+        if (!office.subscriptionId) throw new Refused(409, "plan_unknown");
+        await billing.priceIn(target, office.interval || "month", currencyOf(office)); // 그 통화의 값이 있는 단계인가
+        await dropPending(office);
+        await billing.changePlan(office.subscriptionId, target.id, office.interval, "next");
+        office.pendingPlanId = target.id;
+      }
+      await commit();
+      return mine(keyLine);
+    });
   }
 
   /**
@@ -165,6 +339,11 @@ function createRegistry(options = {}) {
     office.paidUntil = lic.until || null;
     office.cancels = false;
     office.paymentCheckedAt = new Date(config.now()).toISOString();
+    // 다른 코드로 바꿔 넣었을 수 있다 — 구독과 단계를 처음부터 다시 찾는다
+    delete office.subscriptionId;
+    delete office.planId;
+    delete office.pendingPlanId;
+    await learnPlan(office).catch((err) => console.error("[registry] 단계 확인 실패:", office.name, err.message));
     await commit();
     return mine(keyLine);
   }
@@ -208,6 +387,7 @@ function createRegistry(options = {}) {
   let lastListed = "";
   async function tick() {
     if (!billing.enabled) return;
+    if (billing.plansEnabled) await billing.warmPrices(); // 화면에 보여 줄 값 (한 시간마다 다시 읽는다)
     for (const office of Object.values(data.offices)) {
       const checked = office.paymentCheckedAt ? new Date(office.paymentCheckedAt).getTime() : 0;
       if (config.now() - checked > 24 * 3600 * 1000) await refreshPayment(office).catch((err) => console.error("[registry] 결제 확인 실패:", office.name, err.message));
@@ -285,14 +465,28 @@ function createRegistry(options = {}) {
           buyUrl: billing.config.buyUrl || null,
         }
       : {}),
+    // 단계: 지금 단계 · 밖에서 쓰는 사람 수 · 고를 수 있는 단계 · 다음 결제부터 바뀔 단계 · 월/연
+    ...(tiered(office)
+      ? {
+          tier: billing.planView(planNow(office), currencyOf(office)),
+          tiers: billing.plans.map((plan) => billing.planView(plan, currencyOf(office))),
+          currency: currencyOf(office),
+          seatsUsed: Number.isInteger(office.seats) ? office.seats : null,
+          pendingTier: office.pendingPlanId ? billing.planView(billing.planOf(office.pendingPlanId), currencyOf(office)) : null,
+          interval: office.interval || "month",
+          canChangeTier: Boolean(office.subscriptionId),
+        }
+      : {}),
+    maxConnections: connectionCap(office),
     createdAt: office.createdAt,
   });
 
   class Refused extends Error {
-    constructor(status, code) {
+    constructor(status, code, extra = null) {
       super(code);
       this.status = status;
       this.code = code;
+      this.extra = extra; // 까닭과 함께 돌려줄 것 (예: 어느 단계로 올려야 하는지)
     }
   }
 
@@ -497,6 +691,15 @@ function createRegistry(options = {}) {
         await refreshPayment(office);
         return send(200, mine(keyLine));
       }
+      // 사무실 밖에서 쓰는 사람 수 · 단계 고르기 — 돈이 더 나가는 일이라 마구 부르지 못하게 한다
+      if (req.method === "PUT" && url === "/v1/office/seats") {
+        limit(ip, "plan", 120, 3600000);
+        return send(200, await setSeats(verify(req, bodyText), body.count, body.upgradeTo));
+      }
+      if (req.method === "POST" && url === "/v1/office/plan") {
+        limit(ip, "plan", 120, 3600000);
+        return send(200, await setPlan(verify(req, bodyText), body.plan, body.confirm));
+      }
       if (req.method === "POST" && url === "/v1/polar/webhook") {
         limit(ip, "webhook", 600, 60000);
         return send(200, await webhook(req.headers, bodyText, body));
@@ -519,14 +722,14 @@ function createRegistry(options = {}) {
       }
       return send(404, { error: "not_found" });
     } catch (err) {
-      if (err instanceof Refused) return send(err.status, { error: err.code });
+      if (err instanceof Refused) return send(err.status, { error: err.code, ...(err.extra || {}) });
       console.error("[registry]", err);
       return send(500, { error: "server_error" });
     }
   }
 
   writeRelayFiles(); // 켤 때 저장된 내용으로 한 번 맞춘다
-  return { handle, check, suggest, register, mine, rename, release, recover, checkout, applyLicense, checkLicense, webhook, tick, billing, config, internals: { cleanKey, data: () => data, limit, standing, refreshPayment } };
+  return { handle, check, suggest, register, mine, rename, release, recover, checkout, applyLicense, checkLicense, setSeats, setPlan, webhook, tick, billing, config, internals: { cleanKey, data: () => data, limit, standing, refreshPayment } };
 }
 
 /** 서명하는 글 — 사무실 PC 와 등록 서버가 똑같이 만든다 */
@@ -542,7 +745,7 @@ if (require.main === module) {
   http.createServer(registry.handle).listen(port, host, () => {
     console.log(`[registry] ${registry.config.domain} 주소 등록 서버 → http://${host}:${port} (자료: ${registry.config.dir})`);
   });
-  console.log(registry.billing.enabled ? `[registry] 결제 켜짐 (Polar ${registry.billing.config.api} · 써 보는 기간 ${registry.billing.config.trialDays}일)` : "[registry] 결제 꺼짐 — POLAR_ACCESS_TOKEN · POLAR_PRODUCT_ID 가 없어요. 등록한 사무실은 모두 쓸 수 있어요.");
+  console.log(registry.billing.enabled ? `[registry] 결제 켜짐 (Polar ${registry.billing.config.api} · 써 보는 기간 ${registry.billing.config.trialDays}일 · 단계 ${registry.billing.plansEnabled ? registry.billing.plans.map((p) => p.name).join(" / ") : "꺼짐"})${registry.billing.plansEnabled && !registry.billing.config.benefitId ? "\n[registry] ⚠ POLAR_BENEFIT_ID 가 없어요 — 단계를 켠 서버는 이것이 없으면 코드를 확인하지 않아요 (README 의 결제)" : ""}` : "[registry] 결제 꺼짐 — POLAR_ACCESS_TOKEN · POLAR_PRODUCT_ID 가 없어요. 등록한 사무실은 모두 쓸 수 있어요.");
   // 10분마다: 써 보는 기간이 끝난 사무실을 빼고, 하루 지난 결제 상태를 다시 묻는다
   setInterval(() => registry.tick().catch((err) => console.error("[registry] tick:", err.message)), 10 * 60 * 1000).unref();
   registry.tick().catch(() => {});

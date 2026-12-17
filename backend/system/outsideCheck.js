@@ -142,7 +142,9 @@ async function partOne() {
     recoveryCode = r.body.recoveryCode;
     const keys = fs.readFileSync(path.join(dir, "authorized_keys"), "utf8");
     assert.ok(keys.includes(`restrict,port-forwarding,permitlisten="127.0.0.1:${r.body.office.slot}" ${a.line}`));
-    assert.ok(fs.readFileSync(path.join(dir, "tenants.map"), "utf8").includes(`hanbit.relay.test 127.0.0.1:${r.body.office.slot};`));
+    // 이름 → 문지기(127.0.0.2) → 자리(127.0.0.1). 단계가 없는 서버에서는 기본 한도
+    assert.ok(fs.readFileSync(path.join(dir, "tenants.map"), "utf8").includes(`hanbit.relay.test 127.0.0.2:${r.body.office.slot};`));
+    assert.ok(fs.readFileSync(path.join(dir, "limits.conf"), "utf8").includes(`server { listen 127.0.0.2:${r.body.office.slot}; limit_conn peroffice 400; proxy_connect_timeout 5s; proxy_timeout 1h; proxy_pass 127.0.0.1:${r.body.office.slot}; }`));
     assert.strictEqual(reloads, 1);
     assert.ok(!fs.readFileSync(path.join(dir, "offices.json"), "utf8").includes(recoveryCode), "되찾기 코드가 그대로 저장됐다");
   });
@@ -218,7 +220,7 @@ async function partOne() {
   const { createBilling } = require("../../relay/billing");
   const payDir = fs.mkdtempSync(path.join(os.tmpdir(), "haegom-pay-"));
   let now = Date.parse("2027-01-10T00:00:00Z");
-  const polar = { asked: [], subs: {}, keys: {}, down: false }; // subs[officeId] = [{product_id, current_period_end, cancel_at_period_end}]
+  const polar = { asked: [], subs: {}, keys: {}, down: false, customers: {}, failPayment: false }; // customers[고객 번호] = [구독] (단계 점검) // subs[officeId] = [{product_id, current_period_end, cancel_at_period_end}]
   const fakeFetch = async (url, init) => {
     const body = init.body ? JSON.parse(init.body) : null;
     polar.asked.push({ method: init.method, url, body, auth: init.headers.Authorization });
@@ -227,10 +229,34 @@ async function partOne() {
     if (init.method === "POST" && url.endsWith("/license-keys/validate")) {
       if (polar.down) return reply(503, {});
       const k = polar.keys[body.key];
+      // 혜택 번호를 같이 물으면 그 혜택에서 나온 코드만 맞다고 한다 (benefit 을 적어 두지 않은 코드는 해곰 Pro 의 것으로 친다)
+      if (k && body.benefit_id && (k.benefit || "ben_pro") !== body.benefit_id) return reply(404, { error: "ResourceNotFound" });
       return k && body.organization_id === "org_1" ? reply(200, { id: "lk_1", key: body.key, ...k }) : reply(404, { error: "ResourceNotFound" });
     }
     const m = /\/customers\/external\/([^/]+)\/state$/.exec(url);
     if (m) return polar.subs[m[1]] ? reply(200, { external_id: m[1], active_subscriptions: polar.subs[m[1]] }) : reply(404, { error: "ResourceNotFound" });
+    // 단계: 상품의 값 (통화마다) — 원화는 원, 달러는 센트. Pro 50 의 연 상품에는 달러 값을 빠뜨렸다
+    const prodM = /\/products\/([^/]+)$/.exec(url);
+    if (init.method === "GET" && prodM) {
+      const table = { p10m: [9900, 990], p25m: [19900, 1990], p50m: [29900, 2990], p10y: [99000, 9900], p25y: [199000, 19900], p50y: [299000, null] }[prodM[1]];
+      if (!table || polar.productsDown) return reply(table ? 503 : 404, {});
+      const prices = [{ amount_type: "fixed", price_currency: "krw", price_amount: table[0], is_archived: false }, { amount_type: "fixed", price_currency: "usd", price_amount: 1, is_archived: true }];
+      if (table[1] !== null) prices.push({ amount_type: "fixed", price_currency: "usd", price_amount: table[1], is_archived: false });
+      return reply(200, { id: prodM[1], prices });
+    }
+    // 단계: 고객의 구독 묻기 · 구독의 상품 바꾸기
+    const cm = /\/customers\/([^/]+)\/state$/.exec(url);
+    if (init.method === "GET" && cm) return polar.customers[cm[1]] ? reply(200, { id: cm[1], active_subscriptions: polar.customers[cm[1]] }) : reply(404, { error: "ResourceNotFound" });
+    const pm = /\/subscriptions\/([^/]+)$/.exec(url);
+    if (init.method === "PATCH" && pm) {
+      const sub = Object.values(polar.customers).flat().find((one) => one.id === pm[1]);
+      if (!sub) return reply(404, { error: "ResourceNotFound" });
+      if ("pending_update" in body) sub.pending = null;
+      else if (body.proration_behavior === "next_period") sub.pending = body.product_id;
+      else if (polar.failPayment) return reply(402, { error: "PaymentFailed" });
+      else sub.product_id = body.product_id;
+      return reply(200, sub);
+    }
     return reply(500, {});
   };
   const SECRET = `whsec_${Buffer.from("해곰-시험-열쇠-0123456789").toString("base64")}`;
@@ -421,6 +447,257 @@ async function partOne() {
     const still = paid.internals.standing(proOffice()) === "active" && mapHasPro();
     polar.down = false;
     return still || "끊겼다";
+  });
+
+  // ---------- 단계 (Pro 10 · 25 · 50) — 사무실 밖에서 쓰는 사람 수 ----------
+  console.log("1부 — 해곰 Pro 단계");
+  const { PLAN_TABLE } = require("../../relay/billing");
+  const PRODUCTS = { pro10: ["p10m", "p10y"], pro25: ["p25m", "p25y"], pro50: ["p50m", "p50y"] };
+  const plans = PLAN_TABLE.map((plan) => ({ ...plan, month: PRODUCTS[plan.id][0], year: PRODUCTS[plan.id][1] }));
+  const tierDir = fs.mkdtempSync(path.join(os.tmpdir(), "haegom-tier-"));
+  const tierBilling = createBilling({ token: "t", orgId: "org_1", benefitId: "ben_pro", webhookSecret: SECRET, api: "https://polar.test/v1", fetch: fakeFetch, now: () => now, plans });
+  const tiers = createRegistry({ domain: "relay.test", dir: tierDir, reload: () => {}, now: () => now, billing: tierBilling });
+  const dal = newKey();
+  const TCODE = "HAEGOM-TIER-CODE-0010";
+  const day = 86400000;
+  const iso = (ms) => new Date(ms).toISOString();
+  let tick = 0;
+  const ask = (key, method, url, body) => call(tiers, key, method, url, body, { time: now + ++tick });
+  const patches = () => polar.asked.filter((q) => q.method === "PATCH");
+  const dalOffice = () => tiers.internals.data().offices.dalbit;
+  await ask(dal, "POST", "/v1/offices", { name: "dalbit" });
+  polar.keys[TCODE] = { status: "granted", expires_at: null, customer_id: "cus_t1" };
+  // 30일짜리 결제 기간의 열흘째 — 남은 기간은 2/3
+  polar.customers.cus_t1 = [{ id: "sub_t1", product_id: "p10m", current_period_start: iso(now - 10 * day), current_period_end: iso(now + 20 * day), cancel_at_period_end: false }];
+
+  await check("코드를 넣으면 어느 단계의 구독인지 안다 (Pro 10 · 10명)", async () => {
+    const res = await ask(dal, "POST", "/v1/office/license", { key: TCODE });
+    const o = res.body.office;
+    return (res.status === 200 && o.tier.id === "pro10" && o.tier.seats === 10 && o.tiers.map((t) => t.id).join() === "pro10,pro25,pro50" && o.interval === "month" && o.canChangeTier === true && o.pendingTier === null) || res.body;
+  });
+
+  await check("자리가 있으면 사람 수를 그대로 적는다 — 결제 회사를 부르지 않는다", async () => {
+    const res = await ask(dal, "PUT", "/v1/office/seats", { count: 10 });
+    return (res.status === 200 && res.body.office.seatsUsed === 10 && res.body.office.tier.id === "pro10" && patches().length === 0) || res.body;
+  });
+
+  await check("11번째 사람: 확인 없이는 바꾸지 않고, 어느 단계로 · 얼마인지 알려 준다", async () => {
+    const res = await ask(dal, "PUT", "/v1/office/seats", { count: 11 });
+    const n = res.body.needs || {};
+    const wrong = await ask(dal, "PUT", "/v1/office/seats", { count: 11, upgradeTo: "pro50" }); // 다른 단계를 확인했다고 해도 안 된다
+    return (
+      (res.status === 409 && res.body.error === "upgrade_needed" && n.kind === "upgrade" && n.plan.id === "pro25" && n.from.id === "pro10" && n.price === 19900 && n.chargeNow === 6670 && wrong.body.error === "upgrade_needed" && patches().length === 0 && dalOffice().seats === 10 && dalOffice().planId === "pro10") ||
+      { res: res.body, wrong: wrong.body, patches: patches().length }
+    );
+  });
+
+  await check("주인이 확인하면 바로 Pro 25 로 바꾸고 차액을 지금 청구한다", async () => {
+    const res = await ask(dal, "PUT", "/v1/office/seats", { count: 11, upgradeTo: "pro25" });
+    const sent = patches()[0];
+    return (
+      (res.status === 200 && res.body.office.tier.id === "pro25" && res.body.office.seatsUsed === 11 && patches().length === 1 && sent.url.endsWith("/subscriptions/sub_t1") && sent.body.product_id === "p25m" && sent.body.proration_behavior === "invoice") ||
+      { res: res.body, sent }
+    );
+  });
+
+  await check("결제가 안 되면 단계도 사람 수도 그대로다", async () => {
+    polar.failPayment = true;
+    const res = await ask(dal, "PUT", "/v1/office/seats", { count: 26, upgradeTo: "pro50" });
+    polar.failPayment = false;
+    const mine = (await ask(dal, "GET", "/v1/office")).body.office;
+    return (res.status === 402 && res.body.error === "payment_failed" && mine.tier.id === "pro25" && mine.seatsUsed === 11) || { res: res.body, mine };
+  });
+
+  await check("50명을 넘으면 문의로 보낸다 · 사람 수가 이상하면 받지 않는다", async () => {
+    const many = await ask(dal, "PUT", "/v1/office/seats", { count: 51, upgradeTo: "pro50" });
+    const bad = await ask(dal, "PUT", "/v1/office/seats", { count: -1 });
+    const unsigned = await call(tiers, null, "PUT", "/v1/office/seats", { count: 1 });
+    return (many.status === 409 && many.body.error === "too_many" && many.body.max === 50 && bad.body.error === "bad_count" && unsigned.status === 401) || { many: many.body, bad: bad.body };
+  });
+
+  await check("내리기는 다음 결제부터 — 지금 쓰는 사람이 들어가는 단계로만", async () => {
+    const small = await ask(dal, "POST", "/v1/office/plan", { plan: "pro10" }); // 11명이 쓰고 있다
+    await ask(dal, "PUT", "/v1/office/seats", { count: 8 });
+    const before = patches().length;
+    const res = await ask(dal, "POST", "/v1/office/plan", { plan: "pro10" });
+    const sent = patches()[patches().length - 1];
+    const o = res.body.office || {};
+    return (
+      (small.status === 409 && small.body.error === "plan_too_small" && res.status === 200 && o.tier.id === "pro25" && o.pendingTier.id === "pro10" && patches().length === before + 1 && sent.body.product_id === "p10m" && sent.body.proration_behavior === "next_period") ||
+      { small: small.body, res: res.body, sent }
+    );
+  });
+
+  await check("내리기로 해 두고 사람이 다시 늘면: 확인받고 내리기를 그만둔다 (더 내는 돈은 없다)", async () => {
+    const res = await ask(dal, "PUT", "/v1/office/seats", { count: 11 });
+    const n = res.body.needs || {};
+    const kept = await ask(dal, "PUT", "/v1/office/seats", { count: 11, upgradeTo: "pro25" });
+    const sent = patches()[patches().length - 1];
+    return (
+      (res.body.error === "upgrade_needed" && n.kind === "keep" && n.plan.id === "pro25" && n.chargeNow === 0 && kept.status === 200 && kept.body.office.pendingTier === null && kept.body.office.seatsUsed === 11 && sent.body.pending_update === null && polar.customers.cus_t1[0].pending === null) ||
+      { res: res.body, kept: kept.body, sent }
+    );
+  });
+
+  await check("내리기로 한 날이 오면 (알림을 받고 다시 물어서) 그 단계가 된다", async () => {
+    await ask(dal, "PUT", "/v1/office/seats", { count: 7 });
+    await ask(dal, "POST", "/v1/office/plan", { plan: "pro10" });
+    polar.customers.cus_t1[0].product_id = "p10m"; // 결제일에 Polar 가 바꿨다
+    polar.customers.cus_t1[0].pending = null;
+    const { raw, headers } = sign({ type: "subscription.updated", data: { id: "sub_t1", customer_id: "cus_t1" } });
+    await tiers.webhook(headers, raw, JSON.parse(raw));
+    const mine = (await ask(dal, "GET", "/v1/office")).body.office;
+    return (mine.tier.id === "pro10" && mine.pendingTier === null && mine.seatsUsed === 7) || mine;
+  });
+
+  await check("설정에서 더 큰 단계를 고를 때도 확인이 있어야 바뀐다", async () => {
+    const asked = await ask(dal, "POST", "/v1/office/plan", { plan: "pro50" });
+    const before = patches().length;
+    const done = await ask(dal, "POST", "/v1/office/plan", { plan: "pro50", confirm: true });
+    const none = await ask(dal, "POST", "/v1/office/plan", { plan: "pro99", confirm: true });
+    return (asked.status === 409 && asked.body.needs.plan.id === "pro50" && done.body.office.tier.id === "pro50" && patches().length === before + 1 && none.body.error === "plan_invalid") || { asked: asked.body, done: done.body, none: none.body };
+  });
+
+  await check("한 고객이 사무실 두 곳을 구독하면 구독도 따로 붙는다", async () => {
+    const second = newKey();
+    await ask(second, "POST", "/v1/offices", { name: "byeolbit" });
+    polar.keys["HAEGOM-TIER-CODE-0025"] = { status: "granted", expires_at: null, customer_id: "cus_t1" };
+    polar.customers.cus_t1.push({ id: "sub_t2", product_id: "p25y", current_period_start: iso(now - day), current_period_end: iso(now + 364 * day) });
+    const res = await ask(second, "POST", "/v1/office/license", { key: "HAEGOM-TIER-CODE-0025" });
+    const offices = tiers.internals.data().offices;
+    return (res.body.office.tier.id === "pro25" && res.body.office.interval === "year" && offices.byeolbit.subscriptionId === "sub_t2" && offices.dalbit.subscriptionId === "sub_t1") || { res: res.body, a: offices.dalbit.subscriptionId, b: offices.byeolbit.subscriptionId };
+  });
+
+  await check("사무실이 동시에 열 수 있는 연결 수는 단계를 따른다 — 사람 수를 속여도 길은 낸 만큼만 열린다", async () => {
+    const capOf = (office) => Number((new RegExp(`listen 127\\.0\\.0\\.2:${office.slot}; limit_conn peroffice (\\d+);`).exec(fs.readFileSync(path.join(tierDir, "limits.conf"), "utf8")) || [])[1]);
+    const o = tiers.internals.data().offices;
+    const now50 = capOf(o.dalbit); // 앞에서 Pro 50 으로 올렸다
+    const yearly25 = capOf(o.byeolbit);
+    // 고친 해곰이 사람 수를 1명이라고 알려도 한도는 그대로다 (단계가 정한다)
+    await ask(dal, "PUT", "/v1/office/seats", { count: 1 });
+    const lied = capOf(o.dalbit);
+    await ask(dal, "POST", "/v1/office/plan", { plan: "pro10" });
+    polar.customers.cus_t1[0].product_id = "p10m";
+    const { raw, headers } = sign({ type: "subscription.updated", data: { id: "sub_t1", customer_id: "cus_t1" } });
+    await tiers.webhook(headers, raw, JSON.parse(raw));
+    const down = capOf(o.dalbit);
+    const view = (await ask(dal, "GET", "/v1/office")).body.office;
+    return (now50 === 400 && yearly25 === 200 && lied === 400 && down === 80 && view.maxConnections === 80) || { now50, yearly25, lied, down, view: view.maxConnections };
+  });
+
+  await check("달러로 구독한 사무실에는 달러 값으로 보여 주고 달러로 어림한다 (값은 Polar 의 상품에서 읽는다)", async () => {
+    const usd = newKey();
+    await ask(usd, "POST", "/v1/offices", { name: "haetsal" });
+    polar.keys["HAEGOM-TIER-CODE-USD1"] = { status: "granted", expires_at: null, customer_id: "cus_us" };
+    polar.customers.cus_us = [{ id: "sub_us", product_id: "p10m", currency: "usd", amount: 990, current_period_start: iso(now - 10 * day), current_period_end: iso(now + 20 * day) }];
+    const lic = (await ask(usd, "POST", "/v1/office/license", { key: "HAEGOM-TIER-CODE-USD1" })).body.office;
+    const res = await ask(usd, "PUT", "/v1/office/seats", { count: 11 });
+    const n = res.body.needs || {};
+    const won = (await ask(dal, "GET", "/v1/office")).body.office; // 원화로 구독한 사무실은 그대로 원화
+    return (
+      (lic.currency === "usd" && lic.tier.price === 990 && lic.tier.currency === "usd" && lic.tiers[2].price === 2990 && lic.tiers[2].yearPrice === null &&
+        n.currency === "usd" && n.price === 1990 && n.chargeNow === 667 && n.plan.price === 1990 && won.currency === "krw" && won.tier.price === 9900 && won.tiers[1].yearPrice === 199000) ||
+      { lic, needs: n, won: won.tier }
+    );
+  });
+
+  await check("그 통화의 값이 없는 단계로는 바꾸지 않는다 — 확인받기 전에 알려 준다", async () => {
+    const yearlyUsd = newKey();
+    await ask(yearlyUsd, "POST", "/v1/offices", { name: "norang" });
+    polar.keys["HAEGOM-TIER-CODE-USD2"] = { status: "granted", expires_at: null, customer_id: "cus_us2" };
+    polar.customers.cus_us2 = [{ id: "sub_us2", product_id: "p25y", currency: "usd", current_period_start: iso(now - day), current_period_end: iso(now + 364 * day) }];
+    await ask(yearlyUsd, "POST", "/v1/office/license", { key: "HAEGOM-TIER-CODE-USD2" });
+    const before = patches().length;
+    const res = await ask(yearlyUsd, "POST", "/v1/office/plan", { plan: "pro50", confirm: true }); // Pro 50 연 상품에는 달러 값이 없다
+    return (res.status === 409 && res.body.error === "plan_currency" && patches().length === before) || res.body;
+  });
+
+  await check("값을 못 읽어도 원화 구독은 표의 값으로 계속된다", async () => {
+    const fresh = createBilling({ token: "t", orgId: "org_1", benefitId: "ben_pro", api: "https://polar.test/v1", fetch: fakeFetch, now: () => now, plans });
+    polar.productsDown = true;
+    const price = await fresh.priceIn(fresh.planOf("pro25"), "month", "krw");
+    let usd = "";
+    try {
+      await fresh.priceIn(fresh.planOf("pro25"), "month", "usd");
+    } catch (err) {
+      usd = err.code;
+    }
+    polar.productsDown = false;
+    return (price === 19900 && usd === "plan_refused" && fresh.planView(fresh.planOf("pro25")).price === 19900) || { price, usd };
+  });
+
+  await check("단계를 켠 서버는 해곰 Pro 의 혜택에서 나온 코드만 받는다 (같은 조직의 다른 상품 코드로는 안 열린다)", async () => {
+    const other = newKey();
+    await ask(other, "POST", "/v1/offices", { name: "dareun" });
+    polar.keys["OTHERAPP-CODE-0001"] = { status: "granted", expires_at: null, customer_id: "cus_other", benefit: "ben_other_product" };
+    const res = await ask(other, "POST", "/v1/office/license", { key: "OTHERAPP-CODE-0001" });
+    const sent = polar.asked.filter((q) => q.url.endsWith("/license-keys/validate")).pop();
+    // 혜택 번호를 빠뜨린 서버: 코드를 확인하지 않는다 (아무 코드나 받느니 멈춘다)
+    const loose = createBilling({ token: "t", orgId: "org_1", api: "https://polar.test/v1", fetch: fakeFetch, now: () => now, plans });
+    let refused = "";
+    try {
+      await loose.licenseOf("OTHERAPP-CODE-0001");
+    } catch (err) {
+      refused = err.message;
+    }
+    return (res.status === 400 && res.body.error === "license_invalid" && sent.body.benefit_id === "ben_pro" && /POLAR_BENEFIT_ID/.test(refused)) || { res: res.body, sent: sent.body, refused };
+  });
+
+  await check("단계 상품을 알려 주지 않은 서버에서는 예전처럼 사람 수를 세지 않는다", async () => {
+    const res = await call(paid, pro, "PUT", "/v1/office/seats", { count: 500 }, { time: now + 7001 });
+    return (res.status === 200 && res.body.office.tier === undefined && res.body.office.standing === "active") || res.body;
+  });
+
+  // ---------- 해곰 쪽: 사람 수를 알리고, 자리가 없으면 "어느 단계로 · 얼마" 를 받아 온다 ----------
+  await check("해곰: 단계가 있는 구독이면 사람마다 켜야 하고, 자리가 없을 때는 확인한 뒤에만 단계가 오른다", async () => {
+    const http = require("http");
+    const liveDir = fs.mkdtempSync(path.join(os.tmpdir(), "haegom-live-tier-"));
+    const live = createRegistry({ domain: "relay.test", dir: liveDir, reload: () => {}, billing: createBilling({ token: "t", orgId: "org_1", benefitId: "ben_pro", webhookSecret: SECRET, api: "https://polar.test/v1", fetch: fakeFetch, plans }) });
+    const server = http.createServer(live.handle);
+    await new Promise((r) => server.listen(0, "127.0.0.1", r));
+    const before = process.env.HAEGOM_RELAY_API;
+    process.env.HAEGOM_RELAY_API = `http://127.0.0.1:${server.address().port}`;
+    const outside = require("./outsideAccess");
+    const st = outside.internals.state;
+    const documents = memoryDocuments();
+    Object.assign(st, { app: () => {}, documents, info: null, billing: null, stopped: true });
+    try {
+      polar.keys["HAEGOM-APP-TIER-0001"] = { status: "granted", expires_at: null, customer_id: "cus_t9" };
+      polar.customers.cus_t9 = [{ id: "sub_t9", product_id: "p10m", current_period_start: iso(Date.now() - 15 * day), current_period_end: iso(Date.now() + 15 * day) }];
+      const open = outside.seatLimited(); // 아직 주소가 없다
+      await outside.applyLicense("HAEGOM-APP-TIER-0001");
+      await outside.enable({ name: "saebyeok" });
+      const limited = outside.seatLimited();
+      const ten = await outside.setSeats(10);
+      let refused = null;
+      try {
+        await outside.setSeats(11);
+      } catch (err) {
+        refused = err;
+      }
+      const stillTen = live.internals.data().offices.saebyeok.seats;
+      const up = await outside.setSeats(11, { upgradeTo: "pro25" });
+      let asked = null;
+      try {
+        await outside.changePlan("pro50");
+      } catch (err) {
+        asked = err;
+      }
+      const remembered = documents.get(outside.DOC, {}).seatLimited;
+      st.billing = null; // 중계에 닿지 못한 채 켜진 것처럼
+      const offline = outside.seatLimited();
+      return (
+        (open === false && limited === true && ten.tier.id === "pro10" && ten.seatsUsed === 10 && refused && refused.code === "upgrade_needed" && refused.status === 409 && refused.needs.plan.id === "pro25" && refused.needs.chargeNow > 0 && stillTen === 10 &&
+          up.tier.id === "pro25" && up.seatsUsed === 11 && asked && asked.code === "upgrade_needed" && asked.needs.plan.id === "pro50" && remembered === true && offline === true) ||
+        { open, limited, ten, refused: refused && { code: refused.code, needs: refused.needs }, stillTen, up, asked: asked && asked.code, remembered, offline }
+      );
+    } finally {
+      await outside.stop().catch(() => {});
+      Object.assign(st, { info: null, billing: null });
+      if (before === undefined) delete process.env.HAEGOM_RELAY_API;
+      else process.env.HAEGOM_RELAY_API = before;
+      server.close();
+    }
   });
 
   // ---------- 해곰 쪽: 코드를 먼저 넣고, 그다음 주소를 정한다 ----------

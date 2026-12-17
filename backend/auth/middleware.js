@@ -5,6 +5,18 @@ const { readAuthConfig } = require("./store");
 const external = require("./external");
 const accounts = require("./accounts");
 
+/**
+ * 더는 유효하지 않은 세션을 끊는다.
+ *   끊은 뒤 빈 세션을 새로 열어 둔다 — 같은 요청이 로그인이면 (잠겼다 풀린 사람이 예전 쿠키를 든 채 다시 로그인)
+ *   뒤의 로그인 처리가 req.session 을 쓴다. 비워 두면 거기서 죽는다.
+ */
+function dropSession(req, next) {
+  req.session.destroy(() => {
+    if (req.sessionStore && typeof req.sessionStore.generate === "function") req.sessionStore.generate(req);
+    next();
+  });
+}
+
 function attachUser(req, res, next) {
   const user = req.session && req.session.user;
   if (!user) return next();
@@ -22,7 +34,7 @@ function attachUser(req, res, next) {
     // auth.json 손상 시에도 기존 세션 검사는 기본값으로 진행
   }
   if (Date.now() - user.loginAt > ttlMinutes * 60 * 1000) {
-    return req.session.destroy(() => next());
+    return dropSession(req, next);
   }
   // 로컬 계정은 이름·이메일이 관리자 화면에서 바뀔 수 있다 → 다시 로그인하지 않아도 반영.
   // 더 중요한 것: 계정이 사라졌거나 자격이 바뀌었으면 살아 있는 세션을 여기서 끊는다.
@@ -35,13 +47,15 @@ function attachUser(req, res, next) {
       // 설정을 읽지 못하면 세션에 있는 값을 그대로 쓴다 (읽기 실패로 전원을 로그아웃시키지 않는다)
     }
     if (config) {
-      if (config.localLoginEnabled === false) return req.session.destroy(() => next());
+      if (config.localLoginEnabled === false) return dropSession(req, next);
       const admin = config.localAdmins.find((a) => a.username === user.username);
-      if (!admin) return req.session.destroy(() => next()); // 삭제된 계정
-      if (admin.disabled) return req.session.destroy(() => next()); // 잠근 계정
+      if (!admin) return dropSession(req, next); // 삭제된 계정
+      if (admin.disabled) return dropSession(req, next); // 잠근 계정
+      // 사무실 밖에서 온 요청: 주인이 "밖에서도 쓰기" 를 켜 준 사람만 (단계가 있는 해곰 Pro 일 때)
+      if (req.haegomOutside && !accounts.outsideAllowed(admin) && require("../system/outsideAccess").seatLimited()) return dropSession(req, next);
       // 비밀번호·MFA·역할이 바뀐 뒤에 만들어진 세션만 유효하다
       const validFrom = Date.parse(admin.sessionsValidFrom || "");
-      if (Number.isFinite(validFrom) && user.loginAt < validFrom) return req.session.destroy(() => next());
+      if (Number.isFinite(validFrom) && user.loginAt < validFrom) return dropSession(req, next);
       // 역할이 바뀌면 다시 로그인하지 않아도 다음 요청부터 그 역할이다
       user.rank = admin.rank;
       user.role = accounts.roleFor(admin.rank);
@@ -49,6 +63,9 @@ function attachUser(req, res, next) {
       user.email = admin.email || (/^[^@\s]+@[^@\s]+$/.test(admin.username) ? admin.username : "");
     }
   }
+  // 회사 계정(SSO)으로 들어온 사람은 "밖에서도 쓰기" 를 사람마다 켤 수 없다.
+  //   해곰 Pro 의 단계가 사람 수를 세는 동안에는 밖에서 들어오지 못한다 (세지 않는 사람이 생기지 않게).
+  if (user.authType !== "local" && req.haegomOutside && require("../system/outsideAccess").seatLimited()) return dropSession(req, next);
   req.user = user;
   next();
 }

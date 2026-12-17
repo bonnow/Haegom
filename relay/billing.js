@@ -15,10 +15,49 @@
 //             POLAR_BUY_URL (구독하는 웹 페이지 주소 — 해곰이 "Pro 구독하기" 단추에 건다)
 //             POLAR_PRODUCT_ID (코드 없이 결제 화면을 바로 만들어 주는 예전 방식 · 다른 상품의 코드를 걸러 낼 때)
 //             POLAR_WEBHOOK_SECRET (알림 서명 확인), POLAR_API (시험: https://sandbox-api.polar.sh/v1)
+//
+//   단계 (2026-12-15 결정) — 기능은 같고, 사무실 밖에서 쓰는 사람 수만 다르다:
+//     Pro 10 (10명 · 월 9,900원) · Pro 25 (25명 · 19,900원) · Pro 50 (50명 · 29,900원). 연 결제는 열 달 값.
+//     Polar 에 상품 여섯 개(단계 셋 × 월 · 연)를 만들고 그 번호를 알려 준다:
+//       POLAR_PRO10_MONTH · POLAR_PRO10_YEAR · POLAR_PRO25_MONTH · POLAR_PRO25_YEAR · POLAR_PRO50_MONTH · POLAR_PRO50_YEAR
+//     하나도 없으면 단계가 꺼진다 (예전처럼 사람 수를 세지 않는다).
+//     여섯 상품에는 "같은" License Keys 혜택을 붙인다 — 그래야 단계를 바꿔도 코드가 그대로다.
+//     단계를 바꾸려면 접근 토큰에 customers:read · subscriptions:write · products:read 권한이 더 있어야 한다.
+//     통화: 상품마다 여러 통화의 값을 둘 수 있다 (예: 한국은 원화, 그 밖은 달러 — 2026-12-16 결정: 한국에는 더 싸게).
+//       화면에 보여 주는 값과 차액 어림은 "그 구독의 통화" 로, Polar 의 상품 값을 읽어서 만든다 (아래 표는 원화 값을 못 읽었을 때만 쓴다).
+//       여섯 상품 모두에 같은 통화들의 값을 넣어야 한다 — 빠진 통화로 구독한 사무실은 그 단계로 바꿀 수 없다.
+//     POLAR_BENEFIT_ID (해곰 Pro 의 License Keys 혜택 번호) 는 단계를 켜면 꼭 있어야 한다:
+//       같은 Polar 조직에 다른 상품이 있으면, 그 상품의 코드로 해곰 Pro 가 열리는 것을 이것이 막는다.
 // ==========================================
 const crypto = require("crypto");
 
 const env = (name, fallback) => (process.env[name] === undefined || process.env[name] === "" ? fallback : process.env[name]);
+
+// 단계 표 — 사람 수와 값. 상품 번호는 환경 변수(또는 options.plans)로 받는다
+const PLAN_TABLE = [
+  { id: "pro10", name: "Pro 10", seats: 10, price: 9900, yearPrice: 99000 },
+  { id: "pro25", name: "Pro 25", seats: 25, price: 19900, yearPrice: 199000 },
+  { id: "pro50", name: "Pro 50", seats: 50, price: 29900, yearPrice: 299000 },
+];
+
+function plansFromEnv() {
+  return PLAN_TABLE.map((plan) => ({
+    ...plan,
+    month: env(`POLAR_${plan.id.toUpperCase()}_MONTH`, ""),
+    year: env(`POLAR_${plan.id.toUpperCase()}_YEAR`, ""),
+  }));
+}
+
+// 작은 단위(센트)가 없는 통화 — 값이 그대로 원 · 엔이다
+const ZERO_DECIMAL = new Set(["krw", "jpy", "vnd", "clp", "pyg", "ugx", "xaf", "xof", "kmf", "gnf", "rwf", "bif", "djf", "mga", "vuv", "xpf"]);
+
+/** 요청이 Polar 까지 갔지만 거절당했다 — code 로 까닭을 알린다 (payment_failed · plan_locked · plan_refused · plan_currency) */
+class BillingRefused extends Error {
+  constructor(code, detail) {
+    super(`${code}${detail ? `: ${detail}` : ""}`);
+    this.code = code;
+  }
+}
 
 function createBilling(options = {}) {
   const config = {
@@ -36,6 +75,75 @@ function createBilling(options = {}) {
     now: options.now || (() => Date.now()),
   };
   const enabled = Boolean(config.token && (config.orgId || config.productId));
+
+  // ------------------------------------------
+  // 단계
+  // ------------------------------------------
+  const plans = (options.plans || plansFromEnv())
+    .map((plan) => ({ ...plan, month: plan.month || "", year: plan.year || "" }))
+    .filter((plan) => plan.month || plan.year)
+    .sort((a, b) => a.seats - b.seats);
+  const plansEnabled = enabled && plans.length > 0;
+  const planOf = (id) => plans.find((plan) => plan.id === id) || null;
+  /** 이 상품은 어느 단계의 월 · 연 상품인가 */
+  function planOfProduct(productId) {
+    for (const plan of plans) {
+      if (productId && plan.month === productId) return { plan, interval: "month" };
+      if (productId && plan.year === productId) return { plan, interval: "year" };
+    }
+    return null;
+  }
+  /** 이 사람 수가 들어가는 가장 작은 단계 (없으면 null — 문의) */
+  const planForSeats = (count) => plans.find((plan) => plan.seats >= count) || null;
+  const tablePrice = (plan, interval) => (interval === "year" ? plan.yearPrice : plan.price);
+  const productOf = (plan, interval) => (plan ? plan[interval === "year" ? "year" : "month"] : "");
+
+  // ------------------------------------------
+  // 값 — Polar 의 상품에서 읽는다 (통화마다). 한 시간 동안 기억해 둔다
+  //   값의 단위는 그 통화의 가장 작은 단위다 (달러는 센트, 원화는 원).
+  // ------------------------------------------
+  const priceCache = new Map(); // 상품 번호 → { at, prices: { krw: 9900, usd: 990 } }
+  async function pricesOfProduct(productId) {
+    const hit = priceCache.get(productId);
+    if (hit && config.now() - hit.at < 3600 * 1000) return hit.prices;
+    const { status, json, text } = await call("GET", `/products/${encodeURIComponent(productId)}`);
+    if (status < 200 || status >= 300 || !json) throw new Error(`polar product ${status}: ${String(text).slice(0, 200)}`);
+    const prices = {};
+    for (const price of json.prices || []) {
+      if (price.is_archived || price.amount_type !== "fixed" || !Number.isFinite(price.price_amount)) continue;
+      prices[String(price.price_currency || "").toLowerCase()] = price.price_amount;
+    }
+    priceCache.set(productId, { at: config.now(), prices });
+    return prices;
+  }
+  /** 기억해 둔 값 (없으면 null). 원화는 못 읽었어도 표의 값을 쓴다 */
+  function knownPrice(plan, interval, currency) {
+    const hit = priceCache.get(productOf(plan, interval));
+    if (hit && hit.prices[currency] !== undefined) return hit.prices[currency];
+    if (!hit && currency === "krw") return tablePrice(plan, interval);
+    return null;
+  }
+  /** 이 단계 · 주기 · 통화의 값. 그 통화의 값이 상품에 없으면 plan_currency — 그 구독은 그 단계로 바꿀 수 없다 */
+  async function priceIn(plan, interval, currency) {
+    const productId = productOf(plan, interval);
+    if (!productId) throw new BillingRefused("plan_refused", "그 단계의 상품 번호가 없다");
+    let prices = null;
+    try {
+      prices = await pricesOfProduct(productId);
+    } catch (err) {
+      if (currency === "krw") return tablePrice(plan, interval); // 못 읽었다 — 원화는 표의 값으로
+      throw new BillingRefused("plan_refused", `값을 읽지 못했다: ${err.message}`);
+    }
+    if (prices[currency] === undefined) throw new BillingRefused("plan_currency", `${plan.id} ${interval} 에 ${currency} 값이 없다`);
+    return prices[currency];
+  }
+  /** 모든 단계 상품의 값을 미리 읽어 둔다 (화면에 보여 줄 값). 실패는 넘어간다 */
+  async function warmPrices() {
+    for (const plan of plans) for (const id of [plan.month, plan.year]) if (id) await pricesOfProduct(id).catch(() => {});
+  }
+  /** 화면에 보여 줄 단계. currency 를 주면 그 통화의 값으로 (모르면 null) */
+  const planView = (plan, currency = "krw") =>
+    plan ? { id: plan.id, name: plan.name, seats: plan.seats, price: knownPrice(plan, "month", currency), yearPrice: knownPrice(plan, "year", currency), currency } : null;
 
   async function call(method, pathName, body) {
     const res = await config.fetch(`${config.api}${pathName}`, {
@@ -84,6 +192,8 @@ function createBilling(options = {}) {
    */
   async function licenseOf(key) {
     if (!config.orgId) throw new Error("POLAR_ORG_ID 가 없어요");
+    // 단계를 켠 서버는 해곰 Pro 의 혜택에서 나온 코드만 받는다 (같은 조직의 다른 상품 코드를 막는다)
+    if (plansEnabled && !config.benefitId) throw new Error("POLAR_BENEFIT_ID 가 없어요 — 단계를 켜면 해곰 Pro 의 License Keys 혜택 번호가 꼭 있어야 해요");
     const { status, json, text } = await call("POST", "/license-keys/validate", { key, organization_id: config.orgId, ...(config.benefitId ? { benefit_id: config.benefitId } : {}) });
     if (status === 404 || status === 422 || status === 400 || status === 403) return { valid: false, reason: "unknown" }; // 없는 코드 · 모양이 틀린 코드
     if (status < 200 || status >= 300 || !json) throw new Error(`polar license ${status}: ${String(text).slice(0, 200)}`);
@@ -95,6 +205,69 @@ function createBilling(options = {}) {
       until: json.expires_at || null,
       customerId: json.customer_id || (json.customer && json.customer.id) || null,
     };
+  }
+
+  /**
+   * 이 고객의 살아 있는 구독 가운데 우리 단계 상품의 것을 찾는다.
+   *   한 고객이 사무실 여러 곳을 구독했을 수 있다 — 다른 사무실이 이미 쓰는 구독(taken)은 건너뛴다.
+   *   없으면 null. Polar 가 죽어 있으면 던진다.
+   */
+  async function subscriptionOf(customerId, { taken = [], prefer = null } = {}) {
+    const { status, json, text } = await call("GET", `/customers/${encodeURIComponent(customerId)}/state`);
+    if (status === 404) return null;
+    if (status < 200 || status >= 300 || !json) throw new Error(`polar customer ${status}: ${String(text).slice(0, 200)}`);
+    const subs = (json.active_subscriptions || []).filter((sub) => planOfProduct(sub.product_id) && (sub.id === prefer || !taken.includes(sub.id)));
+    const sub = subs.find((one) => one.id === prefer) || subs[0];
+    if (!sub) return null;
+    const found = planOfProduct(sub.product_id);
+    return {
+      id: sub.id,
+      productId: sub.product_id,
+      planId: found.plan.id,
+      interval: found.interval,
+      periodStart: sub.current_period_start || null,
+      periodEnd: sub.current_period_end || null,
+      cancels: sub.cancel_at_period_end === true,
+      currency: String(sub.currency || "krw").toLowerCase(),
+    };
+  }
+
+  /**
+   * 구독을 다른 단계의 상품으로 바꾼다.
+   *   when "now"  — 바로 바꾸고 남은 기간의 차액을 지금 청구한다 (올릴 때). 결제가 안 되면 Polar 가 바꾸지 않는다.
+   *   when "next" — 다음 결제부터 바꾼다 (내릴 때). 돌려주는 계산이 없다.
+   */
+  async function changePlan(subscriptionId, planId, interval, when) {
+    const plan = planOf(planId);
+    const productId = plan && plan[interval === "year" ? "year" : "month"];
+    if (!productId) throw new BillingRefused("plan_refused", "그 단계의 상품 번호가 없다");
+    const { status, json, text } = await call("PATCH", `/subscriptions/${encodeURIComponent(subscriptionId)}`, { product_id: productId, proration_behavior: when === "next" ? "next_period" : "invoice" });
+    if (status === 402) throw new BillingRefused("payment_failed", String(text).slice(0, 200));
+    if (status === 409) throw new BillingRefused("plan_locked", String(text).slice(0, 200));
+    if (status === 403 || status === 404 || status === 422) throw new BillingRefused("plan_refused", `${status} ${String(text).slice(0, 200)}`);
+    if (status < 200 || status >= 300 || !json) throw new Error(`polar subscription ${status}: ${String(text).slice(0, 200)}`);
+    return { productId: json.product_id || productId, periodStart: json.current_period_start || null, periodEnd: json.current_period_end || null };
+  }
+
+  /** 다음 결제부터 바꾸기로 해 둔 것을 없앤다 (없었으면 아무 일도 없다) */
+  async function clearPending(subscriptionId) {
+    const { status, text } = await call("PATCH", `/subscriptions/${encodeURIComponent(subscriptionId)}`, { pending_update: null });
+    if ((status >= 200 && status < 300) || status === 409 || status === 422) return; // 409 · 422: 걸어 둔 것이 없다
+    if (status === 403 || status === 404) throw new BillingRefused("plan_refused", `${status} ${String(text).slice(0, 200)}`);
+    throw new Error(`polar subscription ${status}: ${String(text).slice(0, 200)}`);
+  }
+
+  /**
+   * 지금 올리면 대략 얼마가 더 나가나 — 남은 기간만큼의 차액 (Polar 는 초 단위로 계산한다. 이것은 어림값이다).
+   */
+  function estimateUpgrade(fromAmount, toAmount, periodStart, periodEnd, currency = "krw") {
+    const gap = toAmount - fromAmount;
+    const start = new Date(periodStart || 0).getTime();
+    const end = new Date(periodEnd || 0).getTime();
+    if (!(end > start) || gap <= 0) return Math.max(0, gap);
+    const left = Math.min(1, Math.max(0, (end - config.now()) / (end - start)));
+    // 원화는 십 원 단위로, 그 밖은 가장 작은 단위(센트)로
+    return currency === "krw" ? Math.round((gap * left) / 10) * 10 : Math.round(gap * left);
   }
 
   /**
@@ -144,7 +317,10 @@ function createBilling(options = {}) {
     return new Date(new Date(office.createdAt).getTime() + config.trialDays * 86400000).toISOString();
   }
 
-  return { enabled, config, checkoutUrl, stateOf, licenseOf, verifyWebhook, officeIdIn, customerIdIn, trialEnds };
+  return {
+    enabled, config, checkoutUrl, stateOf, licenseOf, verifyWebhook, officeIdIn, customerIdIn, trialEnds,
+    plans, plansEnabled, planOf, planOfProduct, planForSeats, planView, priceIn, warmPrices, subscriptionOf, changePlan, clearPending, estimateUpgrade,
+  };
 }
 
-module.exports = { createBilling };
+module.exports = { createBilling, BillingRefused, PLAN_TABLE, ZERO_DECIMAL };

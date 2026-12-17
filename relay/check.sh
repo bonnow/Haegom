@@ -53,6 +53,14 @@ echo "7. 자료"
 [ -f "$ETC/host_ed25519" ] && ok "서버 열쇠 있음 ($ETC/host_ed25519 — 백업해 두세요)" || no "서버 열쇠가 없어요"
 COUNT="$(node -e "try{const o=require('$DIR/offices.json');console.log(Object.keys(o.offices||o).length)}catch{console.log(0)}" 2>/dev/null)"
 ok "등록된 사무실 ${COUNT:-0} 곳"
+# 이름 → 문지기(127.0.0.2) → 자리: 등록 서버와 nginx 설정의 버전이 어긋나면 사무실 주소가 안 열린다
+if grep -q "limits.conf" /etc/nginx/nginx.conf 2>/dev/null; then
+  if grep -q " 127\.0\.0\.1:" "$DIR/tenants.map" 2>/dev/null; then no "등록 서버가 예전 버전이에요 (tenants.map 이 문지기를 거치지 않아요)" "sudo bash setup.sh 를 다시 돌리세요"
+  elif [ "$(wc -l < "$DIR/tenants.map")" -ne "$(wc -l < "$DIR/limits.conf" 2>/dev/null || echo -1)" ]; then no "사무실 수와 문지기 수가 달라요" "sudo systemctl restart haegom-registry"
+  else ok "사무실마다 동시 연결 수 한도가 걸려 있어요 (limits.conf)"; fi
+else
+  no "nginx 설정이 예전 버전이에요 (동시 연결 수 한도가 없어요)" "sudo bash setup.sh 를 다시 돌리세요"
+fi
 MEM="$(free -m | awk '/^Mem:/{print $7}')"
 [ "${MEM:-0}" -gt 150 ] && ok "남은 메모리 ${MEM}MB" || no "남은 메모리가 ${MEM}MB 뿐이에요" "서버를 한 단계 키우세요"
 

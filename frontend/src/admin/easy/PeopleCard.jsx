@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api, getErrorMessage } from '../../lib/api';
+import { money } from '../../lib/money';
 
 // ==========================================
 // 쉬운 설정 > 직원 — 함께 쓰는 사람
 //   초대 링크 만들기, 역할 바꾸기, 잠그기, 내보내기, 비밀번호 다시 정하게 하기 (backend/auth/peopleRoutes.js)
 //   여기서 보이는 것은 이름 · 메일 · 역할 · 상태뿐이다. 다른 사람의 대화는 주인도 볼 수 없다.
+//
+//   밖에서도 쓰기 (해곰 Pro 에 단계가 있을 때만 보인다 — 2026-12-15 결정):
+//     주인이 사람마다 켠다. 켜 둔 사람 수가 해곰 Pro 의 단계(Pro 10 · 25 · 50)를 정한다.
+//     자리가 없으면 서버가 "어느 단계로 · 얼마" 를 돌려준다 → 확인 카드에서 주인이 눌러야 단계가 오르고 켜진다.
 // ==========================================
+const per = (interval) => (interval === 'year' ? '연' : '월');
 const RANK_LABELS = { owner: '주인', admin: '관리자', member: '직원' };
 const MFA_CHOICES = [
   { value: 'off', label: '쓰지 않기', hint: '비밀번호만으로 들어와요.' },
@@ -30,6 +37,7 @@ export default function PeopleCard() {
   const [openRow, setOpenRow] = useState(null); // 관리 단추를 펼친 사람
   const [confirmRemove, setConfirmRemove] = useState(null);
   const [notice, setNotice] = useState('');
+  const [upgrade, setUpgrade] = useState(null); // 자리가 없어서 확인을 기다리는 것: { username, person, needs }
 
   const load = useCallback(() => {
     return api
@@ -121,6 +129,31 @@ export default function PeopleCard() {
     );
   }
 
+  // 밖에서도 쓰기 켜고 끄기. confirmPlan: 확인 카드에서 주인이 누른 단계
+  async function setOutside(person, enabled, confirmPlan = null) {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const res = await api.put(`/admin/people/${encodeURIComponent(person.username)}/outside`, { enabled, ...(confirmPlan ? { upgradeTo: confirmPlan } : {}) });
+      setData(res.data);
+      setUpgrade(null);
+      const tier = res.data.outside && res.data.outside.tier;
+      if (!enabled) setNotice(`${person.displayName} 님은 이제 사무실 안에서만 써요.`);
+      else if (confirmPlan && tier && tier.id === confirmPlan) setNotice(`${tier.name} 로 바꾸고, ${person.displayName} 님이 밖에서도 쓸 수 있게 했어요.`);
+      else setNotice(`${person.displayName} 님이 이제 사무실 밖에서도 쓸 수 있어요.`);
+    } catch (err) {
+      const body = (err.response && err.response.data) || {};
+      if (body.code === 'upgrade_needed' && body.needs) setUpgrade({ username: person.username, person, needs: body.needs });
+      else {
+        setUpgrade(null);
+        setError(getErrorMessage(err, '바꾸지 못했어요. 다시 시도해 주세요.'));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function revoke(invite) {
     run(() => api.delete(`/admin/people/invites/${invite.id}`), '지우지 못했어요. 다시 시도해 주세요.', () => {
       if (created && created.id === invite.id) setCreated(null);
@@ -165,6 +198,8 @@ export default function PeopleCard() {
   const isOwner = data.me.rank === 'owner';
   const pendingInvites = data.invites.filter((i) => i.kind === 'invite');
   const pendingResets = data.invites.filter((i) => i.kind === 'reset');
+  const seats = data.outside && data.outside.limited ? data.outside : null; // 사람마다 켜야 하는 구독일 때만
+  const canSetOutside = Boolean(seats && data.me.canSetOutside);
 
   return (
     <>
@@ -173,6 +208,20 @@ export default function PeopleCard() {
         <p className="adm-card-desc">
           주인과 관리자는 설정을 바꿀 수 있어요. 직원은 해곰에게 일을 맡기기만 해요. 다른 사람의 대화는 주인도 볼 수 없어요.
         </p>
+
+        {seats && (
+          <p className="easy-seats">
+            사무실 밖에서도 쓰는 사람 <strong>{seats.used}명</strong>
+            {seats.tier && (
+              <>
+                {' '}
+                / {seats.tier.seats}명 · <Link to="/admin/pro">{seats.tier.name}</Link>
+              </>
+            )}
+            {seats.pendingTier && <span> · 다음 결제부터 {seats.pendingTier.name}</span>}
+            <small>{canSetOutside ? '밖에서도 쓸 사람을 아래에서 켜 주세요. 사무실 안에서만 쓰는 사람은 세지 않아요.' : '밖에서도 쓸 사람은 주인이 정해요.'}</small>
+          </p>
+        )}
 
         {error && (
           <div className="adm-alert error" role="alert">
@@ -203,8 +252,20 @@ export default function PeopleCard() {
                     <span className={p.rank === 'member' ? 'adm-badge muted' : 'adm-badge neutral'}>{RANK_LABELS[p.rank]}</span>
                     {p.disabled && <span className="adm-badge warning">잠김</span>}
                     {p.mfaEnrolled && <span className="adm-badge success">2단계 인증</span>}
+                    {seats && p.outsideRequested && <span className="adm-badge warning">밖에서 쓰기를 요청했어요</span>}
                     {pendingReset && <span className="adm-badge muted">비밀번호 링크 {daysLeft(pendingReset.expiresAt)}</span>}
                   </div>
+                  {seats && !p.disabled && (
+                    <label className={p.outsideFixed || !canSetOutside ? 'easy-outside-switch fixed' : 'easy-outside-switch'} title={p.outsideFixed ? '주인은 언제나 밖에서 쓸 수 있어요' : undefined}>
+                      <input
+                        type="checkbox"
+                        checked={p.outside}
+                        disabled={busy || p.outsideFixed || !canSetOutside}
+                        onChange={(e) => setOutside(p, e.target.checked)}
+                      />
+                      <span>밖에서도 쓰기</span>
+                    </label>
+                  )}
                   {p.canManage && (
                     <button
                       type="button"
@@ -219,6 +280,30 @@ export default function PeopleCard() {
                     </button>
                   )}
                 </div>
+
+                {upgrade && upgrade.username === p.username && (
+                  <div className="easy-person-confirm upgrade" role="alertdialog" aria-label={`${upgrade.needs.plan.name} 로 바꾸기`}>
+                    {upgrade.needs.kind === 'keep' ? (
+                      <p>
+                        다음 결제부터 {upgrade.needs.from.name}({upgrade.needs.from.seats}명까지)로 내리기로 해 두셨어요. {p.displayName} 님을 켜면 밖에서 쓰는 분이 {seats.used + 1}명이 되어서, 내리지 않고{' '}
+                        <strong>{upgrade.needs.plan.name}</strong>({per(upgrade.needs.interval)} {money(upgrade.needs.price, upgrade.needs.currency)})을 그대로 써요. 지금 더 결제되는 돈은 없어요.
+                      </p>
+                    ) : (
+                      <p>
+                        밖에서 쓰는 분이 {seats.used + 1}명이 돼요. {upgrade.needs.from.name}은 {upgrade.needs.from.seats}명까지라서, <strong>{upgrade.needs.plan.name}</strong>({upgrade.needs.plan.seats}명까지 · {per(upgrade.needs.interval)}{' '}
+                        {money(upgrade.needs.price, upgrade.needs.currency)})로 바뀌어요. 이번 결제 기간의 남은 날만큼인 <strong>약 {money(upgrade.needs.chargeNow, upgrade.needs.currency)}</strong>이 구독에 등록한 카드로 지금 결제돼요. 정확한 금액은 결제 회사가 계산해서 영수증으로 보내요.
+                      </p>
+                    )}
+                    <div className="easy-actions">
+                      <button type="button" className="adm-btn primary" disabled={busy} onClick={() => setOutside(p, true, upgrade.needs.plan.id)}>
+                        {busy ? '바꾸는 중…' : upgrade.needs.kind === 'keep' ? '그대로 쓰고 켜기' : '바꾸고 켜기'}
+                      </button>
+                      <button type="button" className="adm-btn secondary" disabled={busy} onClick={() => setUpgrade(null)}>
+                        그만두기
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {open && confirmRemove !== p.username && (
                   <div className="easy-person-actions">
