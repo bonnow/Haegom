@@ -4,6 +4,8 @@
 //   실제로 확인하는 것: 라우터가 AI Models 레지스트리에 무엇을 쓰는가 (연결·모델·기본 지정·예비 모델)
 // ==========================================
 process.env.HAEGOM_GPU_VRAM_GB = "24"; // 어떤 기계에서 돌려도 "표준" 사양으로 판정되게
+// 애플 칩 Mac 은 그래픽카드 값이 아니라 실제 메모리로 판정한다 — 메모리도 고정해야 작은 Mac(GitHub 의 7GB 빌드 기계)에서도 같은 결과가 나온다
+require("os").totalmem = () => 32 * 1024 ** 3;
 const assert = require("assert");
 const http = require("http");
 const fs = require("fs");
