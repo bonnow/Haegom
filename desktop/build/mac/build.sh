@@ -21,6 +21,7 @@ APP="$OUT/stage/Haegom.app"
 [ -d "$OUT/Haegom" ] || { echo "먼저 node desktop/build/assemble.js 를 실행하세요"; exit 1; }
 rm -rf "$OUT/stage" && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp -R "$OUT/Haegom" "$APP/Contents/Resources/Haegom"
+cp build/icon/Haegom.icns "$APP/Contents/Resources/Haegom.icns"   # 앱 아이콘 (build/icon/make.js 로 뽑은 것)
 
 cat > "$APP/Contents/MacOS/Haegom" <<'SH'
 #!/bin/bash
@@ -40,6 +41,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key><string>${VERSION}</string>
   <key>CFBundleShortVersionString</key><string>${VERSION}</string>
   <key>CFBundleExecutable</key><string>Haegom</string>
+  <key>CFBundleIconFile</key><string>Haegom</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>LSUIElement</key><true/>

@@ -37,6 +37,9 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayName=해곰
+; 아이콘: 설치 파일 자체 · "앱 제거" 목록 · 바로가기 (build\icon\make.js 로 뽑은 것)
+SetupIconFile=..\icon\haegom.ico
+UninstallDisplayIcon={app}\haegom.ico
 CloseApplications=no
 
 [Tasks]
@@ -45,14 +48,15 @@ Name: "desktopicon"; Description: "바탕 화면에 바로가기 만들기"
 
 [Files]
 Source: "..\..\out\Haegom\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "..\icon\haegom.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "haegom.vbs"; DestDir: "{app}"; Flags: ignoreversion
 Source: "haegom-stop.vbs"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\해곰"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\haegom.vbs"""; WorkingDir: "{app}"
-Name: "{group}\해곰 끄기"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\haegom-stop.vbs"""; WorkingDir: "{app}"
-Name: "{userdesktop}\해곰"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\haegom.vbs"""; WorkingDir: "{app}"; Tasks: desktopicon
-Name: "{userstartup}\해곰"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\haegom.vbs"""; WorkingDir: "{app}"; Tasks: autostart
+Name: "{group}\해곰"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\haegom.vbs"""; WorkingDir: "{app}"; IconFilename: "{app}\haegom.ico"
+Name: "{group}\해곰 끄기"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\haegom-stop.vbs"""; WorkingDir: "{app}"; IconFilename: "{app}\haegom.ico"
+Name: "{userdesktop}\해곰"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\haegom.vbs"""; WorkingDir: "{app}"; IconFilename: "{app}\haegom.ico"; Tasks: desktopicon
+Name: "{userstartup}\해곰"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\haegom.vbs"""; WorkingDir: "{app}"; IconFilename: "{app}\haegom.ico"; Tasks: autostart
 
 [Run]
 ; 설치가 끝나면 바로 켠다 → 런처가 브라우저에 "처음 시작하기" 를 연다

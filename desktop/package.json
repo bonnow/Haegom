@@ -1,6 +1,6 @@
 {
   "name": "haegom-desktop",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "license": "AGPL-3.0-only",
   "private": true,
   "description": "해곰을 PC 한 대에서 한 번에 켜는 런처 (DB · AI 엔진 · 앱 서버) 와 설치 파일 빌드",
