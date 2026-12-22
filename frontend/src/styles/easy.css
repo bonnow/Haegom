@@ -1940,3 +1940,136 @@ p.easy-invite-mail { cursor: default; }
 .device-row > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
 .device-row .adm-help { flex-basis: 100%; margin: 0; }
 .device-row button { width: auto; flex-shrink: 0; }
+
+/* 사람 › 사용 현황 (admin/easy/InsightsPage.jsx) */
+.easy-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.easy-stat {
+  display: grid;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 1px solid var(--ds-line, #e3e6ec);
+  border-radius: 12px;
+}
+
+.easy-stat-value {
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.easy-stat-label {
+  font-size: 13px;
+  color: var(--ds-ink-2, #5b6474);
+}
+
+.easy-stat-help {
+  font-size: 12px;
+  color: var(--ds-ink-3, #8a93a3);
+}
+
+.easy-down-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.easy-down {
+  padding: 12px 14px;
+  border: 1px solid var(--ds-line, #e3e6ec);
+  border-radius: 12px;
+}
+
+.easy-down-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  font-size: 13px;
+  color: var(--ds-ink-2, #5b6474);
+}
+
+.easy-down-head strong {
+  color: inherit;
+  font-size: 14px;
+}
+
+.easy-down-reason {
+  margin: 8px 0 0;
+  font-weight: 600;
+}
+
+.easy-down-body p {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 13px;
+}
+
+.easy-down-key {
+  display: inline-block;
+  min-width: 34px;
+  margin-right: 8px;
+  color: var(--ds-ink-2, #5b6474);
+  font-weight: 600;
+}
+
+/* 연결한 캘린더(Google 등)의 일정 — 캘린더 화면에 같이 보인다 (portal/CalendarPage.jsx) */
+.cal-readonly {
+  font-size: 12px;
+  color: var(--ds-ink-3, #8a93a3);
+  white-space: nowrap;
+}
+
+.cal-linked-note {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--ds-ink-2, #5b6474);
+  line-height: 1.6;
+}
+
+.cal-linked-note .problem {
+  color: #b42318;
+}
+
+/* 이 PC › 버전 · 업데이트 (admin/easy/UpdatesPage.jsx) */
+.easy-release-list {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.easy-release {
+  padding: 12px 14px;
+  border: 1px solid var(--ds-line, #e3e6ec);
+  border-radius: 12px;
+}
+
+.easy-release-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.easy-release-head strong {
+  font-size: 16px;
+}
+
+.easy-release-head span {
+  font-size: 13px;
+  color: var(--ds-ink-2, #5b6474);
+}
+
+.easy-update-note {
+  background: #eef2ff;
+  border: 1px solid #c7d2fe;
+  color: #1e2a78;
+}

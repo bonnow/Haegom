@@ -166,7 +166,7 @@ function ActionsSummaryCard({ integration, connector }) {
             {total === 0
               ? `아직 동작 없음${connector.customActions ? ' — REST 동작을 직접 정의할 수 있어요.' : '.'}`
               : `동작 ${total}개 · 해곰이 직접 부를 수 있는 것 ${direct}개${unconfirmed ? ` · ${unconfirmed} change data without asking` : ''}.`}{' '}
-            각 동작이 할 수 있는 일{connector.customActions ? ', 그리고 직접 정의한 REST 동작은' : ''} 플로우 · 동작에서 관리해요.
+            각 동작이 할 수 있는 일{connector.customActions ? ', 그리고 직접 정의한 REST 동작은' : ''} 해곰이 할 수 있는 일에서 관리해요.
           </p>
         </div>
         <Link className="adm-btn secondary" to="/admin/flows/actions">

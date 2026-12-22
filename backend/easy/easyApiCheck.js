@@ -3,7 +3,7 @@
 //   PostgreSQL 없이 돈다: 설정 문서는 메모리, 암호화는 표시만, AI 엔진(Ollama)은 가짜 서버.
 //   실제로 확인하는 것: 라우터가 AI Models 레지스트리에 무엇을 쓰는가 (연결·모델·기본 지정·예비 모델)
 // ==========================================
-process.env.HAEGOM_GPU_VRAM_GB = "16"; // 어떤 기계에서 돌려도 "표준" 사양으로 판정되게
+process.env.HAEGOM_GPU_VRAM_GB = "24"; // 어떤 기계에서 돌려도 "표준" 사양으로 판정되게
 const assert = require("assert");
 const http = require("http");
 const fs = require("fs");
@@ -191,7 +191,7 @@ async function main() {
     const { status } = await call("POST", "/ai/local", { model: profile.LOCAL_MODELS.large.model });
     assert.strictEqual(status, 400);
   });
-  await check("추천 모델: 내려받기 → 등록 → 기본 지정, 바깥 AI 는 예비로 남기지 않는다", async () => {
+  await check("추천 모델: 내려받기 → 등록 → 기본 지정, 작업 반장도 같이 받는다, 바깥 AI 는 예비로 남기지 않는다", async () => {
     const started = await call("POST", "/ai/local", {});
     assert.strictEqual(started.status, 202, JSON.stringify(started.body));
     let job = started.body;
@@ -202,7 +202,8 @@ async function main() {
     assert.strictEqual(job.status, "success", job.error || "");
     assert.strictEqual(job.warning, null);
     const want = profile.LOCAL_MODELS.medium.model;
-    assert.deepStrictEqual(pulled, [want, profile.LOCAL_EMBEDDING_MODEL]);
+    // 반장은 고르는 항목이 아니다 — 이 PC 의 AI 를 쓰면 같이 받는다 (2026-12-21)
+    assert.deepStrictEqual(pulled, [want, "gemma4:12b", profile.LOCAL_EMBEDDING_MODEL]);
     const data = registry.readRegistry();
     const local = data.connections.find((c) => c.type === "ollama");
     assert.ok(local && registry.isExternal(local) === false);
@@ -226,7 +227,74 @@ async function main() {
     assert.strictEqual(body.engine.online, true);
     assert.ok(body.engine.models.includes(profile.LOCAL_MODELS.medium.model));
     assert.strictEqual(body.current.where, "both");
+    // 받은 반장이 바로 일을 나눈다 — 기본 답하기 모델은 표준 모델 그대로
+    assert.strictEqual(body.planner.active && body.planner.active.model, "gemma4:12b");
     assert.deepStrictEqual(body.external.map((e) => e.id), ["openai", "anthropic", "gemini", "grok", "custom"]);
+  });
+  await check("반장만 받기: 기본 답하기 모델은 바꾸지 않고, 이미 있으면 다시 받지 않는다", async () => {
+    pulled.length = 0;
+    let job = (await call("POST", "/ai/planner", {})).body;
+    for (let i = 0; i < 100 && job.status === "running"; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+      job = (await call("GET", `/ai/jobs/${job.id}`)).body;
+    }
+    assert.strictEqual(job.status, "success", job.error || "");
+    assert.deepStrictEqual(pulled, []);
+    const data = registry.readRegistry();
+    assert.strictEqual(data.models.find((m) => m.id === data.routes.chat.modelId).model, profile.LOCAL_MODELS.medium.model);
+  });
+  await check("AI 목록: 받아 둔 모델과 바깥 AI 가 한 줄씩, 기본 AI 를 바꿀 수 있다", async () => {
+    let list = (await call("GET", "/ai")).body.list;
+    const names = list.map((r) => r.name);
+    assert.ok(names.includes(profile.LOCAL_MODELS.medium.model) && names.includes("gemma4:12b"));
+    assert.ok(list.find((r) => r.name === "gemma4:12b").roles.includes("작업 반장"));
+    assert.strictEqual(list.find((r) => r.name === profile.LOCAL_EMBEDDING_MODEL).modelId, null, "검색용은 기본으로 고를 수 없다");
+    assert.strictEqual(list.find((r) => r.name === "gemma4:12b").modelId, null, "작업 반장은 기본으로 고르는 줄이 아니다");
+    assert.strictEqual(list.filter((r) => r.isDefault).length, 1);
+    assert.strictEqual(list.find((r) => r.isDefault).name, profile.LOCAL_MODELS.medium.model);
+    const outside = list.find((r) => r.where === "external");
+    assert.strictEqual((await call("PUT", "/ai/default", { modelId: outside.modelId })).status, 200);
+    list = (await call("GET", "/ai")).body.list;
+    assert.strictEqual(list.find((r) => r.isDefault).key, outside.key);
+    assert.strictEqual((await call("PUT", "/ai/default", { modelId: "nope" })).status, 400);
+    const back = list.find((r) => r.name === profile.LOCAL_MODELS.medium.model);
+    assert.strictEqual((await call("PUT", "/ai/default", { modelId: back.modelId })).status, 200);
+  });
+  await check("받을 수 있는 모델 목록: 목록의 모델만, 성능이 될 때만 받는다 — 더 받아도 기본은 그대로", async () => {
+    const { catalog } = (await call("GET", "/ai")).body;
+    assert.ok(catalog.length >= 3 && catalog.every((c) => c.model && c.sizeGb && c.needs && c.measured), "재 본 모델만 목록에 있다");
+    assert.ok(catalog.find((c) => c.model === profile.LOCAL_MODELS.medium.model).fits);
+    assert.ok(!catalog.some((c) => c.model === profile.LOCAL_MODELS.large.model), "돌려 보지 못한 큰 모델은 목록에 없다");
+    // 장비 종류에 따라 받을 수 있는 것이 다르다
+    const fitsOn = (hw) => profile.localCatalog(hw).filter((c) => c.fits).map((c) => c.model);
+    assert.deepStrictEqual(fitsOn({ platform: "darwin", arch: "arm64", totalMemGb: 48 }).length, catalog.length, "애플 칩 48GB — 전부");
+    assert.deepStrictEqual(fitsOn({ platform: "win32", arch: "x64", totalMemGb: 16 }), ["gemma4:12b"], "그래픽카드 없는 16GB 윈도우 — 가벼운 모델만");
+    assert.deepStrictEqual(fitsOn({ platform: "win32", arch: "x64", totalMemGb: 64, gpuVramGb: 12 }), ["gemma4:12b"], "메모리가 많아도 그래픽카드 메모리가 모자라면 못 받는다");
+    assert.ok(fitsOn({ platform: "darwin", arch: "arm64", totalMemGb: 18 }).length === 1 && fitsOn({ platform: "darwin", arch: "arm64", totalMemGb: 24 }).length === 3);
+    assert.ok(!catalog.some((c) => /gpt-oss|mistral|qwen3\.5:9b/.test(c.model)), "48개에 못 미친 모델은 목록에 없다");
+    assert.strictEqual(profile.deviceClass({ platform: "darwin", arch: "arm64", totalMemGb: 48 }).verified, true);
+    assert.strictEqual(profile.deviceClass({ platform: "win32", arch: "x64", totalMemGb: 16 }).verified, false);
+    assert.strictEqual((await call("POST", "/ai/local", { model: "mystery:7b" })).status, 400, "목록에 없는 이름은 받지 않는다");
+    assert.strictEqual((await call("POST", "/ai/local", { model: "mystery:7b", custom: true })).status, 400);
+    const extra = catalog.find((c) => c.fits && c.model !== profile.LOCAL_MODELS.medium.model && c.model !== "gemma4:12b");
+    pulled.length = 0;
+    let job = (await call("POST", "/ai/local", { model: extra.model })).body;
+    for (let i = 0; i < 100 && job.status === "running"; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+      job = (await call("GET", `/ai/jobs/${job.id}`)).body;
+    }
+    assert.strictEqual(job.status, "success", job.error || "");
+    assert.deepStrictEqual(pulled, [extra.model]);
+    const data = registry.readRegistry();
+    assert.strictEqual(data.models.find((m) => m.id === data.routes.chat.modelId).model, profile.LOCAL_MODELS.medium.model, "더 받아도 기본은 그대로");
+    assert.ok((await call("GET", "/ai")).body.list.some((r) => r.name === extra.model && r.modelId));
+  });
+  await check("대화창의 두뇌 고르기 목록: 받아 둔 두뇌와 바깥 AI 의 모델 — 작업 반장 · 검색용은 없다", async () => {
+    const brains = await require("./index").brainChoices();
+    assert.ok(brains.some((b) => b.where === "local" && b.name === profile.LOCAL_MODELS.medium.model));
+    assert.ok(brains.some((b) => b.where === "external"));
+    assert.ok(!brains.some((b) => b.name === "gemma4:12b" || b.name === profile.LOCAL_EMBEDDING_MODEL));
+    assert.ok(brains.every((b) => b.id && b.name && b.note));
   });
   await check("이미 받은 모델은 다시 받지 않는다 / 검색용 모델은 바꾸지 않는다", async () => {
     pulled.length = 0;
@@ -288,7 +356,7 @@ async function main() {
     assert.strictEqual(data.routes.chat.modelId, ext.body.modelId, "가져온 AI 가 기본으로 남는다");
     assert.ok(data.models.some((x) => x.model === profile.LOCAL_MODELS.medium.model), "받은 모델은 등록되어 있다");
   });
-  // ---- 인터넷 검색: 키 하나로 연결
+  // ---- 인터넷 검색: 따로 연결하지 않는다 — 검색할 줄 아는 바깥 AI 가 있으면 저절로 켜진다
   const websearch = require("../integrations/connectors/websearch");
   const integrationStore = require("../integrations/store");
   const { ConnectorError } = require("../integrations/http");
@@ -299,55 +367,64 @@ async function main() {
     searchCalls.push({ provider: ctx.config.provider, key: ctx.secrets.apiKey, query, limit });
     return searchBehaviour(ctx);
   };
-  await check("검색: 처음에는 연결되지 않았다고 알려 준다", async () => {
+  const llmGateway = require("../llm/gateway");
+  const realSupport = llmGateway.webSearchSupport;
+  const searchTools = () => integrationStore.listIntegrations().filter((i) => i.type === "websearch");
+  const claude = { available: true, provider: "anthropic", providerLabel: "Anthropic Claude", connectionName: "Claude", model: "Claude Haiku", feeUsd: 0.01 };
+  await check("검색: 검색할 줄 아는 AI 가 없으면 아무것도 만들지 않는다", async () => {
+    llmGateway.webSearchSupport = () => ({ available: false });
     const res = await call("GET", "/search");
     assert.strictEqual(res.body.connected, false);
-    assert.ok(res.body.providers.some((x) => x.id === "tavily" && x.signupUrl));
-    // 한국어 질문이 대부분이라 다음 검색을 맨 앞에 보여 준다
-    assert.strictEqual(res.body.providers[0].id, "kakao");
-    assert.ok(res.body.providers[0].steps.length >= 2 && res.body.providers[0].signupUrl.includes("developers.kakao.com"));
+    assert.strictEqual(res.body.ai.available, false);
+    assert.strictEqual(res.body.providers, undefined, "검색 서비스를 고르게 하지 않는다");
+    assert.strictEqual(searchTools().length, 0);
   });
-  await check("검색: 틀린 키는 저장하지 않고 쉬운 말로 알려 준다", async () => {
+  await check("검색: 검색할 줄 아는 AI 가 있으면 저절로 켜진다 (두 번 만들지 않는다)", async () => {
+    llmGateway.webSearchSupport = () => claude;
+    const res = await call("GET", "/search");
+    assert.strictEqual(res.body.connected, true);
+    assert.strictEqual(res.body.provider, "ai");
+    assert.strictEqual(res.body.enabled, true);
+    await call("GET", "/");
+    await call("GET", "/search");
+    assert.strictEqual(searchTools().length, 1);
+    assert.ok(!integrationStore.toRuntime(searchTools()[0]).secrets.apiKey);
+    assert.strictEqual((await call("POST", "/search/test")).status, 200);
+    assert.strictEqual(searchCalls[searchCalls.length - 1].provider, "ai");
+  });
+  await check("검색: 그 AI 가 없어지면 끄고, 돌아오면 다시 켠다", async () => {
+    llmGateway.webSearchSupport = () => ({ available: false });
+    assert.strictEqual((await call("GET", "/search")).body.enabled, false);
+    llmGateway.webSearchSupport = () => claude;
+    assert.strictEqual((await call("GET", "/search")).body.enabled, true);
+  });
+  await check("검색: 사람이 끈 것은 다시 켜지 않는다", async () => {
+    await integrationStore.setEnabled(searchTools()[0].id, false);
+    assert.strictEqual((await call("GET", "/search")).body.enabled, false);
+    // AI 가 나갔다 들어와도 사람이 끈 것은 그대로다
+    llmGateway.webSearchSupport = () => ({ available: false });
+    await call("GET", "/search");
+    llmGateway.webSearchSupport = () => claude;
+    assert.strictEqual((await call("GET", "/search")).body.enabled, false);
+    await integrationStore.setEnabled(searchTools()[0].id, true);
+  });
+  await check("검색: 예전에 키로 연결해 둔 검색은 건드리지 않는다", async () => {
+    const before = searchTools()[0];
+    await integrationStore.updateIntegration(before.id, { name: before.name, config: { provider: "tavily", endpoint: "" }, secrets: { apiKey: "tvly-old" } });
+    llmGateway.webSearchSupport = () => ({ available: false });
+    const res = await call("GET", "/search");
+    assert.strictEqual(res.body.provider, "tavily");
+    assert.strictEqual(res.body.enabled, true, "AI 가 없어도 키로 하는 검색은 된다");
     searchBehaviour = () => {
       throw new ConnectorError("Tavily search failed (401): Unauthorized", { status: 401 });
     };
-    const res = await call("POST", "/search", { provider: "tavily", apiKey: "tvly-wrong" });
-    assert.strictEqual(res.status, 400, JSON.stringify(res.body));
-    assert.ok(/키가 맞지 않/.test(res.body.error), res.body.error);
-    assert.strictEqual(integrationStore.listIntegrations().filter((i) => i.type === "websearch").length, 0);
-  });
-  await check("검색: 맞는 키면 실제로 한 번 찾아본 뒤 연결을 만든다", async () => {
-    searchBehaviour = () => [{ title: "t", url: "https://example.com", snippet: "s" }];
-    searchCalls = [];
-    const res = await call("POST", "/search", { provider: "tavily", apiKey: "  tvly-good  " });
-    assert.strictEqual(res.status, 200, JSON.stringify(res.body));
-    assert.strictEqual(res.body.connected, true);
-    assert.strictEqual(res.body.provider, "tavily");
-    assert.strictEqual(searchCalls[0].key, "tvly-good");
-    const saved = integrationStore.listIntegrations().filter((i) => i.type === "websearch");
-    assert.strictEqual(saved.length, 1);
-    assert.strictEqual(saved[0].config.provider, "tavily");
-    assert.ok(!JSON.stringify(res.body).includes("tvly-good"), "응답에 키가 있으면 안 된다");
-    assert.strictEqual(integrationStore.toRuntime(saved[0]).secrets.apiKey, "tvly-good");
-  });
-  await check("검색: 주소가 틀린 예전 연결은 새로 만들지 않고 그 연결을 고친다", async () => {
-    const before = integrationStore.listIntegrations().find((i) => i.type === "websearch");
-    await integrationStore.updateIntegration(before.id, { name: before.name, config: { provider: "searxng", endpoint: "https://www.google.com/search" } });
-    searchBehaviour = (ctx) => {
-      if (ctx.config.provider === "searxng") throw new ConnectorError("redirected", { status: 301 });
-      return [];
-    };
     const broken = await call("POST", "/search/test");
     assert.strictEqual(broken.status, 400);
-    assert.ok(/주소가 맞지 않/.test(broken.body.error), broken.body.error);
-    const res = await call("POST", "/search", { provider: "tavily", apiKey: "tvly-second" });
-    assert.strictEqual(res.status, 200, JSON.stringify(res.body));
-    const after = integrationStore.listIntegrations().filter((i) => i.type === "websearch");
-    assert.strictEqual(after.length, 1);
-    assert.strictEqual(after[0].id, before.id);
-    assert.strictEqual(after[0].config.provider, "tavily");
-    assert.ok(!after[0].config.endpoint, "예전 주소가 남으면 안 된다");
-    assert.strictEqual((await call("POST", "/search/test")).status, 200);
+    assert.ok(/키가 맞지 않/.test(broken.body.error), broken.body.error);
+    searchBehaviour = () => [{ title: "t", url: "https://example.com", snippet: "s" }];
+    await integrationStore.updateIntegration(before.id, { name: before.name, config: { provider: "ai", endpoint: "" }, clearSecrets: ["apiKey"] });
+    llmGateway.webSearchSupport = () => claude;
+    await call("GET", "/search");
   });
   await check("검색: 실패한 까닭을 사람이 읽을 말로 바꾼다", async () => {
     const say = (status, message) => websearch.internals.plainFailure(new ConnectorError(message || "x", { status }), "tavily");
@@ -356,30 +433,6 @@ async function main() {
     assert.ok(/횟수를 다 썼/.test(say(432)));
     assert.ok(/조금 뒤에/.test(say(429)));
     assert.ok(/인터넷 연결/.test(say(undefined, "Could not reach Tavily at https://api.tavily.com (ENOTFOUND)")));
-  });
-  // ---- 바깥 AI 의 검색: 키 없이
-  const llmGateway = require("../llm/gateway");
-  const realSupport = llmGateway.webSearchSupport;
-  await check("검색: 검색할 줄 아는 AI 가 없으면 'AI 의 검색' 은 고를 수 없다", async () => {
-    llmGateway.webSearchSupport = () => ({ available: false });
-    assert.strictEqual((await call("GET", "/search")).body.ai.available, false);
-    const res = await call("POST", "/search", { provider: "ai" });
-    assert.strictEqual(res.status, 400);
-    assert.ok(/Claude 를 먼저 연결/.test(res.body.error), res.body.error);
-  });
-  await check("검색: Claude 가 연결되어 있으면 키 없이 켜고, 예전 검색 키는 지운다", async () => {
-    llmGateway.webSearchSupport = () => ({ available: true, provider: "anthropic", providerLabel: "Anthropic Claude", connectionName: "Claude", model: "Claude Haiku", feeUsd: 0.01 });
-    searchBehaviour = () => Object.assign([{ title: "t", url: "https://example.com", snippet: "" }], { summary: "정리한 글" });
-    searchCalls = [];
-    const res = await call("POST", "/search", { provider: "ai" });
-    assert.strictEqual(res.status, 200, JSON.stringify(res.body));
-    assert.strictEqual(res.body.provider, "ai");
-    assert.strictEqual(res.body.ai.available, true);
-    assert.strictEqual(searchCalls[0].provider, "ai");
-    const saved = integrationStore.listIntegrations().filter((i) => i.type === "websearch");
-    assert.strictEqual(saved.length, 1);
-    assert.strictEqual(saved[0].config.provider, "ai");
-    assert.ok(!integrationStore.toRuntime(saved[0]).secrets.apiKey, "쓰지 않는 키가 남으면 안 된다");
   });
   await check("검색: AI 가 정리한 글이 도구 결과에 실린다", async () => {
     const saved = integrationStore.listIntegrations().find((i) => i.type === "websearch");
@@ -421,7 +474,7 @@ async function main() {
   });
   await check("감사 로그에 남는다", async () => {
     assert.ok(events.includes("easy.ai.disconnected"));
-    assert.ok(events.includes("easy.search.connected"));
+    assert.ok(events.includes("easy.search.auto"));
     assert.ok(events.includes("easy.ai.external"));
     assert.ok(events.includes("easy.ai.local"));
   });

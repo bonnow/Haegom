@@ -93,8 +93,21 @@ async function fromOutside(user, { run } = {}) {
       return null;
     }
   };
+  // 오늘 일정은 본인이 연결한 **모든** 캘린더에서 읽는다 (agent/linkedCalendars.js) — flow 는 연결 하나만 본다.
+  //   (run 을 넘겨받은 점검에서는 예전처럼 flow 로 읽는다)
+  const todayEvents = run
+    ? safe("office_schedule", { days: 1 }, (d) => (d.events && Array.isArray(d.events.events) ? d.events.events : null))
+    : (async () => {
+        try {
+          const dayStart = calendar._internals.parseWhen(localParts(new Date()).ymd).date;
+          const out = await require("./linkedCalendars").list(user, { from: dayStart, to: new Date(dayStart.getTime() + 24 * 60 * 60 * 1000) });
+          return out.from.length || out.events.length ? out.events : null;
+        } catch {
+          return null;
+        }
+      })();
   const both = Promise.all([
-    safe("office_schedule", { days: 1 }, (d) => (d.events && Array.isArray(d.events.events) ? d.events.events : null)),
+    todayEvents,
     safe("office_unread_mail", { days: 2 }, (d) => (d.search && Array.isArray(d.search.messages) ? d.search.messages.length : null)),
   ]);
   const late = new Promise((resolve) => setTimeout(() => resolve([null, null]), OUTSIDE_MS).unref());

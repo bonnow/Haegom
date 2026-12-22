@@ -69,6 +69,22 @@ function sameText(a, b) {
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
+// Google 이 돌려준 오류를 까닭별로 나눈다 (화면의 문구는 frontend/src/portal/MailCard.jsx 의 ERRORS)
+//   api_off   Google Cloud 프로젝트에서 Gmail API 를 켜지 않았다
+//   client    클라이언트 ID · 보안 비밀이 맞지 않는다
+//   redirect  돌아올 주소가 Google 에 등록한 것과 다르다
+//   grant     받은 코드를 쓸 수 없다 (이미 썼거나 시간이 지났다) — 다시 누르면 된다
+//   blocked   이 PC 의 나가는 주소 정책이 Google 을 막았다
+function whyFailed(err) {
+  const text = String((err && err.message) || "");
+  if (/has not been used in project|is disabled|accessNotConfigured|SERVICE_DISABLED|API has not been (used|enabled)/i.test(text)) return "api_off";
+  if (/invalid_client|unauthorized_client|client secret|deleted_client/i.test(text)) return "client";
+  if (/redirect_uri_mismatch|redirect_uri/i.test(text)) return "redirect";
+  if (/invalid_grant/i.test(text)) return "grant";
+  if (/not allowed|allowlist|허용 목록|차단|blocked by/i.test(text)) return "blocked";
+  return "google";
+}
+
 function createRouter() {
   const router = express.Router();
 
@@ -160,7 +176,8 @@ function createRouter() {
       res.redirect(withParam(returnTo, "connected", "google"));
     } catch (err) {
       console.warn("[Haegom][easy] Google 연결 실패:", err.message);
-      fail("google", String(err.message || "").slice(0, 120));
+      // "잠시 뒤에 다시" 로 뭉뚱그리면 고칠 수 없다 — 우리 쪽 설정이 틀린 것은 무엇이 틀렸는지 말한다
+      fail(whyFailed(err), String(err.message || "").slice(0, 200));
     }
   });
 
@@ -189,4 +206,4 @@ async function removeOf(username) {
   google._internals.tokenCache.clear();
 }
 
-module.exports = { createRouter, removeOf, CALLBACK_PATH, _internals: { safeReturnTo, redirectUri, canConnectHere } };
+module.exports = { whyFailed, createRouter, removeOf, CALLBACK_PATH, _internals: { safeReturnTo, redirectUri, canConnectHere } };

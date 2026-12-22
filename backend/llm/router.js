@@ -1,7 +1,9 @@
 // ==========================================
 // 해곰이 질문마다 어느 AI 에게 맡길지 정한다 (2026-12, docs/internal/big-picture.md › AI)
 //
-//   사용자는 "기본 AI" 를 고르지 않는다. 가진 AI 를 연결만 하고, 여기서 정한다.
+//   가진 AI 를 연결만 하면 여기서 정한다. 기본 AI (routes.chat) 는 AI 목록에서 고를 수 있다 (2026-12-21 주인 결정):
+//     기본이 이 PC 의 모델이면 — 그 모델이 이 PC 의 답을 맡고, 아래 순서대로 버거운 일만 바깥으로 나간다
+//     기본이 바깥 AI 면 — 그 AI 가 먼저 답한다 (밖으로 내보내면 안 되는 일은 그래도 이 PC 가 한다)
 //     1. 질문을 가린다 — 간단한가 복잡한가 (규칙으로. 작은 AI 에게 물어보지 않는다: 틀려도 티가 안 나서)
 //     2. 이 PC 의 AI 가 그 정도를 할 수 있는가 — 미리 재 둔 표로 (AI 가 스스로 판단하지 않는다)
 //     3. 할 수 있으면 이 PC 먼저, 아니면 연결된 바깥 AI 먼저. 나머지는 실패했을 때 넘어갈 순서로 뒤에 둔다
@@ -17,7 +19,9 @@ const registry = require("./registry");
 //   0 = 다른 AI 가 없을 때만, 1 = 간단한 것, 2 = 보통까지, 3 = 복잡한 것까지
 const LOCAL_ABILITY = [
   { match: /gpt-oss:120b/i, level: 3, note: "큰 모델" },
-  { match: /gpt-oss/i, level: 2, note: "사무 문제 20/20" },
+  { match: /gpt-oss/i, level: 2, note: "사무 문제 46/50 (2026-12-21) — 새로 권하지는 않는다" },
+  // 2026-12-21 · M5 Pro 48GB · 50문제: gemma4:26b 48/50 (평균 4.2초) · qwen3.5:27b 49/50 (10.4초)
+  { match: /gemma4:(26|31)b|qwen3\.5:27b/i, level: 2, note: "사무 문제 48/50 이상" },
   { match: /gemma4:(12|27)b|gemma3:27b|mistral-small|qwen3:(14|30|32)b/i, level: 1, note: "되지만 느리다" },
   { match: /./, level: 0, note: "한국어가 약하다" },
 ];
@@ -29,9 +33,8 @@ function localAbility(modelName) {
   return hit ? hit.level : 0;
 }
 
-// 바깥 AI 모델의 급 — 복잡한 일에는 좋은 쪽, 간단한 일에는 싼 쪽을 먼저
-const CHEAP = /haiku|mini|flash|nano|lite|fast/i;
-const SMART = /opus|sonnet|gpt-5(?![\w.-]*(mini|nano))|\bpro\b|-pro|grok-4(?![\w.-]*fast)/i;
+// 바깥 AI 모델의 급 — 복잡한 일에는 좋은 쪽, 간단한 일에는 싼 쪽을 먼저 (급은 llm/tiers.js 한 곳에서 정한다)
+const tiers = require("./tiers");
 
 // ------------------------------------------
 // 질문 가리기
@@ -113,9 +116,7 @@ function chatCandidates(data) {
 
 function externalRank(candidate, level, preferredId) {
   const name = candidate.model.model;
-  let score = 0;
-  if (level >= 2) score += SMART.test(name) ? 2 : CHEAP.test(name) ? 0 : 1;
-  else score += CHEAP.test(name) ? 2 : SMART.test(name) ? 0 : 1;
+  let score = tiers.rank(name, level);
   if (candidate.model.id === preferredId) score += 0.5; // 같은 급이면 관리자가 마지막에 연결한 것
   return score;
 }
@@ -138,7 +139,7 @@ function describe(candidate) {
  * @param {{ question: string, messages?: object[], localOnly?: boolean }} input
  * @returns {{ mode, order: string[], first, level, label, reasons, why }}
  */
-function plan({ question, messages = [], localOnly = false, steps = null, plannerId = null } = {}) {
+function plan({ question, messages = [], localOnly = false, steps = null, plannerId = null, pick = null } = {}) {
   if (!registry.registryExists()) return { mode: "auto", order: [], first: null, level: 0, label: LEVEL_NAMES[0], reasons: [], why: "no_registry" };
   const data = registry.readRegistry();
   const mode = routingMode(data);
@@ -157,8 +158,17 @@ function plan({ question, messages = [], localOnly = false, steps = null, planne
     .filter((c) => !c.external)
     .sort((a, b) => b.ability - a.ability || Number(b.model.id === preferredId) - Number(a.model.id === preferredId));
   // 작업 반장이 있는 설치에서는 이 PC 의 답도 반장 모델이 한다 (반장이 이번에 실패했어도) — 모델 두 개를 번갈아 올리면 그때마다 수십 초가 든다
-  const local = (plannerId && locals.find((c) => c.model.id === plannerId)) || locals[0] || null;
-  const externals = all.filter((c) => c.external).sort((a, b) => externalRank(b, judged.level, preferredId) - externalRank(a, judged.level, preferredId));
+  //   단, 주인이 기본 AI 로 이 PC 의 모델을 직접 골라 두었으면(routing.defaultModelId) 그 모델이 답한다
+  const preferred = byId(data.routing && data.routing.defaultModelId) || null;
+  const local = (preferred && !preferred.external && preferred) || (plannerId && locals.find((c) => c.model.id === plannerId)) || locals[0] || null;
+  const defaultOutside = preferred && preferred.external ? preferred.connection.id : null;
+  const externals = all
+    .filter((c) => c.external)
+    .sort(
+      (a, b) =>
+        Number(b.connection.id === defaultOutside) - Number(a.connection.id === defaultOutside) ||
+        externalRank(b, judged.level, preferredId) - externalRank(a, judged.level, preferredId)
+    );
 
   let ordered;
   let why;
@@ -171,6 +181,19 @@ function plan({ question, messages = [], localOnly = false, steps = null, planne
   } else if (!externals.length) {
     ordered = [local];
     why = "no_external";
+  } else if (pick && byId(pick)) {
+    // 사람이 이번 질문에 쓸 두뇌를 직접 골랐다 (대화창의 두뇌 고르기, 2026-12-22) — 그 두뇌가 먼저다.
+    //   바깥 AI 를 골랐으면 이 PC 의 두뇌를 건너뛴다. 고른 두뇌가 실패하면 나머지가 평소 순서로 받는다
+    const chosen = byId(pick);
+    if (Array.isArray(steps) && steps.some((s) => s.tool === "web_search")) judged.needsWeb = true;
+    const rest = [...externals, ...(local ? [local] : [])].filter((c) => c.model.id !== chosen.model.id);
+    ordered = [chosen, ...(chosen.external ? rest : [...rest.filter((c) => c.external)])];
+    why = "picked";
+  } else if (defaultOutside) {
+    // 기본 AI 가 바깥 AI — 그 AI 가 먼저 (간단한 일에는 싼 모델, 어려운 일에는 좋은 모델), 이 PC 는 인터넷이 끊겼을 때를 위해 맨 뒤
+    if (Array.isArray(steps) && steps.some((s) => s.tool === "web_search")) judged.needsWeb = true;
+    ordered = [...externals, local];
+    why = "default_outside";
   } else if (Array.isArray(steps) && steps.length) {
     // 작업 반장이 짠 순서 (llm/planner.js) — 필요한 것이 어디에 있는지로 나눈다.
     //   생각 · 글쓰기, 인터넷, 여러 단계 → 바깥 AI 먼저. 인사나 회사 도구 하나 보고 전하는 일 → 이 PC 먼저

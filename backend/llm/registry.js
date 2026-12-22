@@ -443,14 +443,20 @@ function updateRoutes(input) {
 function updateRouting(input) {
   const mode = input && input.mode;
   const planner = input && input.planner;
-  if (mode === undefined && planner === undefined) throw new RegistryError("바꿀 것이 없어요");
+  // defaultModelId — 주인이 AI 목록에서 직접 고른 기본 AI (llm/router.js). 처음 설치가 정한 routes.chat 과 구별한다
+  const defaultModelId = input && input.defaultModelId;
+  if (mode === undefined && planner === undefined && defaultModelId === undefined) throw new RegistryError("바꿀 것이 없어요");
   if (mode !== undefined && mode !== "auto" && mode !== "fixed") throw new RegistryError("mode 는 'auto' 또는 'fixed' 여야 해요");
   return updateRegistry((registry) => {
     if (planner !== undefined && planner !== "auto" && planner !== "off") {
       const model = registry.models.find((m) => m.id === planner);
       if (!model || !model.capabilities.includes("chat")) throw new RegistryError("작업 반장은 등록된 대화 모델 중에서 골라 주세요");
     }
-    registry.routing = { ...registry.routing, ...(mode !== undefined ? { mode } : {}), ...(planner !== undefined ? { planner } : {}), changedAt: new Date().toISOString() };
+    if (defaultModelId !== undefined && defaultModelId !== null) {
+      const model = registry.models.find((m) => m.id === defaultModelId);
+      if (!model || !model.capabilities.includes("chat")) throw new RegistryError("기본 AI 는 등록된 대화 모델 중에서 골라 주세요");
+    }
+    registry.routing = { ...registry.routing, ...(mode !== undefined ? { mode } : {}), ...(planner !== undefined ? { planner } : {}), ...(defaultModelId !== undefined ? { defaultModelId } : {}), changedAt: new Date().toISOString() };
     return registry.routing;
   });
 }

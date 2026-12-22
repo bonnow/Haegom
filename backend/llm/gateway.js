@@ -94,6 +94,25 @@ function hasFallback(purpose = "chat", order) {
   }
 }
 
+/**
+ * 방금 답한 AI 의 답을 내보낼 수 없을 때(지어낸 답 — agent/runner.js) 넘겨 볼 바깥 AI 가 있는가.
+ *   정해 둔 순서에서 방금 답한 AI 뒤에 있는 바깥 AI 를 앞으로 당긴 새 순서를 돌려준다. 없으면 null.
+ *   순서에 바깥 AI 가 없으면(밖으로 내보내면 안 되는 일 — 이 PC 만) 넘기지 않는다.
+ */
+function outsideAfter(order, answeredId) {
+  if (!Array.isArray(order) || !order.length || !registry.registryExists()) return null;
+  const data = registry.readRegistry();
+  const isOutside = (id) => {
+    const model = data.models.find((m) => m.id === id);
+    const connection = model && data.connections.find((c) => c.id === model.connectionId);
+    return Boolean(connection && registry.isExternal(connection));
+  };
+  const at = order.indexOf(answeredId);
+  const next = order.slice(at + 1).filter((id) => id !== answeredId && isOutside(id));
+  if (!next.length) return null;
+  return [...next, ...order.filter((id) => !next.includes(id))];
+}
+
 async function runWithRoute(purpose, call, { startAt = 0, order } = {}) {
   const candidates = resolveCandidates(purpose, order).slice(startAt);
   if (candidates.length === 0) {
@@ -189,7 +208,7 @@ function searchCandidate() {
     .filter((c) => c.connection && c.model.capabilities.includes("chat") && typeof getProvider(c.connection.type).webSearch === "function");
   if (!usable.length) return null;
   const chatId = data.routes.chat && data.routes.chat.modelId;
-  return usable.find((c) => c.model.id === chatId) || usable.find((c) => /haiku|mini|flash/i.test(c.model.model)) || usable[0];
+  return usable.find((c) => c.model.id === chatId) || usable.find((c) => require("./tiers").isCheap(c.model.model)) || usable[0];
 }
 
 /** 화면용: 바깥 AI 의 검색을 쓸 수 있는가 */
@@ -211,7 +230,7 @@ function webSearchSupport() {
   }
 }
 
-async function webSearch({ query, limit, allowedDomains, blockedDomains }) {
+async function webSearch({ query, limit, allowedDomains, blockedDomains, answerFor = null }) {
   const candidate = searchCandidate();
   if (!candidate) {
     const err = new Error("no AI connection that can search the web");
@@ -219,8 +238,9 @@ async function webSearch({ query, limit, allowedDomains, blockedDomains }) {
     err.code = "no_search_ai";
     throw err;
   }
-  const result = await runOnModel("search", candidate, (provider, connection, model) => provider.webSearch(connection, model, { query, limit, allowedDomains, blockedDomains }));
-  return { results: result.results, summary: result.summary, searches: result.searches, model: result.model };
+  const result = await runOnModel("search", candidate, (provider, connection, model) => provider.webSearch(connection, model, { query, limit, allowedDomains, blockedDomains, answerFor }));
+  // answer: 찾아본 AI 가 답까지 썼을 때 (answerFor 를 줬을 때만). modelId 는 "누가 답했는지" 에 쓴다
+  return { results: result.results, summary: result.summary, searches: result.searches, model: result.model, ...(result.answer && result.answer.text ? { answer: result.answer, modelId: candidate.model.id } : {}) };
 }
 
 async function embedText(text, purpose = "embedding") {
@@ -248,4 +268,4 @@ async function testModel(modelId, prompt) {
   return { kind: "embedding", dimensions: vector.length, preview: vector.slice(0, 6), usage: result.usage, latencyMs: result.latencyMs };
 }
 
-module.exports = { generate, chat, embedText, testModel, describeRoute, toolCallSupport, hasFallback, webSearch, webSearchSupport };
+module.exports = { generate, chat, embedText, testModel, describeRoute, toolCallSupport, hasFallback, outsideAfter, webSearch, webSearchSupport };

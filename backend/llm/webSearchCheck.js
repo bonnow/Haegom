@@ -26,6 +26,14 @@ const server = http.createServer((req, res) => {
     seen.push({ url: req.url, key: req.headers["x-api-key"], body });
     const out = typeof reply === "function" ? reply(body, seen.length) : reply;
     res.statusCode = out.status || 200;
+    // raw: 쓰는 대로 보내는 응답 (조각을 따로따로 보낸다 — 조각이 글자 중간에서 끊겨도 되는지 같이 본다)
+    if (out.raw) {
+      res.setHeader("Content-Type", out.type || "text/event-stream");
+      const bytes = Buffer.from(out.raw, "utf8");
+      const step = out.step || 37;
+      for (let i = 0; i < bytes.length; i += step) res.write(bytes.subarray(i, i + step));
+      return res.end();
+    }
     res.setHeader("Content-Type", "application/json");
     res.end(JSON.stringify(out.body));
   });
@@ -132,6 +140,144 @@ async function check(name, fn) {
       () => anthropic.webSearch(connection, model, { query: "q" }),
       (err) => /웹 검색이 꺼져/.test(websearch.internals.plainFailure(err, "ai"))
     );
+  });
+
+  await check("답까지 쓰게 하면: 질문을 그대로 묻고, 찾기 전에 한 말은 빼고, 인용한 곳에 출처 자리를 넣는다", async () => {
+    reply = { body: SEARCHED };
+    seen.length = 0;
+    const out = await anthropic.webSearch(connection, model, { query: "Perth weather today", answerFor: { question: "퍼스 날씨 알려줘", style: "짧게 말해요", today: "2026년 12월 22일 화요일" } });
+    const sent = seen[0].body;
+    assert.ok(/shown to them as the answer/.test(sent.system) && sent.system.includes("짧게 말해요") && sent.system.includes("2026년 12월 22일"));
+    assert.ok(sent.messages[0].content.startsWith("퍼스 날씨 알려줘") && sent.messages[0].content.includes("Perth weather today"));
+    assert.strictEqual(out.answer.text, "오늘 퍼스는 맑고 최고 31도예요.\u27e60\u27e7");
+    assert.deepStrictEqual(out.answer.urls, ["https://www.bom.gov.au/wa/forecasts/perth.shtml"]);
+    assert.ok(!out.answer.text.includes("찾아볼게요"));
+    // 답을 맡기지 않았을 때는 예전 그대로다
+    const plain = await anthropic.webSearch(connection, model, { query: "Perth weather today" });
+    assert.strictEqual(plain.answer, undefined);
+    assert.ok(/search step/.test(seen[1].body.system));
+  });
+
+  // ---------- 쓰는 대로 받기 ----------
+  const progress = require("../lib/progress");
+  const sse = (events) => events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join("");
+  const listen = async (fn) => {
+    const got = [];
+    const out = await progress.run((e) => got.push(e), fn);
+    return { out, got, text: got.filter((e) => e.type === "delta").map((e) => e.text).join("") };
+  };
+
+  await check("대화: 쓰는 대로 내보내고, 끝나면 예전과 같은 모양으로 돌려준다 (도구 호출 포함)", async () => {
+    reply = {
+      raw: sse([
+        { type: "message_start", message: { usage: { input_tokens: 50, output_tokens: 1 } } },
+        { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+        { type: "ping" },
+        { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "안녕하세요, 오늘 일정은 " } },
+        { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "회의 두 개예요. 첫 회의는 10시에 시작해요." } },
+        { type: "content_block_stop", index: 0 },
+        { type: "content_block_start", index: 1, content_block: { type: "tool_use", id: "toolu_1", name: "cal__list", input: {} } },
+        { type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: '{"day":"2026' } },
+        { type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: '-12-22"}' } },
+        { type: "content_block_stop", index: 1 },
+        { type: "message_delta", delta: { stop_reason: "tool_use" }, usage: { output_tokens: 40 } },
+        { type: "message_stop" },
+      ]),
+    };
+    seen.length = 0;
+    const { out, text } = await listen(() => anthropic.chat(connection, model, { messages: [{ role: "user", content: "오늘 일정" }], tools: [], options: { live: true } }));
+    assert.strictEqual(seen[0].body.stream, true);
+    assert.strictEqual(out.text, "안녕하세요, 오늘 일정은 회의 두 개예요. 첫 회의는 10시에 시작해요.");
+    assert.strictEqual(text, out.text, "화면에 간 글자가 답과 같아야 한다");
+    assert.deepStrictEqual(out.toolCalls, [{ id: "toolu_1", name: "cal__list", arguments: { day: "2026-12-22" } }]);
+    assert.deepStrictEqual(out.usage, { promptTokens: 50, completionTokens: 40 });
+  });
+
+  await check("대화: 듣는 화면이 없거나 보일 답이 아니면 예전 방식으로 부른다", async () => {
+    reply = { body: { content: [{ type: "text", text: "네." }], usage: { input_tokens: 1, output_tokens: 1 } } };
+    seen.length = 0;
+    await anthropic.chat(connection, model, { messages: [{ role: "user", content: "x" }], tools: [], options: { live: true } });
+    const { got } = await listen(() => anthropic.chat(connection, model, { messages: [{ role: "user", content: "x" }], tools: [], options: {} }));
+    assert.ok(!seen[0].body.stream && !seen[1].body.stream);
+    assert.strictEqual(got.length, 0);
+  });
+
+  await check("대화: 쓰는 도중의 오류는 오류로 알리고, 오류 응답은 예전과 같은 말로 알린다", async () => {
+    reply = { raw: sse([{ type: "message_start", message: { usage: {} } }, { type: "error", error: { type: "overloaded_error", message: "Overloaded" } }]) };
+    await assert.rejects(() => listen(() => anthropic.chat(connection, model, { messages: [{ role: "user", content: "x" }], tools: [], options: { live: true } })), (err) => err.retryable === true && /Overloaded/.test(err.message));
+    reply = { status: 401, body: { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } } };
+    await assert.rejects(() => listen(() => anthropic.chat(connection, model, { messages: [{ role: "user", content: "x" }], tools: [], options: { live: true } })), (err) => err.status === 401 && /API key/.test(err.message));
+  });
+
+  await check("답까지 쓰는 검색: 찾기 전의 말은 보여 주지 않고, 찾은 뒤의 답만 쓰는 대로 보여 준다", async () => {
+    reply = {
+      raw: sse([
+        { type: "message_start", message: { usage: { input_tokens: 10 } } },
+        { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+        { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "퍼스 날씨를 찾아볼게요. 잠시만 기다려 주세요." } },
+        { type: "content_block_stop", index: 0 },
+        { type: "content_block_start", index: 1, content_block: { type: "server_tool_use", id: "srv1", name: "web_search", input: {} } },
+        { type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: '{"query":"Perth weather today"}' } },
+        { type: "content_block_stop", index: 1 },
+        { type: "content_block_start", index: 2, content_block: { type: "web_search_tool_result", tool_use_id: "srv1", content: [{ type: "web_search_result", url: "https://www.bom.gov.au/wa/forecasts/perth.shtml", title: "Perth Forecast", encrypted_content: "x" }] } },
+        { type: "content_block_stop", index: 2 },
+        { type: "content_block_start", index: 3, content_block: { type: "text", text: "", citations: [] } },
+        { type: "content_block_delta", index: 3, delta: { type: "citations_delta", citation: { type: "web_search_result_location", url: "https://www.bom.gov.au/wa/forecasts/perth.shtml", title: "Perth Forecast", cited_text: "Sunny. Max 31." } } },
+        { type: "content_block_delta", index: 3, delta: { type: "text_delta", text: "오늘 퍼스는 맑고 최고 31도예요. " } },
+        { type: "content_block_delta", index: 3, delta: { type: "text_delta", text: "자외선이 강해요." } },
+        { type: "content_block_stop", index: 3 },
+        { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 30, server_tool_use: { web_search_requests: 1 } } },
+        { type: "message_stop" },
+      ]),
+      step: 11,
+    };
+    const { out, got, text } = await listen(() => anthropic.webSearch(connection, model, { query: "Perth weather today", answerFor: { question: "퍼스 날씨 알려줘" } }));
+    assert.strictEqual(text, "오늘 퍼스는 맑고 최고 31도예요. 자외선이 강해요.");
+    assert.ok(!text.includes("찾아볼게요"));
+    assert.strictEqual(out.answer.text, "오늘 퍼스는 맑고 최고 31도예요. 자외선이 강해요.\u27e60\u27e7");
+    assert.strictEqual(out.searches, 1);
+    assert.strictEqual(out.results[0].snippet, "Sunny. Max 31.");
+    assert.ok(got.some((e) => e.type === "stage" && e.kind === "search" && e.label === "Perth weather today"));
+    assert.ok(got.some((e) => e.type === "stage" && e.kind === "write"));
+  });
+
+  await check("표시만 쓰고 끝난 답은 화면에 번쩍이지 않는다 (처음 몇 자는 모았다가 내보낸다)", async () => {
+    const got = [];
+    await progress.run((e) => got.push(e), async () => {
+      progress.emit({ type: "delta", text: "[[NEED" });
+      progress.emit({ type: "delta", text: "_TOOLS]]" });
+      progress.emit({ type: "reset" });
+      progress.emit({ type: "delta", text: "네, " });
+      progress.emit({ type: "delta", text: "오늘은 화요일이고 동지예요." });
+      progress.emit({ type: "delta", text: " 좋은 하루 보내세요." });
+    });
+    assert.ok(got.length >= 1 && got.every((e) => e.type === "delta"), "지울 것이 없으면 지우라는 말도 보내지 않는다");
+    assert.strictEqual(got.map((e) => e.text).join(""), "네, 오늘은 화요일이고 동지예요. 좋은 하루 보내세요.");
+  });
+
+  await check("이 PC 의 AI: 쓰는 대로 내보내고 통계는 마지막 조각에서 받는다", async () => {
+    const ollama = require("./providers/ollama");
+    const lines = [
+      { message: { role: "assistant", content: "서울은 " }, done: false },
+      { message: { role: "assistant", content: "맑아요. 한글이 조각 사이에서 끊겨도 돼요." }, done: false },
+      { message: { role: "assistant", content: "", tool_calls: [{ function: { name: "cal__list", arguments: { day: "today" } } }] }, done: false },
+      { message: { role: "assistant", content: "" }, done: true, done_reason: "stop", prompt_eval_count: 700, eval_count: 20, eval_duration: 2e9, load_duration: 1e6, prompt_eval_duration: 3e8, total_duration: 3e9 },
+    ];
+    reply = { raw: lines.map((l) => JSON.stringify(l)).join("\n") + "\n", type: "application/x-ndjson", step: 5 };
+    seen.length = 0;
+    const local = { name: "내장 Ollama", baseUrl: connection.baseUrl, timeoutMs: 5000 };
+    const { out, text } = await listen(() => ollama.chat(local, { model: "gemma4:26b", options: { numCtx: 8192 } }, { messages: [{ role: "user", content: "서울 날씨" }], tools: [], options: { live: true } }));
+    assert.strictEqual(seen[0].body.stream, true);
+    assert.strictEqual(out.text, "서울은 맑아요. 한글이 조각 사이에서 끊겨도 돼요.");
+    assert.strictEqual(text, out.text);
+    assert.strictEqual(out.toolCalls[0].name, "cal__list");
+    assert.strictEqual(out.usage.completionTokens, 20);
+    assert.strictEqual(out.timing.writeMs, 2000);
+    // 작업 반장처럼 모양을 정해 준 답은 내보내지 않는다
+    reply = { body: { message: { content: "{}" }, done: true } };
+    const quiet = await listen(() => ollama.chat(local, { model: "gemma4:12b", options: { numCtx: 8192 } }, { messages: [{ role: "user", content: "x" }], tools: [], options: { live: true, format: { type: "object" } } }));
+    assert.strictEqual(quiet.got.length, 0);
+    assert.strictEqual(seen[1].body.stream, false);
   });
 
   server.close();

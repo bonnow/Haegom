@@ -73,6 +73,14 @@ export default function DevicesCard() {
       {link ? (
         <div className="easy-invite-link" role="status">
           <h3>새 기기로 이 QR 을 찍어 주세요</h3>
+          {/* 지금 이 PC · 이 브라우저를 밖 주소에서도 쓰려면 QR 을 찍을 수 없다 — 링크를 바로 연다 (밖 주소는 같은 PC 라도 따로 등록해야 한다) */}
+          <p className="adm-help">
+            지금 쓰는 이 브라우저를 등록하려면{' '}
+            <a href={link.link} target="_blank" rel="noreferrer">
+              여기를 눌러 바로 여세요
+            </a>
+            .
+          </p>
           <div className="easy-lan-open">
             {link.qr && <img className="easy-lan-qr" src={link.qr} alt="기기 등록 링크로 가는 QR 코드" width="168" height="168" />}
             <div className="easy-lan-how">

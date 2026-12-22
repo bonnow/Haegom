@@ -43,7 +43,7 @@ function SettingsCard({ settings, chatModels, onSaved }) {
     <form className="adm-card" onSubmit={handleSave}>
       <div className="adm-card-header">
         <div>
-          <h3 className="adm-card-title">해곰이 일하는 방식</h3>
+          <h3 className="adm-card-title">말투 · 일하는 방식</h3>
           <p className="adm-card-desc">
             {model ? (
               <>
@@ -94,7 +94,7 @@ function SettingsCard({ settings, chatModels, onSaved }) {
   );
 }
 
-// "쓰고 있는 동작" 과 "해곰 써 보기" 는 뺐다 (2026-12-14): 동작은 연결 › 플로우 · 동작에 이미 있고, 써 보기는 해곰 대화 화면 그 자체다.
+// "쓰고 있는 동작" 과 "해곰 써 보기" 는 뺐다 (2026-12-14): 동작은 연결 › 해곰이 할 수 있는 일에 이미 있고, 써 보기는 해곰 대화 화면 그 자체다.
 export default function AssistantPage() {
   const [data, setData] = useState(null);
   const [loadError, setLoadError] = useState('');
@@ -113,7 +113,7 @@ export default function AssistantPage() {
   return (
     <div className="adm-page">
       <header className="adm-page-header">
-        <h2 className="adm-page-title">해곰이 일하는 방식</h2>
+        <h2 className="adm-page-title">말투 · 일하는 방식</h2>
         <p className="adm-page-desc">
           해곰은 질문을 읽고, 어떤 도구를 부를지 정하고, 연결한 시스템이 돌려준 내용으로 답해요.
         </p>

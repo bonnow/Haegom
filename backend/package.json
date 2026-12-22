@@ -32,6 +32,8 @@
     "router:check": "node llm/routerCheck.js",
     "planner:check": "node llm/plannerCheck.js",
     "routines:check": "node agent/routinesCheck.js",
+    "linked:check": "node agent/linkedCalendarsCheck.js",
+    "updates:check": "node system/updatesCheck.js",
     "profile:check": "node agent/profileCheck.js",
     "memory:check": "node agent/memoryCheck.js",
     "temp:check": "node agent/tempChatCheck.js",

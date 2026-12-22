@@ -27,24 +27,28 @@ check("16GB · GPU 없음 → 가벼운 모델", () => {
   assert.deepStrictEqual(t.alternatives, []);
 });
 check("GPU 없으면 메모리가 많아도 큰 모델을 권하지 않는다", () => {
-  assert.strictEqual(tierOf({ totalMemGb: 63, platform: "linux", arch: "x64" }), "medium");
+  assert.strictEqual(tierOf({ totalMemGb: 63, platform: "linux", arch: "x64" }), "small");
   assert.strictEqual(tierOf({ totalMemGb: 24, platform: "win32", arch: "x64" }), "small");
 });
 check("애플 실리콘은 메모리만큼 올라간다", () => {
   // 8GB 맥에는 한국어가 되는 가장 작은 모델(약 8GB)도 안 들어간다
   assert.strictEqual(tierOf({ totalMemGb: 8, platform: "darwin", arch: "arm64" }), "none");
-  assert.strictEqual(tierOf({ totalMemGb: 16, platform: "darwin", arch: "arm64" }), "medium");
-  assert.strictEqual(tierOf({ totalMemGb: 18, platform: "darwin", arch: "arm64" }), "medium");
+  // 표준 모델(gemma4:26b, 약 17GB)은 16 · 18GB 에 안 들어간다 — 가벼운 모델
+  assert.strictEqual(tierOf({ totalMemGb: 16, platform: "darwin", arch: "arm64" }), "small");
+  assert.strictEqual(tierOf({ totalMemGb: 18, platform: "darwin", arch: "arm64" }), "small");
+  assert.strictEqual(tierOf({ totalMemGb: 24, platform: "darwin", arch: "arm64" }), "medium");
+  assert.strictEqual(tierOf({ totalMemGb: 48, platform: "darwin", arch: "arm64" }), "medium");
   // 64GB 로는 큰 모델(약 65GB)이 넘친다 — 표준 모델을 권한다
   assert.strictEqual(tierOf({ totalMemGb: 64, platform: "darwin", arch: "arm64" }), "medium");
   assert.strictEqual(tierOf({ totalMemGb: 96, platform: "darwin", arch: "arm64" }), "large");
 });
 check("그래픽카드(VRAM) 가 있으면 가속으로 본다", () => {
-  const t = p.hardwareTier({ totalMemGb: 32, platform: "win32", arch: "x64", gpuVramGb: 16 });
+  const t = p.hardwareTier({ totalMemGb: 32, platform: "win32", arch: "x64", gpuVramGb: 24 });
   assert.strictEqual(t.accelerated, true);
   assert.strictEqual(t.tier, "medium");
   assert.deepStrictEqual(t.alternatives.map((a) => a.tier), ["small"]);
-  // 모델이 VRAM 안에 다 들어가야 한다: 12GB 는 가벼운 모델까지
+  // 모델이 VRAM 안에 다 들어가야 한다: 12GB · 16GB 는 가벼운 모델까지
+  assert.strictEqual(tierOf({ totalMemGb: 32, platform: "win32", arch: "x64", gpuVramGb: 16 }), "small");
   assert.strictEqual(tierOf({ totalMemGb: 32, platform: "win32", arch: "x64", gpuVramGb: 12 }), "small");
   // 4GB 짜리 그래픽카드는 가속으로 치지 않는다 → 메모리 기준
   assert.strictEqual(p.hardwareTier({ totalMemGb: 16, platform: "win32", arch: "x64", gpuVramGb: 4 }).accelerated, false);
@@ -77,6 +81,19 @@ check("Anthropic: haiku / sonnet 계열에서 가장 새 것", () => {
   assert.strictEqual(p.pickExternalModel("anthropic", list, "fast"), "claude-haiku-4-5-20251001");
   assert.strictEqual(p.pickExternalModel("anthropic", list, "smart"), "claude-sonnet-4-5-20250929");
 });
+check("OpenAI 6 세대 이름(luna · terra · sol · astra)을 알아본다 — mini · nano 가 없어도 싼 급과 좋은 급을 가린다", () => {
+  const six = m("gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra", "gpt-6-cyber");
+  assert.strictEqual(p.pickExternalModel("openai", six, "fast"), "gpt-6-luna");
+  assert.strictEqual(p.pickExternalModel("openai", six, "smart"), "gpt-6.2-sol");
+  const tiers = require("../llm/tiers");
+  assert.deepStrictEqual(["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"].map(tiers.gradeOf), ["fast", "mid", "smart", "top"]);
+  assert.deepStrictEqual(["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-2"].map(tiers.gradeOf), ["fast", "smart", "top", "top"]);
+  assert.deepStrictEqual(["gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-3.1-pro-preview", "gpt-5-mini", "gpt-5", "acme-chat-1"].map(tiers.gradeOf), ["fast", "mid", "smart", "fast", "smart", null]);
+  // 간단한 일에는 싼 급이, 어려운 일에는 좋은 급이 먼저 — 가장 비싼 급은 어느 쪽에서도 맨 앞이 아니다
+  const order = (level) => ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"].sort((a, b) => tiers.rank(b, level) - tiers.rank(a, level));
+  assert.deepStrictEqual(order(0), ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"]);
+  assert.strictEqual(order(2)[0], "gpt-6.2-sol");
+});
 check("Gemini: 대화가 되는 flash, 임베딩·이미지 모델 제외", () => {
   const list = [
     { name: "gemini-2.5-flash", capabilities: ["chat"] },
@@ -85,7 +102,9 @@ check("Gemini: 대화가 되는 flash, 임베딩·이미지 모델 제외", () =
     { name: "gemini-2.5-flash-image", capabilities: ["chat"] },
     { name: "gemini-embedding-001", capabilities: ["embedding"] },
   ];
-  assert.strictEqual(p.pickExternalModel("gemini", list, "fast"), "gemini-2.5-flash");
+  // 싼 급은 Flash-Lite 다 (Flash 는 중간 급 가격) — 2026-12-22
+  assert.strictEqual(p.pickExternalModel("gemini", list, "fast"), "gemini-2.5-flash-lite");
+  assert.strictEqual(p.pickExternalModel("gemini", m("gemini-3.5-flash", "gemini-3.1-pro-preview"), "fast"), "gemini-3.5-flash");
   assert.strictEqual(p.pickExternalModel("gemini", list, "smart"), "gemini-2.5-pro");
 });
 check("Grok: fast 계열 / 본 모델", () => {

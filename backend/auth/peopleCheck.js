@@ -656,6 +656,40 @@ function tokenOf(link) {
     outsideState.limited = false;
   });
 
+  await check("초대를 받아 들어온 사람은 자리가 남아 있으면 저절로 밖에서도 쓴다 — 자리가 없으면 켜지 않고 요청으로 남긴다 (단계는 저절로 오르지 않는다)", async () => {
+    outsideState.limited = true;
+    const used = (await owner.call("GET", "/admin/people")).data.outside.used;
+    outsideState.tier = { id: "pro10", name: "Pro 10", seats: used + 1, price: 9900, yearPrice: 99000 };
+    outsideState.calls.length = 0;
+    const join = async (email) => {
+      const made = await owner.call("POST", "/admin/people/invites", { email });
+      assert.strictEqual(made.status, 201, JSON.stringify(made.data));
+      const res = await makeClient(base).call("POST", "/auth/invite/" + tokenOf(made.data.created.link), { password: "auto-outside-password-1", displayName: email.split("@")[0] });
+      assert.strictEqual(res.status, 200, JSON.stringify(res.data));
+    };
+    await join("auto1@office.example");
+    let people = (await owner.call("GET", "/admin/people")).data;
+    assert.strictEqual(people.people.find((p) => p.username === "auto1@office.example").outside, true, "자리가 남아 있었다");
+    assert.strictEqual(people.outside.used, used + 1);
+    await join("auto2@office.example");
+    people = (await owner.call("GET", "/admin/people")).data;
+    const second = people.people.find((p) => p.username === "auto2@office.example");
+    assert.strictEqual(second.outside, false, "자리가 없다");
+    assert.strictEqual(second.outsideRequested, true, "주인이 보고 켜 줄 수 있게 남는다");
+    assert.ok(outsideState.calls.every((c) => c.upgradeTo === null), "단계를 올리겠다는 말은 주인만 한다");
+    assert.strictEqual(outsideState.tier.id, "pro10");
+    // 단계가 없는 구독에서는 아무것도 하지 않는다
+    outsideState.limited = false;
+    outsideState.calls.length = 0;
+    await join("auto3@office.example");
+    assert.strictEqual(outsideState.calls.length, 0);
+    // 뒤의 점검이 사람 수를 세므로 여기서 들인 사람은 내보낸다
+    for (const email of ["auto1@office.example", "auto2@office.example", "auto3@office.example"]) {
+      assert.strictEqual((await owner.call("DELETE", `/admin/people/${email}`)).status, 200);
+    }
+    removedConversations.length = 0;
+  });
+
   console.log("\n잠금과 내보내기");
   await check("잠그면 열려 있던 세션이 끊기고 로그인도 안 된다", async () => {
     await new Promise((r) => setTimeout(r, 5));

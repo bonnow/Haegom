@@ -733,6 +733,8 @@ async function start() {
     lanAccess.start(app, port).catch((err) => console.warn("[Haegom][lan] 사무실 안 접속을 켜지 못했어요:", err.message));
     // 이 PC 를 해곰 전용으로 쓰면 모델을 미리 메모리에 올려 둔다 (llm/localUse.js)
     require("./llm/localUse").start().catch(() => {});
+    // 새 버전 알리기 — 하루에 한 번 GitHub 의 릴리스 목록을 본다 (끌 수 있다). 알려 주기만 하고 설치하지 않는다
+    require("./system/updates").start();
     // 사무실 밖 접속 — 켜 두었으면 해곰 중계 서버로 연결을 건다 (설치 파일로 깐 해곰만)
     outsideAccess.start(app).catch((err) => console.warn("[Haegom][outside] 사무실 밖 접속을 켜지 못했어요:", err.message));
   });

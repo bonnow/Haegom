@@ -74,12 +74,12 @@ export default function AgentDiagnosis({ diagnosis }) {
           {actionsOffered > 0 ? (
             <>
               동작 {actionsOffered}개가 켜져 있어요:{' '}
-              <Link to="/admin/flows/actions">플로우 · 동작 › 동작</Link>.
+              <Link to="/admin/flows/actions">해곰이 할 수 있는 일 › 동작</Link>.
             </>
           ) : (
             <>
               켜진 동작이 없어요: <strong>직접 사용</strong> . 여기서 켜세요:{' '}
-              <Link to="/admin/flows/actions">플로우 · 동작 › 동작</Link>.
+              <Link to="/admin/flows/actions">해곰이 할 수 있는 일 › 동작</Link>.
             </>
           )}
         </Line>

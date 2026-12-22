@@ -8,14 +8,6 @@ import { api, getErrorMessage } from '../../../lib/api';
 // ==========================================
 //   작업 반장: 질문마다 무엇을 어디서 가져올지 순서를 짜는 모델 (backend/llm/planner.js). 갈아 끼울 수 있다
 // ==========================================
-function plannerOptionLabel(o, total) {
-  if (o.external) return `${o.name} — 바깥 AI`;
-  // 누가 어디서 만든 모델인지 같이 보여 준다
-  const made = o.maker ? ` · ${o.maker} (${o.country})` : '';
-  if (o.score === null) return `${o.name}${made} — 재 보지 않음`;
-  return `${o.name}${made} — ${o.score}/${total}${o.usable ? '' : ' (권하지 않아요)'}`;
-}
-
 export default function RoutingModeCard({ routing, planner, onSaved }) {
   const mode = routing && routing.mode === 'fixed' ? 'fixed' : 'auto';
   const [saving, setSaving] = useState(false);
@@ -34,21 +26,8 @@ export default function RoutingModeCard({ routing, planner, onSaved }) {
     setSaving(false);
   }
 
-  async function seat(next) {
-    setSaving(true);
-    setError('');
-    try {
-      const res = await api.put('/admin/llm/routing', { planner: next });
-      onSaved(res.data.routing, res.data.planner);
-    } catch (err) {
-      setError(getErrorMessage(err, '바꾸지 못했어요.'));
-    }
-    setSaving(false);
-  }
-
   const setting = (planner && planner.setting) || 'auto';
   const active = planner && planner.active;
-  const picked = planner && planner.options.find((o) => o.modelId === setting);
   const WHY = {
     off: '꺼 두었어요. 맡은 AI 가 순서도 직접 정해요.',
     fixed_mode: '“직접 정하기” 에서는 쓰지 않아요.',
@@ -81,21 +60,12 @@ export default function RoutingModeCard({ routing, planner, onSaved }) {
       </div>
       {planner && mode === 'auto' && (
         <div className="adm-field" style={{ marginTop: 16 }}>
-          <label className="adm-label" htmlFor="planner-seat">작업 반장 — 질문마다 무엇을 어디서 가져올지 정하는 모델</label>
-          <select id="planner-seat" className="adm-input" value={picked || setting === 'off' ? setting : 'auto'} disabled={saving} onChange={(e) => seat(e.target.value)}>
-            <option value="auto">해곰이 고르기 (재 본 모델 중에서)</option>
-            {planner.options.map((o) => (
-              <option key={o.modelId} value={o.modelId}>
-                {plannerOptionLabel(o, planner.total)}
-              </option>
-            ))}
-            <option value="off">두지 않기</option>
-          </select>
+          {/* 반장은 고르는 항목이 아니다 (2026-12-21) — 재 본 모델 전체를 늘어놓지 않고 지금 누구인지만 보여 준다 */}
+          <span className="adm-label">작업 반장 — 질문마다 무엇을 어디서 가져올지 정해요</span>
           <p className="adm-help">
             {active
               ? `지금: ${active.model} (${active.note})${active.external ? ' — 질문이 이 AI 로 나가고 요금이 들어요' : ''}`
               : `지금: 없음 — ${WHY[planner.why] || ''}`}
-            {picked && !picked.external && picked.usable === false ? ' 이 모델은 재 보니 순서를 자주 틀렸어요.' : ''}
           </p>
         </div>
       )}

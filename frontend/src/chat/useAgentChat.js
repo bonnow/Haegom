@@ -1,5 +1,5 @@
-import { useCallback, useRef, useState } from 'react';
-import { api, getErrorMessage } from '../lib/api';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api, getErrorMessage, postStream } from '../lib/api';
 
 // ==========================================
 // 어시스턴트 대화 상태 (포털 홈 채팅 / 관리자 플레이그라운드 공용)
@@ -17,6 +17,43 @@ export function useAgentChat(basePath) {
   // 임시 대화 — 지난 대화에 남지 않고 기억하지도 않는다 (서버가 저장하지 않는다: backend/agent/conversations.js)
   const [temporary, setTemporaryState] = useState(false);
   const temporaryRef = useRef(false);
+  // 대화창의 두뇌 고르기 (2026-12-22): '' = 해곰이 알아서. 고른 것은 이 브라우저에 기억해 둔다
+  const [brains, setBrains] = useState([]);
+  const [brain, setBrainState] = useState(() => {
+    try {
+      return window.localStorage.getItem('haegom.brain') || '';
+    } catch {
+      return '';
+    }
+  });
+  const brainRef = useRef(brain);
+  const setBrain = useCallback((id) => {
+    const next = String(id || '');
+    brainRef.current = next;
+    setBrainState(next);
+    try {
+      if (next) window.localStorage.setItem('haegom.brain', next);
+      else window.localStorage.removeItem('haegom.brain');
+    } catch {
+      /* 기억하지 못해도 이번 대화에서는 그대로 쓴다 */
+    }
+  }, []);
+  useEffect(() => {
+    let alive = true;
+    api
+      .get(`${basePath}/brains`)
+      .then((res) => {
+        if (!alive) return;
+        const list = (res.data && res.data.brains) || [];
+        setBrains(list);
+        // 기억해 둔 두뇌가 이제 없으면(연결을 끊었거나 지웠다) 알아서로 돌아간다
+        if (brainRef.current && !list.some((b) => b.id === brainRef.current)) setBrain('');
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [basePath, setBrain]);
   const idRef = useRef(0);
 
   const nextId = () => {
@@ -61,6 +98,14 @@ export function useAgentChat(basePath) {
     }
   }, [basePath]);
 
+  // 답을 기다리는 동안 보여 줄 것 — { kind, label, text }. 답이 다 오면 지운다 (끝에 온 결과가 진짜 답이다)
+  const [live, setLive] = useState(null);
+  const onProgress = (event) => {
+    if (event.type === 'stage') setLive((prev) => ({ text: (prev && prev.text) || '', kind: event.kind, label: event.label || '' }));
+    else if (event.type === 'delta') setLive((prev) => ({ ...(prev || {}), kind: 'write', text: ((prev && prev.text) || '') + (event.text || '') }));
+    else if (event.type === 'reset') setLive((prev) => (prev ? { ...prev, text: '' } : prev));
+  };
+
   const send = useCallback(
     async (text, hint) => {
       const message = String(text || '').trim();
@@ -78,7 +123,9 @@ export function useAgentChat(basePath) {
       ]);
       setBusy(true);
       try {
-        const res = await api.post(basePath, { conversationId: conversationRef.current, message, requestId, ...(hint ? { hint } : {}), ...(temporaryRef.current ? { temporary: true } : {}) });
+        const payload = { conversationId: conversationRef.current, message, requestId, ...(hint ? { hint } : {}), ...(temporaryRef.current ? { temporary: true } : {}), ...(brainRef.current ? { modelId: brainRef.current } : {}) };
+        // 포털 대화는 쓰는 대로 받는다: 지금 하는 일(stage)과 글자(delta)를 받아 화면에 보여 주고, 끝에 예전과 같은 결과를 받는다
+        const res = basePath === '/agent/chat' ? await postStream(basePath, { ...payload, stream: true }, onProgress) : await api.post(basePath, payload);
         if (res.data.status === 'stopped') {
           if (res.data.kept) {
             // 이미 한 일이 있어서 거기까지는 남았다
@@ -97,6 +144,7 @@ export function useAgentChat(basePath) {
         setMessages((prev) => [...prev, { id: botId, role: 'error', content: getErrorMessage(err, '지금은 해곰을 쓸 수 없어요. 잠시 뒤에 다시 해 보세요.') }]);
       }
       requestRef.current = null;
+      setLive(null);
       setStoppable(false);
       setStopping(false);
       setBusy(false);
@@ -177,7 +225,7 @@ export function useAgentChat(basePath) {
     return data;
   }, []);
 
-  return { messages, busy, stop, stopping, returned, canStop: busy && stoppable, conversationId, archived, temporary, setTemporary, send, confirm, reset, discard, open };
+  return { messages, busy, live, stop, stopping, returned, canStop: busy && stoppable, conversationId, archived, temporary, setTemporary, brains, brain, setBrain, send, confirm, reset, discard, open };
 }
 
 function pick(data) {
@@ -191,6 +239,8 @@ function pick(data) {
     sources: data.sources || null,
     // 누가 답했는지 (해곰이 고른 AI)
     answeredBy: data.answeredBy || null,
+    // 이 답의 이름표 — 좋아요 / 별로예요 가 이 이름표로 간다 (방금 받은 답에만 있다)
+    turnId: data.turnId || null,
     process: data.process || null,
     remembered: data.remembered || null,
     // 비슷한 메일을 세 번째 보냈다 — "저장한 작업으로 만들어 둘까요?" (이번 답에만 붙는다)

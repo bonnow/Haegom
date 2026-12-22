@@ -209,6 +209,8 @@ async function runSteps(policy, report) {
   );
 
   report.deletedUsageRows = (await db.query("DELETE FROM llm_usage_daily WHERE day < current_date - $1::int", [policy.usageDays])).rowCount;
+  // 답의 품질 기록: 숫자는 사용량 통계와 같은 기간, 본인이 보내 준 질문 · 답의 내용은 90일
+  report.quality = await require("../agent/quality").purge({ days: policy.usageDays, contentDays: 90 }).catch((err) => ({ error: err.message }));
   report.deletedSessions = (await db.query("DELETE FROM user_sessions WHERE expires_at < now()")).rowCount;
   report.deletedAudit = await require("../security/audit").purgeOlderThan(policy.auditDays);
   await require("../security/loginThrottle").purge();

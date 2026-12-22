@@ -36,6 +36,13 @@ export default function EasyHomePage() {
         <p className="adm-page-desc">해곰이 일할 준비가 됐는지 한눈에 보여 드려요.</p>
       </header>
 
+      {/* 새 버전이 나왔다 — 한 줄로만 알린다 (건너뛰었거나 미뤄 두었으면 나오지 않는다) */}
+      {data.update && data.update.notify && (
+        <div className="adm-alert easy-update-note" role="status">
+          새 버전 {data.update.latest} 이(가) 나왔어요. 지금은 {data.update.current} 이에요. <Link to="/admin/easy/updates">무엇이 바뀌었는지 보기</Link>
+        </div>
+      )}
+
       {checklist.ready ? (
         <section className="easy-hero ready">
           <div>

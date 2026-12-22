@@ -21,7 +21,14 @@ const { originOf } = require("./origin");
 //   "자동" 은 usable 한 것만 고른다. 표에 없는 모델도 세부 설정에서 직접 앉힐 수 있다 (재 보지 않은 모델이라고 알려 준다).
 //   새 모델이 나오면: 재고 → 여기에 한 줄 → 끝. 다른 코드는 모델 이름을 모른다
 const PLANNERS = [
-  { match: /^gemma4:12b/i, model: "gemma4:12b", score: 30, seconds: 7.1, usable: true, sizeGb: 8, note: "30/30 · 보통 7초" },
+  // gemma4:12b — 2026-12-21 에 M5 Pro 48GB 로 다시 쟀다: 30/30 · 보통 0.8초 (가장 느림 1.9초). 18GB 에서는 보통 7.1초였다.
+  //   군더더기 17건 — 그중 10건이 필요 없는 think (조회 하나 뒤에 "요약" 을 붙인다 → 간단한 질문이 바깥 AI 로 나간다). 아직 걸러 내지 않는다
+  { match: /^gemma4:12b/i, model: "gemma4:12b", score: 30, seconds: 0.8, usable: true, sizeGb: 8, note: "30/30" },
+  // 2026-12-21 · M5 Pro 48GB (bench-results/plan-2026-12-21-16-12.md)
+  //   gemma4:26b 28/30 · 보통 0.4초 · 군더더기 4건 — 틀린 둘은 계산 단계(calc)를 빠뜨린 것. 맡길 만하지만 점수가 높은 12b 가 먼저 앉는다
+  { match: /^gemma4:26b/i, model: "gemma4:26b", score: 28, seconds: 0.4, usable: true, sizeGb: 17, note: "28/30 · 계산 단계를 가끔 빠뜨린다" },
+  //   qwen3.5:27b 30/30 이지만 보통 5초 (가장 느림 12.8초) — 순서만 짜는 데 그만큼 쓰면 답이 5초 안에 못 나온다
+  { match: /^qwen3\.5:27b/i, model: "qwen3.5:27b", score: 30, seconds: 5, usable: false, sizeGb: 18, note: "30/30 이지만 순서 짜는 데 보통 5초" },
   { match: /^gemma4:(e4b|latest)/i, model: "gemma4:e4b", score: 23, seconds: 1.1, usable: false, sizeGb: 6.6, note: "23/30 · 여러 단계 일을 자주 놓친다" },
   { match: /^gemma4:e2b/i, model: "gemma4:e2b", score: 19, seconds: 0.6, usable: false, sizeGb: 4.6, note: "19/30 · 여러 단계 일은 첫 단계만 한다" },
   { match: /^gpt-oss:20b/i, model: "gpt-oss:20b", score: 17, seconds: 2.2, usable: false, sizeGb: 14, note: "17/30 · 첫 단계만 하고 멈춘다" },
@@ -294,7 +301,7 @@ function adviseFor(hw) {
       summary: "그래픽카드가 없어서 일을 나누는 데 10~20초쯤 걸릴 수 있어요 (아직 이런 컴퓨터에서 재 보지 못한 추정이에요). 느리면 반장을 끄고 연결한 AI 에게 전부 맡길 수 있어요.",
     };
   }
-  return { model: best.model, ...made, sizeGb: best.sizeGb, fit: "good", label: "작업 반장을 둘 수 있어요", summary: `간단한 일은 이 컴퓨터가, 나머지는 연결한 AI 가 하도록 해곰이 나눠요 (재 본 값: 질문 ${TOTAL}개 중 ${best.score}개, 보통 ${Math.round(best.seconds)}초).` };
+  return { model: best.model, ...made, sizeGb: best.sizeGb, fit: "good", label: "작업 반장을 둘 수 있어요", summary: `간단한 일은 이 컴퓨터가, 나머지는 연결한 AI 가 하도록 해곰이 나눠요 (재 본 값: 질문 ${TOTAL}개 중 ${best.score}개).` };
 }
 
 function withTimeout(promise, ms) {

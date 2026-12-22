@@ -71,6 +71,7 @@ const COLUMNS = [
   { id: "conversations.user_name", table: "conversations", column: "user_name", pk: "id", kind: "text", class: "pii", label: "대화 사용자 이름", description: "그 사람의 로그인 이름." },
   { id: "tool_activity.user_name", table: "tool_activity", column: "user_name", pk: "id", kind: "text", class: "pii", label: "동작 활동 사용자 이름", description: "동작을 실행한 사람." },
   { id: "tool_activity.user_display_name", table: "tool_activity", column: "user_display_name", pk: "id", kind: "text", class: "pii", label: "동작 활동 표시 이름", description: "동작을 실행한 사람의 표시 이름." },
+  { id: "turn_quality.user_name", table: "turn_quality", column: "user_name", pk: "id", kind: "text", class: "pii", label: "사용 현황의 사람 이름", description: "답을 받은 사람." },
   { id: "skill_runs.user_name", table: "skill_runs", column: "user_name", pk: "id", kind: "text", class: "pii", label: "플로우 실행 표시 이름", description: "플로우를 실행한 사람의 표시 이름." },
   { id: "api_tokens.created_by", table: "api_tokens", column: "created_by", pk: "id", kind: "text", class: "pii", label: "서비스 토큰을 만든 사람", description: "토큰을 발급한 사람." },
   { id: "security_audit_log.actor", table: "security_audit_log", column: "actor", pk: "id", kind: "text", class: "pii", immutable: true, label: "감사 기록의 행위자", description: "누가 했는지." },
@@ -84,6 +85,9 @@ const COLUMNS = [
   { id: "conversation_messages.tool_calls", table: "conversation_messages", column: "tool_calls", pk: "id", kind: "json", class: "content", label: "동작 호출 값", description: "모델이 동작에 넘긴 값 (티켓 내용, 이름 등)." },
   { id: "conversation_messages.provider_data", table: "conversation_messages", column: "provider_data", pk: "id", kind: "json", class: "content", label: "모델 제공 업체 데이터", description: "대화를 이어 가려고 보관하는 제공 업체별 데이터." },
   { id: "tool_activity.arguments", table: "tool_activity", column: "arguments", pk: "id", kind: "text", class: "content", label: "동작 활동 값", description: "각 동작 호출 값의 앞부분." },
+  { id: "turn_quality.reason", table: "turn_quality", column: "reason", pk: "id", kind: "text", class: "content", label: "별로예요의 까닭", description: "답이 별로였을 때 본인이 적은 한 줄." },
+  { id: "turn_quality.question", table: "turn_quality", column: "question", pk: "id", kind: "text", class: "content", label: "개선용으로 보낸 질문", description: "본인이 개선용으로 보내기로 한 질문." },
+  { id: "turn_quality.answer", table: "turn_quality", column: "answer", pk: "id", kind: "text", class: "content", label: "개선용으로 보낸 답", description: "본인이 개선용으로 보내기로 한 답." },
   { id: "skill_runs.inputs", table: "skill_runs", column: "inputs", pk: "id", kind: "json", class: "content", label: "플로우 입력", description: "플로우를 실행할 때 사람이 입력한 것." },
   { id: "skill_runs.state", table: "skill_runs", column: "state", pk: "id", kind: "json", class: "content", label: "플로우 실행 상태", description: "플로우가 확인을 기다리는 동안의 중간 값." },
   { id: "user_quick_links.links", table: "user_quick_links", column: "links", pk: "user_id", kind: "json", class: "content", label: "개인 바로 가기", description: "사람들이 홈 화면에 저장한 바로 가기." },
@@ -93,6 +97,7 @@ const COLUMNS = [
   // ---------- 운영 기록 ----------
   { id: "conversation_messages.meta", table: "conversation_messages", column: "meta", pk: "id", kind: "json", class: "operational", label: "메시지 단계 상세", description: "답변마다 어떤 동작이 실행됐는지 (이름, 시간)." },
   { id: "tool_activity.error", table: "tool_activity", column: "error", pk: "id", kind: "text", class: "operational", label: "동작 오류 메시지", description: "연결한 시스템이 돌려준 오류 글." },
+  { id: "turn_quality.error", table: "turn_quality", column: "error", pk: "id", kind: "text", class: "operational", label: "답하지 못한 까닭", description: "답을 만들다 난 오류 메시지의 앞부분." },
   { id: "skill_runs.step_log", table: "skill_runs", column: "step_log", pk: "id", kind: "json", class: "operational", label: "플로우 단계 기록", description: "어떤 단계가 순서대로 실행됐는지." },
   { id: "skill_runs.error", table: "skill_runs", column: "error", pk: "id", kind: "text", class: "operational", label: "플로우 오류", description: "플로우가 실패했을 때의 오류 글." },
 ];

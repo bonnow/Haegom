@@ -523,7 +523,7 @@ export default function DataStoragePage() {
   return (
     <div className="adm-page wide">
       <header className="adm-page-header">
-        <h2 className="adm-page-title">데이터 · 저장 공간</h2>
+        <h2 className="adm-page-title">데이터</h2>
         <p className="adm-page-desc">해곰이 데이터를 어디에 두는지, 얼마나 쓰는지, 얼마나 오래 보관하는지.</p>
       </header>
 

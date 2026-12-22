@@ -16,6 +16,7 @@ const memory = require("./memory");
 const calendar = require("./calendar");
 const proactive = require("./proactive");
 const holidays = require("./holidays");
+const progress = require("../lib/progress");
 const stop = require("../lib/stop");
 
 // 지금 답을 만들고 있는 요청들 — "멈추기" 가 이것을 찾아 신호를 보낸다 (요청 id → { controller, owner })
@@ -48,6 +49,32 @@ async function openOrCreate(conversationId, user, source, { temporary = false } 
   return { conversation: await conversations.create(user, source, { temporary }), restarted: false };
 }
 
+// 쓰는 대로 보내기 (text/event-stream) — 한 줄에 조각 하나: data: {"type":"stage"|"delta"|"reset"|"done"|"error", …}
+//   화면이 떠나도 답은 끝까지 만든다 (예전 방식과 같다 — 휴대폰에서 다른 앱에 다녀와도 대화에는 남는다)
+function openStream(res) {
+  res.status(200);
+  res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("X-Accel-Buffering", "no");
+  if (typeof res.flushHeaders === "function") res.flushHeaders();
+  const open = () => !res.writableEnded && !res.destroyed;
+  const write = (text) => {
+    if (open()) res.write(text);
+  };
+  // 오래 조용하면 중간의 장비가 연결을 끊는다 — 15초마다 빈 줄을 보낸다
+  const beat = setInterval(() => write(": keep\n\n"), 15000);
+  if (beat.unref) beat.unref();
+  const send = (event) => write(`data: ${JSON.stringify(event)}\n\n`);
+  return {
+    send,
+    end(event) {
+      clearInterval(beat);
+      send(event);
+      if (open()) res.end();
+    },
+  };
+}
+
 function createRouter() {
   const router = express.Router();
 
@@ -62,15 +89,48 @@ function createRouter() {
       const requestId = REQUEST_ID.test(String(req.body.requestId || "")) ? String(req.body.requestId) : null;
       const controller = new AbortController();
       if (requestId) running.set(requestId, { controller, owner: ownerKey(req.user) });
+      // stream: 화면이 "쓰는 대로 보여 달라" 고 했다 — 지금 하는 일과 글자를 조각으로 보내고, 끝에 예전과 같은 결과를 한 번 보낸다
+      const live = req.body.stream === true ? openStream(res) : null;
       let result;
       try {
-        result = await stop.run(controller.signal, () => runner.sendMessage({ conversation, text: message, user: req.user, source: "portal", hint }));
+        // modelId: 대화창에서 고른 두뇌 (없으면 해곰이 알아서 고른다)
+        result = await progress.run(live ? live.send : null, () =>
+          stop.run(controller.signal, () => runner.sendMessage({ conversation, text: message, user: req.user, source: "portal", hint, modelId: req.body.modelId || null }))
+        );
+      } catch (err) {
+        if (!live) throw err;
+        const known = err instanceof runner.AgentError || err instanceof conversations.ConversationError;
+        if (!known) console.warn("[Haegom][agent] 실패:", err.message);
+        return live.end({ type: "error", status: known ? err.status : 502, error: err.message || "The assistant couldn't answer." });
       } finally {
         if (requestId) running.delete(requestId);
       }
-      res.json({ ...result, restarted, ...(conversation.temporary ? { temporary: true } : {}) });
+      const body = { ...result, restarted, ...(conversation.temporary ? { temporary: true } : {}) };
+      if (live) return live.end({ type: "done", result: body });
+      res.json(body);
     } catch (err) {
       failure(res, err);
+    }
+  });
+
+  // 답 밑의 좋아요 / 별로예요 — 본인의 답에만. 질문과 답은 본인이 "개선용으로 보내기" 를 골랐을 때만 남는다 (agent/quality.js)
+  router.post("/chat/feedback", async (req, res) => {
+    try {
+      const b = req.body || {};
+      res.json(await require("./quality").rate(req.user, { turnId: b.turnId, rating: b.rating === null ? null : String(b.rating || ""), reason: b.reason, share: b.share === true, question: b.question, answer: b.answer }));
+    } catch (err) {
+      if (err.status === 400 || err.status === 404) return res.status(err.status).json({ error: err.message });
+      failure(res, err);
+    }
+  });
+
+  // 대화창의 두뇌 고르기에 보일 목록 — 이 PC 에 받아 둔 두뇌와 연결한 바깥 AI
+  router.get("/chat/brains", async (req, res) => {
+    try {
+      res.json({ brains: await require("../easy").brainChoices() });
+    } catch (err) {
+      console.warn("[Haegom][agent] 두뇌 목록을 만들지 못했습니다:", err.message);
+      res.json({ brains: [] });
     }
   });
 
@@ -274,13 +334,16 @@ function createCalendarRouter() {
   const router = express.Router();
   const fail = (res, err) => res.status(err.status && err.status < 500 ? err.status : 500).json({ error: err.status && err.status < 500 ? err.message : "처리하지 못했어요" });
   router.use((req, res, next) => (req.user.kind === "external" ? res.status(403).json({ error: "고객 계정에서는 쓸 수 없어요" }) : next()));
-  router.get("/", (req, res) => {
+  router.get("/", async (req, res) => {
     const from = typeof req.query.from === "string" && !Number.isNaN(Date.parse(req.query.from)) ? req.query.from : undefined;
     const to = typeof req.query.to === "string" && !Number.isNaN(Date.parse(req.query.to)) ? req.query.to : undefined;
+    // 본인이 연결한 캘린더(Google 등)의 일정도 같이 — 읽기만 한다 (agent/linkedCalendars.js)
+    const linked = await require("./linkedCalendars").list(req.user, { from, to }).catch(() => ({ events: [], from: [], problems: [] }));
     // bookingAction: 내가 예약을 넣으면 고객에게 나가는 저장한 작업의 이름 (없으면 null) — 화면이 미리 말해 준다
     const mine = actions.list(req.user).filter((a) => a.when === "booking_added" && a.enabled);
     const applies = mine.find((a) => a.mine && !a.shop) || mine.find((a) => a.shop) || null;
-    res.json({ events: calendar.list(req.user, { from, to }), bookingAction: applies ? applies.name : null });
+    const events = [...calendar.list(req.user, { from, to }), ...linked.events].sort((a, b) => String(a.start).localeCompare(String(b.start)));
+    res.json({ events, bookingAction: applies ? applies.name : null, linkedFrom: linked.from, linkedProblems: linked.problems });
   });
   // 쉬는 날 (agent/holidays.js) — 공휴일 표 + 회사가 따로 쉬는 날. 누구나 보고, 관리자만 고친다
   const boss = (req) => req.user.role === "admin";
@@ -357,4 +420,4 @@ function setupAgent(app) {
   app.use("/api/agent", requireAuth, express.json({ limit: "256kb" }), createRouter());
 }
 
-module.exports = { setupAgent, openOrCreate };
+module.exports = { setupAgent, openOrCreate, _internals: { createRouter, openStream } };

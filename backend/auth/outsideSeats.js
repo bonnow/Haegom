@@ -43,4 +43,37 @@ async function sync(updatedBy = null) {
   }
 }
 
-module.exports = { view, sync };
+/**
+ * 초대를 받아 막 들어온 사람은, 지금 단계에 자리가 남아 있으면 묻지 않고 밖에서도 쓰게 켠다 (2026-12-22 주인 결정).
+ *   초대 링크로 가입한 사람이 밖에서 막히면 안 된다 — 주인이 한 명씩 다시 켜 줘야 했다.
+ *   자리가 없으면 켜지 않는다: 단계를 올리는 것은 돈이 드는 일이라 주인이 확인해야 한다. 대신 "밖에서 쓰기를 요청했어요" 로 남긴다.
+ * @returns {Promise<{ allowed: boolean, why?: string }>}
+ */
+async function autoAllow(username) {
+  if (!outside().isEnabled() || !outside().seatLimited()) return { allowed: false, why: "not_limited" };
+  const config = store.readAuthConfig();
+  const account = accounts.findAccount(config, username);
+  if (!account || account.disabled) return { allowed: false, why: "no_account" };
+  if (accounts.outsideAllowed(account)) return { allowed: true };
+  try {
+    await outside().setSeats(accounts.outsideCount(config) + 1);
+    await store.updateAuthConfig((next) => {
+      const target = accounts.findAccount(next, username);
+      if (!target) return;
+      target.outside = true;
+      delete target.outsideRequestedAt;
+    }, "invite");
+    return { allowed: true };
+  } catch (err) {
+    // 자리가 없거나(단계를 올려야 한다) 중계 서버에 닿지 못했다 — 주인이 보고 켜 줄 수 있게 요청으로 남긴다
+    await store
+      .updateAuthConfig((next) => {
+        const target = accounts.findAccount(next, username);
+        if (target && !target.outside) target.outsideRequestedAt = new Date().toISOString();
+      }, "invite")
+      .catch(() => {});
+    return { allowed: false, why: err.code || "unreachable" };
+  }
+}
+
+module.exports = { view, sync, autoAllow };

@@ -4,6 +4,7 @@
 // ==========================================
 
 import { listItem, collectItems, nestItems } from './markdownList';
+import { tableAt } from './markdownTable';
 
 const INLINE_RE = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\((?:https?:\/\/|mailto:)[^)\s]+\)|\[\d{1,2}\](?!\()|https?:\/\/[^\s)<>"'`]+)/g;
 
@@ -125,6 +126,39 @@ function renderMarkdown(text, className) {
       blocks.push(...renderNodes(nestItems(items), `b${seq++}`));
       continue;
     }
+    // 표 — 비교하는 답 (lib/markdownTable.js). 좁은 화면에서는 표만 옆으로 민다
+    const table = tableAt(lines, i);
+    if (table) {
+      const key = `b${seq++}`;
+      i = table.next;
+      blocks.push(
+        <div key={key} className="md-table-wrap">
+          <table className="md-table">
+            <thead>
+              <tr>
+                {table.header.map((cell, c) => (
+                  <th key={c} style={{ textAlign: table.align[c] }}>
+                    {renderInline(cell, `${key}-h${c}`)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {table.rows.map((row, r) => (
+                <tr key={r}>
+                  {row.map((cell, c) => (
+                    <td key={c} style={{ textAlign: table.align[c] }}>
+                      {renderInline(cell, `${key}-r${r}c${c}`)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+      continue;
+    }
     const heading = line.match(/^#{1,6}\s+(.*)$/);
     if (heading) {
       const key = `b${seq++}`;
@@ -137,7 +171,7 @@ function renderMarkdown(text, className) {
       continue;
     }
     const paragraph = [];
-    while (i < lines.length && lines[i].trim() && !listItem(lines[i]) && !/^#{1,6}\s+/.test(lines[i])) {
+    while (i < lines.length && lines[i].trim() && !listItem(lines[i]) && !/^#{1,6}\s+/.test(lines[i]) && !(paragraph.length && tableAt(lines, i))) {
       paragraph.push(lines[i]);
       i++;
     }

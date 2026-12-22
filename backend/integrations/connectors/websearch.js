@@ -41,7 +41,7 @@ function plainFailure(err, provider) {
   const status = Number(err && err.status) || 0;
   const viaAi = provider === "ai";
   const name = viaAi ? "연결한 AI" : (PROVIDERS[provider] && PROVIDERS[provider].label) || "검색 서비스";
-  const where = viaAi ? "관리자가 설정 › AI 에서 연결을 확인해 주세요." : "관리자가 설정 › 업무 도구 › 인터넷 검색에서 다시 연결해 주세요.";
+  const where = viaAi ? "관리자가 설정 › 연결 › 바깥 AI 에서 연결을 확인해 주세요." : "관리자가 설정 › 연결 › 업무 도구 › 인터넷 검색에서 다시 연결해 주세요.";
   if (status >= 300 && status < 400) return `검색 서비스 주소가 맞지 않아요 (검색 결과 대신 다른 페이지로 넘겨졌어요). ${where}`;
   if ((status === 401 || status === 403) && provider === "kakao") {
     return `다음 검색의 키가 맞지 않아요. 카카오 디벨로퍼스의 내 애플리케이션 › 앱 키에서 'REST API 키' 를 복사했는지 확인해 주세요 (JavaScript 키 · 네이티브 앱 키는 안 돼요). ${where}`;
@@ -132,15 +132,29 @@ function endpointFor(ctx) {
 async function callProvider(ctx, query, limit) {
   const provider = ctx.config.provider;
   if (provider === "ai") {
+    // 실행기가 "찾아본 AI 가 답까지 쓰게 하라" 고 쪽지를 남겼으면 그렇게 한다 (agent/runner.js 의 searchAnswer)
+    const progress = require("../../lib/progress");
+    let answerFor = progress.noted("answerFor") || null;
+    // 검색어에는 나가면 안 되는 것(이메일 · 사내 주소 등)이 없어도 질문 전체에는 있을 수 있다 — 그러면 예전처럼 검색어만 보낸다
+    if (answerFor) {
+      try {
+        if (checkedQuery(ctx, answerFor.question).redacted) answerFor = null;
+      } catch {
+        answerFor = null;
+      }
+    }
     const out = await require("../../llm/gateway").webSearch({
       query,
       limit,
       allowedDomains: domainList(ctx.config.allowedDomains),
       blockedDomains: domainList(ctx.config.blockedDomains),
+      answerFor,
     });
     const results = out.results.map((r) => ({ title: r.title, url: r.url, snippet: r.snippet }));
     // 결과 본문은 우리가 읽을 수 없어서, AI 가 읽고 정리한 글을 같이 넘긴다
     results.summary = out.summary || "";
+    // 답으로 쓸 글은 모델에게 가는 결과에 싣지 않는다 (같은 글이 두 번 간다) — 실행기가 쪽지로 받아 간다
+    if (answerFor) progress.note("searchAnswer", out.answer ? { ...out.answer, modelId: out.modelId || null, model: out.model || null } : null);
     return results;
   }
   const url = endpointFor(ctx);

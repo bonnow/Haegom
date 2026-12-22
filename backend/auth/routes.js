@@ -600,6 +600,11 @@ router.post("/invite/:token", authLimiter, async (req, res, next) => {
       return { username: account.username, kind: invite.kind };
     }, "invite");
     if (deviceValue) devices.setCookie(res, deviceValue);
+    // 새로 들어온 사람: 해곰 Pro 단계에 자리가 남아 있으면 밖에서도 쓰게 바로 켠다 (auth/outsideSeats.js)
+    if (result.kind === "invite") {
+      const auto = await require("./outsideSeats").autoAllow(result.username);
+      if (auto.allowed) audit("people.outside.auto", { username: result.username });
+    }
 
     const config = store.readAuthConfig();
     const account = accounts.findAccount(config, result.username);

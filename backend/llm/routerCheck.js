@@ -146,6 +146,46 @@ async function check(name, fn) {
     setRegistry({ locals: ["llama3.1", "gpt-oss:20b"], externals: [CLAUDE], chatRoute: "llama3-1" });
     assert.deepStrictEqual(router.plan({ question: "안녕" }).order, ["gpt-oss-20b", "claude-haiku-4-5"]);
   });
+  await check("기본 AI 를 직접 골랐으면: 바깥 AI 면 그 AI 먼저, 이 PC 의 모델이면 그 모델이 답한다", async () => {
+    setRegistry({ locals: ["gpt-oss:20b", "gemma4:12b"], externals: [CLAUDE] });
+    await registry.updateRouting({ defaultModelId: "claude-haiku-4-5" });
+    const out = router.plan({ question: "안녕", plannerId: "gemma4-12b" });
+    assert.strictEqual(out.why, "default_outside");
+    assert.strictEqual(out.order[0], "claude-haiku-4-5");
+    assert.strictEqual(out.order[out.order.length - 1], "gemma4-12b", "이 PC 는 맨 뒤 예비");
+    assert.deepStrictEqual(router.plan({ question: "안녕", localOnly: true }).order.length, 1, "밖으로 못 나가는 일은 이 PC 만");
+    await registry.updateRouting({ defaultModelId: "gpt-oss-20b" });
+    assert.strictEqual(router.plan({ question: "안녕", plannerId: "gemma4-12b" }).order[0], "gpt-oss-20b");
+    await assert.rejects(() => registry.updateRouting({ defaultModelId: "nope" }), /기본 AI/);
+  });
+  await check("간단한 일이 바깥 AI 로 나갈 때는 싼 모델(haiku 급)이 먼저, 어려운 일만 좋은 모델이 먼저 (2026-12-22 주인 결정 — 요금)", async () => {
+    setRegistry({ locals: ["gemma4:12b"], externals: [CLAUDE_SMART, CLAUDE] });
+    // 반장이 조회 하나 뒤에 "바깥 AI 에게 맡기기" 를 붙인 경우 — 바깥으로 나가되 싼 모델로
+    const simple = router.plan({ question: "내일 내 일정 알려줘", steps: [{ tool: "calendar_list" }, { tool: "think" }], plannerId: "gemma4-12b" });
+    assert.strictEqual(simple.why, "plan_outside");
+    assert.deepStrictEqual(simple.order, ["claude-haiku-4-5", "claude-sonnet-4-5", "gemma4-12b"]);
+    const mail = router.plan({ question: "어제 김과장한테 온 메일 뭐였지?", steps: [{ tool: "mail_search" }, { tool: "think" }], plannerId: "gemma4-12b" });
+    assert.strictEqual(mail.order[0], "claude-haiku-4-5");
+    // 길고 여러 가지를 한꺼번에 시키는 일은 좋은 모델이 먼저
+    const hard = router.plan({ question: "지난 분기 매출 자료를 분석해서 보고서 초안을 써 줘.\n1. 거래처별 매출\n2. 전년 대비 증감\n3. 다음 분기 전망", steps: [{ tool: "files_search" }, { tool: "think" }], plannerId: "gemma4-12b" });
+    assert.strictEqual(hard.order[0], "claude-sonnet-4-5");
+    // 기본 두뇌를 바깥 AI 로 골라 둔 경우에도 같다 (기본으로 가리킨 것이 좋은 모델이어도, 간단한 일은 싼 모델이 먼저)
+    await registry.updateRouting({ defaultModelId: "claude-sonnet-4-5" });
+    assert.strictEqual(router.plan({ question: "내일 내 일정 알려줘" }).order[0], "claude-haiku-4-5");
+  });
+  await check("대화창에서 두뇌를 골랐으면 그 두뇌가 먼저 — 바깥 AI 를 고르면 이 PC 를 건너뛴다", () => {
+    setRegistry({ locals: ["gemma4:26b", "gemma4:12b"], externals: [CLAUDE, CLAUDE_SMART] });
+    const auto = router.plan({ question: "안녕", plannerId: "gemma4-12b" });
+    assert.strictEqual(auto.order[0], "gemma4-12b", "고르지 않으면 평소대로 이 PC 먼저");
+    const outside = router.plan({ question: "안녕", plannerId: "gemma4-12b", pick: "claude-sonnet-4-5" });
+    assert.strictEqual(outside.why, "picked");
+    assert.strictEqual(outside.order[0], "claude-sonnet-4-5");
+    assert.ok(outside.order.includes("claude-haiku-4-5") && outside.order[outside.order.length - 1] === "gemma4-12b", "고른 AI 가 실패하면 나머지가 받는다");
+    const inside = router.plan({ question: "지난 분기 매출을 분석해서 보고서를 써 줘", plannerId: "gemma4-12b", pick: "gemma4-26b" });
+    assert.strictEqual(inside.order[0], "gemma4-26b", "이 PC 의 두뇌를 골랐으면 어려운 일도 그 두뇌가 먼저");
+    assert.strictEqual(router.plan({ question: "안녕", plannerId: "gemma4-12b", pick: "nope" }).order[0], "gemma4-12b", "없는 두뇌를 고르면 무시한다");
+    assert.deepStrictEqual(router.plan({ question: "안녕", localOnly: true, pick: "claude-sonnet-4-5" }).order.every((id) => /gemma/.test(id)), true, "밖으로 못 나가는 일은 골라도 이 PC");
+  });
   await check("바깥 AI 만 있으면 그것만, 이 PC 만 있으면 그것만", () => {
     setRegistry({ externals: [CLAUDE] });
     assert.deepStrictEqual(router.plan({ question: "안녕" }).order, ["claude-haiku-4-5"]);
@@ -207,6 +247,13 @@ async function check(name, fn) {
     behaviour = {};
     await gateway.chat({ messages: [{ role: "user", content: "x" }], order: p.order, skipPrimary: true });
     assert.deepStrictEqual(calls, ["claude-haiku-4-5"]);
+  });
+  await check("지어낸 답을 넘겨 볼 바깥 AI: 방금 답한 AI 뒤의 바깥 AI 를 앞으로 당긴다 — 이 PC 뿐이면 넘기지 않는다", () => {
+    setRegistry({ locals: ["gemma4:12b"], externals: [CLAUDE, CLAUDE_SMART] });
+    assert.deepStrictEqual(gateway.outsideAfter(["gemma4-12b", "claude-haiku-4-5", "claude-sonnet-4-5"], "gemma4-12b"), ["claude-haiku-4-5", "claude-sonnet-4-5", "gemma4-12b"]);
+    assert.deepStrictEqual(gateway.outsideAfter(["claude-haiku-4-5", "claude-sonnet-4-5", "gemma4-12b"], "claude-haiku-4-5"), ["claude-sonnet-4-5", "claude-haiku-4-5", "gemma4-12b"]);
+    assert.strictEqual(gateway.outsideAfter(["gemma4-12b"], "gemma4-12b"), null, "밖으로 내보내면 안 되는 일");
+    assert.strictEqual(gateway.outsideAfter(["claude-sonnet-4-5", "gemma4-12b"], "claude-sonnet-4-5"), null, "뒤에 남은 바깥 AI 가 없다");
   });
   await check("AI 가 하나뿐이면 넘어갈 곳이 없다고 정확히 말한다", () => {
     setRegistry({ externals: [CLAUDE] });

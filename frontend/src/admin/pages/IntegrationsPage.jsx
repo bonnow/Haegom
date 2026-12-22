@@ -86,7 +86,7 @@ export default function IntegrationsPage() {
         <div className="adm-card-header">
           <div>
             <h3 className="adm-card-title">연결한 시스템</h3>
-            <p className="adm-card-desc">인증 정보는 이 서버에 암호화해서 저장해요. 각 시스템이 할 수 있는 일은 플로우 · 동작 › 동작에서 정해요.</p>
+            <p className="adm-card-desc">인증 정보는 이 서버에 암호화해서 저장해요. 각 시스템이 할 수 있는 일은 해곰이 할 수 있는 일 › 동작에서 정해요.</p>
           </div>
         </div>
 

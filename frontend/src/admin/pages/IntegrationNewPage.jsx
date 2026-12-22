@@ -75,11 +75,11 @@ export default function IntegrationNewPage() {
                   </li>
                 ))}
               </ul>
-              <p className="adm-help">연결한 뒤에 동작을 끄거나 확인을 받게 할 수 있어요 (플로우 · 동작 › 동작). 데이터를 바꾸는 동작은 기본으로 사람에게 먼저 물어요.</p>
+              <p className="adm-help">연결한 뒤에 동작을 끄거나 확인을 받게 할 수 있어요 (해곰이 할 수 있는 일 › 동작). 데이터를 바꾸는 동작은 기본으로 사람에게 먼저 물어요.</p>
             </div>
           )}
           {connector.customActions && (
-            <p className="adm-help int-preview-tools">연결한 뒤에 플로우 · 동작 › 동작에서 동작(API 호출)을 정의해요.</p>
+            <p className="adm-help int-preview-tools">연결한 뒤에 해곰이 할 수 있는 일 › 동작에서 동작(API 호출)을 정의해요.</p>
           )}
         </div>
       )}

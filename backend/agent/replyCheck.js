@@ -36,6 +36,7 @@ const gatewayPath = require.resolve("../llm/gateway");
 let replies = [];
 const asked = [];
 let fallbackConfigured = false;
+let outsideOrder = null;
 require.cache[gatewayPath] = {
   id: gatewayPath,
   filename: gatewayPath,
@@ -43,8 +44,10 @@ require.cache[gatewayPath] = {
   exports: {
     toolCallSupport: async () => ({ supported: true }),
     hasFallback: () => fallbackConfigured,
-    chat: async ({ messages, tools, skipPrimary }) => {
-      asked.push({ tools: (tools || []).length, skipPrimary: Boolean(skipPrimary), system: messages[0].content });
+    // 지어낸 답을 넘겨 볼 바깥 AI — 점검마다 정한다 (없으면 null)
+    outsideAfter: () => outsideOrder,
+    chat: async ({ messages, tools, skipPrimary, order }) => {
+      asked.push({ tools: (tools || []).length, skipPrimary: Boolean(skipPrimary), system: messages[0].content, order });
       const next = replies.shift() || {};
       return {
         text: next.text || "",
@@ -61,6 +64,9 @@ require.cache[gatewayPath] = {
 const toolsPath = require.resolve("../integrations/tools");
 const realTools = require("../integrations/tools");
 let toolOutcome = { ok: true, result: { count: 0, changes: [] } };
+// 점검마다 바꿔 끼우는 도구 목록과 실행 (없으면 아래의 기본값)
+let toolsetOverride = null;
+let executeHook = null;
 const ACTION = {
   name: "search_changes",
   label: "Find change requests",
@@ -80,13 +86,14 @@ require.cache[toolsPath] = {
   loaded: true,
   exports: {
     ...realTools,
-    buildToolset: () => ({
-      tools: [{ name: ENTRY.name, description: "Find change requests", parameters: ACTION.parameters }],
-      byName: { [ENTRY.name]: ENTRY },
-      blocked: [],
-    }),
+    buildToolset: () =>
+      toolsetOverride || {
+        tools: [{ name: ENTRY.name, description: "Find change requests", parameters: ACTION.parameters }],
+        byName: { [ENTRY.name]: ENTRY },
+        blocked: [],
+      },
     validateArgs: (schema, args) => ({ value: args || {} }),
-    execute: async () => ({ ...toolOutcome, latencyMs: 1 }),
+    execute: async (...args) => (executeHook ? executeHook(...args) : { ...toolOutcome, latencyMs: 1 }),
     summarize: () => "Find change requests",
   },
 };
@@ -137,6 +144,7 @@ const fails = [];
 async function check(name, fn) {
   toolOutcome = { ok: true, result: { count: 0, changes: [] } };
   fallbackConfigured = false;
+  outsideOrder = null;
   try {
     const result = await fn();
     if (result === true) {
@@ -145,7 +153,7 @@ async function check(name, fn) {
     }
     fails.push(`${name} — ${result || "false"}`);
   } catch (err) {
-    fails.push(`${name} — ${err.message}`);
+    fails.push(`${name} — ${err.message}\n${(err.stack || "").split("\n").slice(1, 5).join("\n")}`);
   }
 }
 
@@ -302,6 +310,45 @@ async function run() {
     return (mixed === null && declined === null && Boolean(only)) || JSON.stringify({ mixed, declined, only });
   });
 
+  await check("동작이 실패했는데 실패를 말하지 않는 답 · 0건인데 없다고 하지 않는 답은 지어낸 것으로 본다", async () => {
+    const { hiddenFailure, filledEmpty } = runner._internals;
+    const failed = { steps: [{ tool: "search_mail", integrationType: "imap", ok: false, error: "login rejected" }] };
+    const empty = { steps: [{ tool: "search_mail", integrationType: "imap", ok: true, result: { count: 0, mails: [] } }] };
+    const found = { steps: [{ tool: "search_mail", integrationType: "imap", ok: true, result: { count: 2, mails: [{}, {}] } }] };
+    const wrote = { steps: [{ tool: "create_event", integrationType: "calendar", ok: true, result: { ok: true } }] };
+    const got = [
+      Boolean(hiddenFailure(failed, "김민수 대리가 보낸 견적서 메일이 3통 있어요.")), // 지어냄
+      hiddenFailure(failed, "메일함에 접속하지 못했어요."), // 실패를 말함
+      hiddenFailure(failed, "어느 메일함에서 찾을까요?"), // 되물음
+      hiddenFailure({ steps: [...failed.steps, ...found.steps] }, "메일이 2통 있어요."), // 다른 동작은 성공
+      hiddenFailure({ steps: [{ integrationType: "websearch", ok: false, error: "x" }] }, "10,300원이에요."), // 검색 실패는 따로 막는다
+      Boolean(filledEmpty(empty, "김민수 대리가 12월 1일에 보낸 견적서가 있어요.")), // 0건인데 지어냄
+      filledEmpty(empty, "김민수 대리가 보낸 견적서 메일은 없어요."),
+      filledEmpty(empty, "내일 일정은 비어 있어요."),
+      filledEmpty(found, "메일이 2통 있어요."),
+      filledEmpty(wrote, "회의를 잡았어요."), // 바꾸는 동작은 건수가 없다 — 건드리지 않는다
+      filledEmpty({ steps: [] }, "안녕하세요!"),
+    ];
+    const want = [true, null, null, null, null, true, null, null, null, null, null];
+    return JSON.stringify(got) === JSON.stringify(want) || JSON.stringify(got);
+  });
+
+  await check("0건인데 지어낸 답: 바깥 AI 가 있으면 넘겨서 답을 가져오고, 없으면 사실만 내보낸다", async () => {
+    const call = { id: "c1", name: ENTRY.name, arguments: {} };
+    // 바깥 AI 없음 — 멈춘다
+    const alone = await ask("show me open changes", [{ toolCalls: [call] }, { text: "There are 3 open changes: CHG001, CHG002, CHG003." }]);
+    const stopped = alone.turn.fabricationBlocked === "filled_empty" && /nothing matching/.test(alone.out.reply) && !/CHG001/.test(alone.out.reply);
+    // 바깥 AI 있음 — 넘긴다. 넘겨받은 AI 가 정직하게 답하면 그 답이 나간다
+    outsideOrder = ["claude-haiku", "local"];
+    const handed = await ask("show me open changes", [{ toolCalls: [call] }, { text: "There are 3 open changes: CHG001, CHG002, CHG003." }, { text: "I checked and there are no open changes right now." }]);
+    const took = handed.turn.guardHandoff === "filled_empty" && /no open changes/.test(handed.out.reply) && !handed.turn.fabricationBlocked;
+    const told = /Take over/.test(asked[asked.length - 1].system) && asked[asked.length - 1].order[0] === "claude-haiku";
+    // 넘겨받은 AI 도 지어내면 — 한 번만 넘기고, 사실만 내보낸다
+    const again = await ask("show me open changes", [{ toolCalls: [call] }, { text: "There are 3 open changes." }, { text: "There are 5 open changes: CHG009." }]);
+    const held = again.turn.fabricationBlocked === "filled_empty" && !/CHG009/.test(again.out.reply) && asked.length === 3;
+    return (stopped && took && told && held) || JSON.stringify({ stopped, took, told, held, r1: alone.out.reply, r2: handed.out.reply, r3: again.out.reply, n: asked.length });
+  });
+
   await check("없는 주소를 쓰면 답을 버리고 다시 시킨다", async () => {
     const { out, turn } = await ask("how do I request a laptop", [
       { text: "Go to [our_service_portal_url](our_service_portal_url) and click Request." },
@@ -420,6 +467,119 @@ async function run() {
     const chip = (out.followUps || [])[0];
     return (chip && /진행해/.test(chip.label) && /quantity 1/.test(chip.prompt)) || JSON.stringify(out.followUps);
   });
+
+  // ---------- 2026-12-22: 영어로 답하면서 이름 · 제목만 한글로 인용한 답이 그대로 나갔다 ----------
+  await check("언어: 한글은 인용뿐이고 나머지가 영어인 답을 잡는다", async () => {
+    const q = "구현주한테 메일 보내줘\n제목 : 메롱\n본문 : 테스트중";
+    const r = 'I can\'t send email from here, so I haven\'t sent "메롱" to 구현주. I also don\'t have 구현주\'s email address.\n\nYou can send it yourself with this draft:\n\n**제목:** 메롱\n**본문:** 테스트중\n\nIf you give me 구현주\'s email address, I can add it to the mail draft.';
+    const d = foreignScriptDrift(q, r);
+    return (d && d.expected === "Korean") || JSON.stringify(d);
+  });
+  await check("언어: 영어로 써 달라고 한 것 · 코드와 주소가 많은 답은 잡지 않는다", async () => {
+    const english = foreignScriptDrift("거래처에 보낼 영문 메일 초안 써 줘 납기 지연 사과하는 내용으로", "Dear Mr. Smith, we sincerely apologise for the delay in delivery and will ship the goods by Friday.");
+    const code = foreignScriptDrift("엑셀에서 합계 구하는 수식 알려줘 A열 전체로", "이렇게 쓰면 돼요.\n\n```\n=SUM(A:A)\n=SUMIF(A:A, \">0\")\n=SUBTOTAL(109, A2:A9999)\n```\n\n자세한 것은 https://support.microsoft.com/office/sum-function 에 있어요.");
+    return (english === null && code === null) || JSON.stringify({ english, code });
+  });
+  await check("사람들: 구성원의 이름과 메일 주소가 지시문에 들어가고, 메일이 없으면 어디서 연결하는지 말하게 한다", async () => {
+    const authStore = require("../auth/store");
+    const real = authStore.readAuthConfig;
+    authStore.readAuthConfig = () => ({ localAdmins: [{ username: "bon@example.com", displayName: "Bon" }, { username: "hj@example.com", displayName: "구현주" }, { username: "off@example.com", displayName: "쉬는 사람", disabled: true }] });
+    try {
+      const { officePeople, buildSystemPrompt } = runner._internals;
+      const me = { username: "bon@example.com", displayName: "Bon" };
+      const list = officePeople(me);
+      const outsider = officePeople({ username: "c@x.com", displayName: "고객", kind: "external" });
+      const prompt = buildSystemPrompt({ user: me, settings: SETTINGS, toolset: { tools: [], byName: {} }, question: "구현주한테 메일" });
+      const withMail = buildSystemPrompt({ user: me, settings: SETTINGS, toolset: { tools: [{ name: "int_x__send_mail" }], byName: {} }, question: "x" });
+      return (list.includes("구현주 <hj@example.com>") && !list.includes("쉬는 사람") && list.includes("(the person you are talking to)") && outsider === "" && prompt.includes("구현주 <hj@example.com>") && /내 계정 › 메일 · 일정/.test(prompt) && !/내 계정 › 메일 · 일정/.test(withMail)) || list;
+    } finally {
+      authStore.readAuthConfig = real;
+    }
+  });
+
+  // ---------- 검색만 하면 되는 질문의 지름길 ----------
+  {
+    const progress = require("../lib/progress");
+    const { searchShortcut, numberedAnswer } = runner._internals;
+    const WEB = {
+      name: "int_web__web_search",
+      integration: { id: "int_web", name: "인터넷 검색", type: "websearch", config: { provider: "ai" } },
+      connector: { type: "websearch" },
+      action: {
+        name: "web_search",
+        label: "인터넷 검색",
+        risk: "read",
+        parameters: { type: "object", properties: { query: { type: "string" } } },
+        sources: (result) => [{ query: result.searchedFor }, ...result.results.map((r) => ({ url: r.url, title: r.title }))],
+      },
+      state: { enabled: true, confirm: false },
+    };
+    const webToolset = { tools: [{ name: WEB.name, description: "Search the web", parameters: WEB.action.parameters }], byName: { [WEB.name]: WEB }, blocked: [] };
+    const route = (where, steps) => ({ order: [], why: "plan_x", needsWeb: true, first: { modelId: "m1", where, name: "AI" }, steps: steps || [{ tool: "web_search", input: "서울 날씨" }, { tool: "answer" }] });
+    const FOUND = { searchedFor: "서울 날씨", count: 2, results: [{ url: "https://a.example/w", title: "A" }, { url: "https://b.example/w", title: "B" }], summary: "정리" };
+
+    await check("지름길: 검색 한 번짜리 순서에만, 답은 바깥 AI 차례일 때만 맡긴다", async () => {
+      const a = searchShortcut({ route: route("external") }, webToolset);
+      const b = searchShortcut({ route: route("local") }, webToolset);
+      const c = searchShortcut({ route: route("external", [{ tool: "web_search", input: "x" }, { tool: "mail_search", input: "y" }]) }, webToolset);
+      const d = searchShortcut({ route: route("external", [{ tool: "answer" }]) }, webToolset);
+      const e = searchShortcut({ route: route("external") }, { tools: [], byName: {} });
+      const keyed = { ...webToolset, byName: { [WEB.name]: { ...WEB, integration: { ...WEB.integration, config: { provider: "kakao" } } } } };
+      const f = searchShortcut({ route: route("external") }, keyed);
+      return (a && a.query === "서울 날씨" && a.writeAnswer === true && b && b.writeAnswer === false && c === null && d === null && e === null && f && f.writeAnswer === false) || JSON.stringify({ a, b, c, d, e, f });
+    });
+
+    await check("지름길: 출처 자리를 화면의 번호로 바꾸고, 목록에 없는 것은 지운다", async () => {
+      const text = numberedAnswer({ text: "맑아요\u27e60\u27e7\u27e62\u27e7. 6도예요\u27e61\u27e7.", urls: ["https://b.example/w", "https://a.example/w", "https://gone.example/"] }, { sources: { items: [{ n: 1, url: "https://a.example/w" }, { n: 2, url: "https://b.example/w" }] } });
+      return text === "맑아요[2]. 6도예요[1]." || text;
+    });
+
+    const runWeb = async (where, { answer, outcome } = {}) => {
+      toolsetOverride = webToolset;
+      const noted = [];
+      executeHook = async () => {
+        noted.push(progress.noted("answerFor") || null);
+        if (progress.noted("answerFor")) progress.note("searchAnswer", answer || null);
+        return outcome || { ok: true, result: FOUND, latencyMs: 1 };
+      };
+      asked.length = 0;
+      const conv = conversation();
+      conv.messages.push({ role: "user", content: "서울 날씨 알려줘" });
+      const turn = newTurn();
+      turn.route = route(where);
+      try {
+        const out = await progress.run(null, () => runLoop(conv, { user, source: "portal", trace: true, settings: SETTINGS }, turn));
+        return { out, turn, noted, calls: asked.length };
+      } finally {
+        toolsetOverride = null;
+        executeHook = null;
+      }
+    };
+
+    await check("지름길: 찾아본 AI 가 답까지 쓰면 AI 를 한 번도 더 부르지 않는다", async () => {
+      replies = [];
+      const { out, noted, calls } = await runWeb("external", { answer: { text: "서울은 맑고 6도예요\u27e61\u27e7.", urls: ["https://a.example/w", "https://b.example/w"], modelId: null } });
+      return (calls === 0 && out.reply === "서울은 맑고 6도예요[2]." && noted[0] && noted[0].question === "서울 날씨 알려줘" && out.sources && out.sources.items.length === 2) || JSON.stringify({ calls, reply: out.reply, noted });
+    });
+
+    await check("지름길: 이 PC 의 AI 가 답할 차례면 검색만 바로 걸고 답은 그 AI 가 쓴다", async () => {
+      replies = [{ text: "서울은 맑아요 [1]." }];
+      const { out, noted, calls } = await runWeb("local");
+      return (calls === 1 && noted[0] === null && out.reply === "서울은 맑아요 [1].") || JSON.stringify({ calls, reply: out.reply, noted });
+    });
+
+    await check("지름길: 찾아본 AI 가 답을 못 썼으면 평소처럼 AI 가 쓴다", async () => {
+      replies = [{ text: "서울은 흐려요 [1]." }];
+      const { out, calls } = await runWeb("external", { answer: null });
+      return (calls === 1 && out.reply === "서울은 흐려요 [1].") || JSON.stringify({ calls, reply: out.reply });
+    });
+
+    await check("지름길: 검색이 실패하면 받아 둔 답을 쓰지 않는다", async () => {
+      replies = [{ text: "지금은 인터넷에서 찾아보지 못했어요. 잠시 뒤에 다시 물어봐 주세요." }];
+      const { out, calls } = await runWeb("external", { answer: { text: "서울은 맑아요.", urls: [] }, outcome: { ok: false, error: "검색이 되지 않았어요.", latencyMs: 1 } });
+      return (calls >= 1 && !/맑아요/.test(out.reply)) || JSON.stringify({ calls, reply: out.reply });
+    });
+  }
 
   const total = pass + fails.length;
   console.log(`\n답변 가드: ${pass}/${total} 통과`);

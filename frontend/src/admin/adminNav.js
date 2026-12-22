@@ -4,6 +4,11 @@
 //   예전의 "간단 설정 / 세부 설정" 구분은 없앴다 — 같은 일은 같은 갈래에 모은다 (주인의 결정).
 //   주소(/admin/…)는 그대로 두고 묶는 방식만 바꿨다. 새 화면을 만들면 여기에 한 줄 넣는다.
 // ==========================================
+//
+// 2026-12-21 다시 짰다 (주인 결정 — "중복 없이, 큰 분류만 봐도 뭐가 들었는지 알게"):
+//   · 화면 하나에 이름 하나 — 옆 메뉴 이름이 곧 화면 이름이다. 같은 낱말을 층마다 되풀이하지 않는다
+//   · 큰 분류는 "무엇에 관한 것인가" 로만 나눈다: AI / 연결 / 사람 / 보안 / 이 PC
+//   · IT 말(암호화 · 네트워크 · 위젯)은 옆 메뉴에 세우지 않는다 — hidden 으로 두고 관련 화면의 "자세히" 로 들어간다
 export const ADMIN_NAV = [
   { id: 'home', label: '홈', to: '/admin/easy' },
   {
@@ -11,81 +16,92 @@ export const ADMIN_NAV = [
     label: 'AI',
     items: [
       {
-        label: 'AI 연결',
+        label: 'AI 목록',
         tabs: [
-          { to: '/admin/easy/ai', label: '연결한 AI' },
-          // 연결한 AI 와 같은 목록의 표 모양 — 탭에서 뺐다. 연결한 AI 맨 아래의 링크로 들어간다
+          { to: '/admin/easy/ai', label: 'AI 목록' },
+          // 같은 목록의 표 모양 — AI 목록 맨 아래의 링크로 들어간다
           { to: '/admin/models', label: '모델 · 맡길 일', hidden: true },
-          { to: '/admin/models/usage', label: '요금 · 사용량' },
         ],
       },
-      { to: '/admin/integrations/assistant', label: '해곰이 일하는 방식' },
+      { to: '/admin/models/usage', label: '요금 · 사용량' },
+      { to: '/admin/integrations/assistant', label: '말투 · 일하는 방식' },
     ],
   },
   {
     id: 'connect',
     label: '연결',
     items: [
+      { to: '/admin/easy/outside-ai', label: '바깥 AI' },
       {
         label: '업무 도구',
         tabs: [
-          { to: '/admin/easy/tools', label: '연결' },
-          // 같은 연결 목록의 표 모양 — 탭에서 뺐다. 연결 화면 맨 아래의 링크로 들어간다
+          { to: '/admin/easy/tools', label: '연결한 도구' },
+          // 같은 연결 목록의 표 모양 — 화면 맨 아래의 링크로 들어간다
           { to: '/admin/integrations', label: '모든 연결', hidden: true },
           { to: '/admin/integrations/activity', label: '사용 기록' },
         ],
       },
       {
-        label: '플로우 · 동작',
+        label: '해곰이 할 수 있는 일',
         tabs: [
           { to: '/admin/flows', label: '플로우' },
           { to: '/admin/flows/actions', label: '동작' },
         ],
       },
-      { to: '/admin/integrations/directory', label: '주소록' },
     ],
   },
   {
     id: 'people',
-    label: '구성원',
+    label: '사람',
     items: [
-      { to: '/admin/easy/people', label: '구성원 · 초대' },
-      { to: '/admin/auth', label: '로그인 · 2단계 인증' },
+      {
+        label: '구성원 · 초대',
+        tabs: [
+          { to: '/admin/easy/people', label: '구성원' },
+          { to: '/admin/integrations/directory', label: '주소록' },
+        ],
+      },
+      // 누가 얼마나 쓰는지 · 답이 어디서 틀리는지 (내용 없이 숫자로)
+      { to: '/admin/easy/insights', label: '사용 현황' },
+      { to: '/admin/auth', label: '로그인 방법' },
     ],
   },
   {
     id: 'security',
     label: '보안',
     items: [
-      { to: '/admin/easy/safety', label: '안심 설정' },
       {
-        label: '보호 상태',
+        label: '보안 설정',
         tabs: [
-          { to: '/admin/security/encryption', label: '암호화' },
-          { to: '/admin/security/network', label: '네트워크' },
-          { to: '/admin/security/tokens', label: '서비스 토큰' },
-          // 안심 설정과 겹치는 요약 — 탭에서 뺐다. 안심 설정 맨 아래의 링크로 들어간다
+          { to: '/admin/easy/safety', label: '보안 설정' },
+          // 아래 셋은 보안 설정의 각 줄 "자세히" 로 들어간다
+          { to: '/admin/security/encryption', label: '암호화', hidden: true },
+          { to: '/admin/security/network', label: '네트워크', hidden: true },
           { to: '/admin/security', label: '점검 결과', hidden: true },
+          { to: '/admin/security/tokens', label: '서비스 토큰' },
         ],
       },
-      { to: '/admin/security/audit', label: '감사 기록' },
+      { to: '/admin/security/audit', label: '기록' },
     ],
   },
   {
     id: 'system',
-    label: '시스템',
+    label: '이 PC',
     items: [
       { to: '/admin/access', label: '접속 주소' },
       {
-        label: '화면 · 위젯',
+        label: '상태',
         tabs: [
-          { to: '/admin/widgets', label: '기본 배치' },
-          { to: '/admin/widgets/content', label: '화면 내용' },
-          { to: '/admin/widgets/custom', label: '직접 만든 위젯' },
+          { to: '/admin/system', label: '상태' },
+          // 화면 · 위젯은 일반 사무실용으로 바꿀 때까지 메뉴에서 내렸다 (주소로는 들어갈 수 있다)
+          { to: '/admin/widgets', label: '기본 배치', hidden: true },
+          { to: '/admin/widgets/content', label: '화면 내용', hidden: true },
+          { to: '/admin/widgets/custom', label: '직접 만든 위젯', hidden: true },
         ],
       },
-      { to: '/admin/data', label: '데이터 · 저장 공간' },
-      { to: '/admin/system', label: '상태 · 켜고 끄기' },
+      { to: '/admin/data', label: '데이터' },
+      // 새 버전이 나왔는지 · 무엇이 바뀌었는지 (알려 주기만 한다)
+      { to: '/admin/easy/updates', label: '버전 · 업데이트' },
     ],
   },
   // 맨 아래 — 요금제. Pro 기능 자체는 산 뒤에만 각 화면에 나타난다

@@ -61,7 +61,7 @@ export default function ModelUsagePage() {
   return (
     <div className="adm-page wide">
       <header className="adm-page-header">
-        <h2 className="adm-page-title">AI 요금 · 사용량</h2>
+        <h2 className="adm-page-title">요금 · 사용량</h2>
         <p className="adm-page-desc">이번 달 AI 에 얼마를 썼는지, 어느 AI 에 썼는지 보여 드려요.</p>
       </header>
 

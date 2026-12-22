@@ -173,7 +173,7 @@ export default function SystemPage() {
     <div className="adm-page wide sys-page">
       <header className="adm-page-header">
         <div>
-          <h2 className="adm-page-title">상태 · 켜고 끄기</h2>
+          <h2 className="adm-page-title">상태</h2>
           <p className="adm-page-desc">
             무엇이 돌아가고 있는지, 그리고 터미널 없이 켜고 끌 수 있는 것. 확인 간격: {REFRESH_MS / 1000} 초.
           </p>

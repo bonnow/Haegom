@@ -64,7 +64,7 @@ export function ExternalAccessSummary({ access }) {
         <Guard
           on={access.confirmBeforeLeaving}
           strong="밖으로 나가기 전에 보낼 말을 그대로 보여 주고 물어봐요."
-          weak="검색이 묻지 않고 나가요. 의도한 것이 아니면 플로우 · 동작에서 확인을 다시 켜세요."
+          weak="검색이 묻지 않고 나가요. 의도한 것이 아니면 해곰이 할 수 있는 일에서 확인을 다시 켜세요."
         />
         <Guard
           on={access.allowedDomains > 0}

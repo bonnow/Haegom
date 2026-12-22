@@ -559,8 +559,93 @@ function SuggestAction({ suggestion, onAsk, busy }) {
   );
 }
 
+// 답이 어땠는지 — 좋아요 / 별로예요 (backend/agent/quality.js)
+//   별로예요를 누르면 까닭 한 줄과 "이 질문과 답을 개선용으로 보내기" 를 묻는다.
+//   보내기를 고르지 않으면 관리자에게는 "별로였다" 는 것과 까닭만 간다. 질문과 답은 가지 않는다.
+function Feedback({ turnId, question, answer }) {
+  const [rating, setRating] = useState(null); // 'up' | 'down' | null
+  const [asking, setAsking] = useState(false);
+  const [reason, setReason] = useState('');
+  const [share, setShare] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [failed, setFailed] = useState(false);
+  if (!turnId) return null;
+
+  async function save(next, extra = {}) {
+    setBusy(true);
+    setFailed(false);
+    try {
+      await api.post('/agent/chat/feedback', { turnId, rating: next, ...extra });
+      setRating(next);
+      return true;
+    } catch {
+      setFailed(true);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function up() {
+    setAsking(false);
+    setSent(false);
+    await save(rating === 'up' ? null : 'up');
+  }
+  async function down() {
+    if (rating === 'down') {
+      setAsking(false);
+      setSent(false);
+      await save(null);
+      return;
+    }
+    // 누르는 것만으로 먼저 남긴다 — 까닭을 안 적고 떠나도 "별로였다" 는 남는다
+    if (await save('down')) setAsking(true);
+  }
+  async function submit(e) {
+    e.preventDefault();
+    const ok = await save('down', { reason, share, ...(share ? { question: question || '', answer: answer || '' } : {}) });
+    if (ok) {
+      setAsking(false);
+      setSent(true);
+    }
+  }
+
+  return (
+    <div className="agent-feedback">
+      <div className="agent-feedback-row">
+        <button type="button" className={rating === 'up' ? 'agent-feedback-btn on' : 'agent-feedback-btn'} onClick={up} disabled={busy} aria-pressed={rating === 'up'}>
+          좋아요
+        </button>
+        <button type="button" className={rating === 'down' ? 'agent-feedback-btn on' : 'agent-feedback-btn'} onClick={down} disabled={busy} aria-pressed={rating === 'down'}>
+          별로예요
+        </button>
+        {sent && <span className="agent-feedback-note">고마워요. 고치는 데 쓸게요.</span>}
+        {failed && <span className="agent-feedback-note">남기지 못했어요. 다시 눌러 주세요.</span>}
+      </div>
+      {asking && (
+        <form className="agent-feedback-form" onSubmit={submit}>
+          <input type="text" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} placeholder="무엇이 별로였나요? (안 적어도 돼요)" aria-label="무엇이 별로였나요" />
+          <label className="agent-feedback-share">
+            <input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} />
+            <span>이 질문과 답을 개선용으로 보내기 — 관리자가 이 질문과 답을 볼 수 있어요. 고르지 않으면 내용은 보내지 않아요.</span>
+          </label>
+          <div className="agent-feedback-actions">
+            <button type="submit" disabled={busy}>
+              보내기
+            </button>
+            <button type="button" className="quiet" onClick={() => setAsking(false)} disabled={busy}>
+              닫기
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
 // 어시스턴트 답변 한 개: 어떻게 답했는지(접힘) → 답변 → (필요하면) 실행 확인 카드
-export default function AgentMessage({ message, busy, onConfirm, onAsk, isLast = false, trace = false }) {
+export default function AgentMessage({ message, busy, onConfirm, onAsk, isLast = false, trace = false, question = '' }) {
   const cards = message.cards || [];
   return (
     <div className="agent-message">
@@ -576,6 +661,7 @@ export default function AgentMessage({ message, busy, onConfirm, onAsk, isLast =
       <Remembered items={message.remembered} />
       {isLast && <SuggestAction suggestion={message.suggestAction} onAsk={onAsk} busy={busy} />}
       {message.content && <AnsweredBy who={message.answeredBy} />}
+      {message.content && !message.pending && <Feedback key={message.turnId} turnId={message.turnId} question={question} answer={message.content} />}
       {message.pending && (
         <ConfirmCard
           key={message.pending.id}

@@ -42,7 +42,7 @@ export default function EasySafetyPage() {
   return (
     <div className="adm-page easy-page">
       <header>
-        <h1 className="adm-page-title">안심 설정</h1>
+        <h1 className="adm-page-title">보안 설정</h1>
         <p className="adm-page-desc">해곰이 마음대로 하지 않도록, 그리고 회사 정보가 새지 않도록 걸려 있는 보호예요.</p>
       </header>
 

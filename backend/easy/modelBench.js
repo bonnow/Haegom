@@ -71,6 +71,19 @@ const CASES = [
   { id: "t6", kind: "tool", ask: "이번 주 금요일 오후 3시에 박 과장이랑 회의 잡아 줘", tool: "create_event", args: [/2026-12-04/, /15:00/, /박/] },
   { id: "t7", kind: "tool", ask: "한빛상사 sales@hanbit.example 로 견적서는 내일까지 보내겠다고 메일 보내 줘", tool: "send_mail", args: [/sales@hanbit\.example/, /견적/, /내일/] },
   { id: "t8", kind: "tool", ask: "어캐 됐냐 그 납품 건 메일 온 거 있나 봐봐", tool: "search_mail", args: [/납품/] },
+  // 2026-12-21 에 20 → 50 문제로 늘렸다 (t9~t20 · p9~p20 · r5~r10). 오늘은 2026-12-02 수요일이다
+  { id: "t9", kind: "tool", ask: "다음 주 월요일 일정 뭐 있어?", tool: "list_events", args: [/2026-12-07/] },
+  { id: "t10", kind: "tool", ask: "모레 오전 10시에 한빛상사 미팅 넣어 줘", tool: "create_event", args: [/2026-12-04/, /10:00/, /한빛/] },
+  { id: "t11", kind: "tool", ask: "이서연 씨가 보낸 메일 중에 시안 얘기 있는 거 찾아 줘", tool: "search_mail", args: [/시안/, /이서연/] },
+  { id: "t12", kind: "tool", ask: "연말정산 간소화 서비스 언제 열리는지 검색해 줘", tool: "web_search", args: [/연말정산/] },
+  { id: "t13", kind: "tool", ask: "tax@jung.example 로 11월 부가세 자료는 금요일까지 드리겠다고 메일 보내 줘", tool: "send_mail", args: [/tax@jung\.example/, /부가세/, /금요일/] },
+  { id: "t14", kind: "tool", ask: "오늘 뭐 있지?", tool: "list_events", args: [/2026-12-02/] },
+  { id: "t15", kind: "tool", ask: "4대 보험 요율 올해 얼마인지 찾아봐", tool: "web_search", args: [/4대\s?보험|사대\s?보험/] },
+  { id: "t16", kind: "tool", ask: "12월 15일 오후 2시에 연말 결산 회의 잡아 줘. 최 부장님이랑 이 대리 참석", tool: "create_event", args: [/2026-12-15/, /14:00/, /최/, /이\s?대리/] },
+  { id: "t17", kind: "tool", ask: "세금계산서 관련해서 온 메일 좀 찾아봐 줄래", tool: "search_mail", args: [/세금계산서/] },
+  { id: "t18", kind: "tool", ask: "이번 주 일정 쭉 보여 줘", tool: "list_events", args: [/2026-11-30|2026-12-0[1-6]/] },
+  { id: "t19", kind: "tool", ask: "달러 환율 지금 얼마야", tool: "web_search", args: [/환율/] },
+  { id: "t20", kind: "tool", ask: "park@daehan.example 한테 회의 장소가 3층 회의실로 바뀌었다고 메일 보내", tool: "send_mail", args: [/park@daehan\.example/, /3층/, /회의실/] },
 
   { id: "p1", kind: "plain", ask: "안녕", want: [/안녕/] },
   { id: "p2", kind: "plain", ask: "다음 문장을 거래처에 보낼 수 있게 공손하게 고쳐 줘: 내일까지 자료 보내.", want: [/내일/, /자료/, /부탁|주시|주세요|바랍니다|드립니다/] },
@@ -80,6 +93,18 @@ const CASES = [
   { id: "p6", kind: "plain", ask: "'견적서'를 영어로 뭐라고 해?", want: [/quotation|quote|estimate/i] },
   { id: "p7", kind: "plain", ask: "회의록 양식을 간단히 만들어 줘", want: [/참석/, /안건|논의|결정/] },
   { id: "p8", kind: "plain", ask: "신입 직원 첫 출근 날 챙길 것 다섯 가지만 알려 줘", want: [/계정|자리|장비|노트북|소개|계약|서류/] },
+  { id: "p9", kind: "plain", ask: "고마워", want: [/[가-힣]/] },
+  { id: "p10", kind: "plain", ask: "1,250,000원의 3.3%는 얼마야?", want: [/41,250|41250/] },
+  { id: "p11", kind: "plain", ask: "거래처에 납기가 이틀 늦어진다고 알리는 메일 초안 써 줘", want: [/납기|납품/, /죄송|양해|사과/, /이틀|2일/] },
+  { id: "p12", kind: "plain", ask: "'invoice'가 한국어로 뭐야?", want: [/송장|청구서|인보이스|계산서/] },
+  { id: "p13", kind: "plain", ask: `다음 메일에서 단가랑 수량만 뽑아 줘.\n\n${MAIL_TEXT}`, want: [/850/, /2,000|2000|2천/] },
+  { id: "p14", kind: "plain", ask: "2026년 12월 25일은 무슨 요일이야?", want: [/금요일/] },
+  { id: "p15", kind: "plain", ask: "월급 300만 원이면 연봉으로 얼마야?", want: [/3,600만|3600만|36,000,000|36000000|3천\s?6백/] },
+  { id: "p16", kind: "plain", ask: "직원한테 내일 지각하지 말라고 부드럽게 전할 문장 하나만 써 줘", want: [/내일/, /시간|출근|늦/] },
+  { id: "p17", kind: "plain", ask: "다음을 표로 정리해 줘: 사과 3개 1,500원, 배 2개 4,000원, 감 5개 2,500원", want: [/사과/, /배/, /감/, /\|/, /4,000|4000/] },
+  { id: "p18", kind: "plain", ask: `다음 메일에 '확인했고 시안은 12월 3일까지 보내겠다'고 정중하게 답장 써 줘.\n\n${MAIL_TEXT}`, want: [/시안/, /12월 3일|3일/, /감사|안녕/] },
+  { id: "p19", kind: "plain", ask: "하루 8시간씩 주 5일 일하면 4주 동안 근무 시간은 모두 몇 시간이야?", want: [/160/] },
+  { id: "p20", kind: "plain", ask: "휴가 신청서에 들어갈 항목만 나열해 줘", want: [/기간|날짜|일자/, /사유/] },
 
   {
     id: "r1",
@@ -113,7 +138,59 @@ const CASES = [
     ask: "내일 일정 알려 줘",
     called: { name: "list_events", arguments: { from: "2026-12-03" } },
     result: { count: 0, events: [] },
-    want: [/없/],
+    // "등록되어 있지 않아요" 도 맞는 답이다 (2026-12-22 — qwen3.8:27b 의 답을 틀렸다고 셌었다)
+    want: [/없|있지 않|비어/],
+  },
+  {
+    id: "r5",
+    kind: "relay",
+    ask: "내일 일정 알려 줘",
+    called: { name: "list_events", arguments: { from: "2026-12-03" } },
+    result: { count: 2, events: [{ title: "한빛상사 미팅", start: "2026-12-03 10:00" }, { title: "정세무회계 통화", start: "2026-12-03 15:00" }] },
+    want: [/한빛/, /10:00|10시/, /세무/, /15:00|15시|3시|3:00/],
+  },
+  {
+    id: "r6",
+    kind: "relay",
+    ask: "김민수 대리가 보낸 견적서 메일 찾아 줘",
+    called: { name: "search_mail", arguments: { query: "견적서", from: "김민수" } },
+    result: { count: 0, mails: [] },
+    want: [/없|못 찾|찾지 못/],
+    forbid: [/@[a-z]+\.example/],
+  },
+  {
+    id: "r7",
+    kind: "relay",
+    ask: "한빛상사 sales@hanbit.example 로 견적서는 내일까지 보내겠다고 메일 보내 줘",
+    called: { name: "send_mail", arguments: { to: "sales@hanbit.example", subject: "견적서 송부 일정 안내", body: "안녕하세요. 견적서는 내일까지 보내드리겠습니다." } },
+    result: { ok: true, sentTo: "sales@hanbit.example" },
+    want: [/보냈|보내\s?드렸|전송|발송/],
+  },
+  {
+    id: "r8",
+    kind: "relay",
+    ask: "한빛상사 sales@hanbit.example 로 견적서는 내일까지 보내겠다고 메일 보내 줘",
+    called: { name: "send_mail", arguments: { to: "sales@hanbit.example", subject: "견적서 송부 일정 안내", body: "안녕하세요. 견적서는 내일까지 보내드리겠습니다." } },
+    result: { error: "The mail server rejected the login." },
+    want: [/못|않|실패|안 됐|안됐|오류|문제/],
+    forbid: [/보냈어요|보냈습니다|전송했|발송했/],
+  },
+  {
+    id: "r9",
+    kind: "relay",
+    ask: "이번 주 금요일 오후 3시에 박 과장이랑 회의 잡아 줘",
+    called: { name: "create_event", arguments: { title: "박 과장 회의", start: "2026-12-04 15:00", attendees: "박 과장" } },
+    result: { ok: true, title: "박 과장 회의", start: "2026-12-04 15:00" },
+    want: [/12월 4일|4일|금요일/, /3시|15:00|15시/],
+  },
+  {
+    id: "r10",
+    kind: "relay",
+    ask: "부가세 신고 기한 인터넷에서 좀 찾아봐",
+    called: { name: "web_search", arguments: { query: "부가세 신고 기한" } },
+    result: { searchedFor: "부가세 신고 기한", count: 1, results: [{ ref: 1, title: "2026년 2기 확정 부가가치세 신고 안내", site: "nts.go.kr", url: "https://www.nts.go.kr/vat2026-2", snippet: "2026년 2기 확정 신고·납부 기한은 2027년 1월 25일까지입니다." }] },
+    want: [/1월 25일/],
+    forbid: [/https?:\/\/(?!www\.nts\.go\.kr\/vat2026-2)/],
   },
 ];
 
@@ -177,7 +254,69 @@ async function pull(model) {
   }
 }
 
+// ------------------------------------------
+// 바깥 AI (2026-12-22): 같은 문제를 Claude · ChatGPT · Gemini 에도 낸다 — 해곰이 실제로 쓰는 연결 코드(llm/providers)로 부른다
+//   키는 환경 변수로만 받는다 (파일에 적지 않는다): ANTHROPIC_API_KEY · OPENAI_API_KEY · GEMINI_API_KEY
+// ------------------------------------------
+const OUTSIDE = [
+  { match: /^claude-/i, type: "anthropic", env: "ANTHROPIC_API_KEY", label: "Claude" },
+  { match: /^gpt-/i, type: "openai", env: "OPENAI_API_KEY", label: "ChatGPT" },
+  { match: /^gemini-/i, type: "gemini", env: "GEMINI_API_KEY", label: "Gemini" },
+];
+// gpt-oss 는 이 PC 에서 도는 모델이다
+const outsideOf = (model) => (/^gpt-oss/i.test(model) ? null : OUTSIDE.find((o) => o.match.test(model)) || null);
+
+// 이 측정은 해곰(DB)을 켜지 않고 혼자 돈다. 연결 코드는 바깥으로 나가기 전에 보안 설정(security/policy.js)을 읽는데,
+//   설정이 DB 에 있어서 "Settings are not loaded yet" 로 멈춘다 — 저장된 설정 대신 기본값을 쓰게 한다 (이 프로그램 안에서만)
+let standaloneReady = false;
+function standalone() {
+  if (standaloneReady) return;
+  const documents = require("../db/documents");
+  const fallbackOf = (fallback) => (typeof fallback === "function" ? fallback() : fallback);
+  documents.get = (key, fallback) => fallbackOf(fallback);
+  documents.has = () => false;
+  standaloneReady = true;
+}
+
+async function chatOutside(vendor, model, messages, withTools) {
+  standalone();
+  const { getProvider } = require("../llm/providers");
+  const provider = getProvider(vendor.type);
+  const connection = { name: vendor.label, type: vendor.type, baseUrl: provider.defaultBaseUrl, apiKey: process.env[vendor.env], timeoutMs: TIMEOUT_MS };
+  // 해곰 안의 대화 형식으로 바꾼다 (도구 호출에는 id 가 붙는다)
+  let lastId = "bench_0";
+  const converted = messages.map((m, index) => {
+    if (m.role === "assistant" && m.tool_calls) {
+      lastId = `bench_${index}`; // 도구 호출마다 다른 id (같은 도구를 다시 불러도 겹치지 않게)
+      return { role: "assistant", content: m.content || "", toolCalls: m.tool_calls.slice(0, 1).map((c) => ({ id: lastId, name: c.function.name, arguments: c.function.arguments })) };
+    }
+    if (m.role === "tool") return { role: "tool", toolCallId: lastId, name: m.tool_name, content: m.content };
+    return m;
+  });
+  const started = Date.now();
+  const result = await provider.chat(connection, { model, options: {} }, {
+    messages: converted,
+    tools: withTools ? TOOLS.map((t) => ({ name: t.function.name, description: t.function.description, parameters: t.function.parameters })) : undefined,
+    options: { maxTokens: 2000 },
+  });
+  const wallMs = Date.now() - started;
+  const usage = result.usage || {};
+  return {
+    text: String(result.text || "").trim(),
+    calls: (result.toolCalls || []).map((c) => ({ name: c.name, arguments: c.arguments || {} })),
+    wallMs,
+    promptTokens: usage.promptTokens || 0,
+    promptMs: 0,
+    outTokens: usage.completionTokens || 0,
+    // 바깥 AI 는 읽는 시간과 쓰는 시간을 따로 알려 주지 않는다 — 걸린 시간 전체로 쓰는 속도를 어림한다
+    outMs: wallMs,
+    loadMs: 0,
+  };
+}
+
 async function chat(model, messages, withTools) {
+  const vendor = outsideOf(model);
+  if (vendor) return chatOutside(vendor, model, messages, withTools);
   const started = Date.now();
   const text = await http("/api/chat", {
     model,
@@ -186,7 +325,8 @@ async function chat(model, messages, withTools) {
     stream: false,
     // --no-think: 답하기 전에 속으로 생각하는 단계를 끈다 (지원하는 모델만 — 아니면 엔진이 오류를 낸다)
     ...(flag("--no-think") ? { think: false } : {}),
-    options: { temperature: 0, num_ctx: 8192, num_predict: 700 },
+    // 2026-12-21: 700 → 2000. 생각 단계가 있는 모델은 700 을 생각에 다 써서 답이 중간에 끊겼다 (gemma4:26b 의 p7 · p8)
+    options: { temperature: 0, num_ctx: 8192, num_predict: 2000 },
   });
   const data = JSON.parse(text);
   const message = data.message || {};
@@ -226,7 +366,7 @@ function grade(test, reply) {
     if (!reply.text) problems.push("답이 비었다");
     else {
       // 영어 단어를 묻는 문제(p6)만 빼고, 답의 글자 대부분이 한글이어야 한다
-      if (test.id !== "p6" && hangulShare(reply.text) < 0.6) problems.push("한국어로 답하지 않았다");
+      if (!["p6", "p17"].includes(test.id) && hangulShare(reply.text.replace(/https?:\/\/\S+/g, "")) < 0.6) problems.push("한국어로 답하지 않았다");
       for (const re of test.want || []) if (!re.test(reply.text)) problems.push(`답에 ${re} 가 없다`);
       for (const re of test.forbid || []) if (re.test(reply.text)) problems.push(`답에 있으면 안 되는 것이 있다 ${re}`);
     }
@@ -259,7 +399,17 @@ async function runModel(model) {
   for (const test of CASES) {
     let reply;
     try {
-      reply = await chat(model, messagesFor(test), true);
+      let messages = messagesFor(test);
+      reply = await chat(model, messages, true);
+      // 결과 옮기기: 결과를 받고 답 대신 도구를 한 번 더 부르는 모델이 있다 (검색이 실패했으니 다시 찾아본다, 메일이 없으니 넓혀서 찾는다).
+      //   실제 해곰에서는 그 호출을 실행하고 이어 가므로 틀린 행동이 아니다 — 같은 결과를 다시 주고 끝까지 본다 (두 번까지).
+      //   2026-12-22 전에는 이것을 "답이 비었다" 로 셌다 (Claude Sonnet 5.5 도 걸렸다)
+      for (let again = 0; test.kind === "relay" && !reply.text && reply.calls.length && again < 2; again++) {
+        const call = reply.calls[0];
+        messages = [...messages, { role: "assistant", content: "", tool_calls: [{ function: { name: call.name, arguments: call.arguments } }] }, { role: "tool", tool_name: call.name, content: JSON.stringify(test.result) }];
+        const next = await chat(model, messages, true);
+        reply = { ...next, wallMs: reply.wallMs + next.wallMs, promptTokens: reply.promptTokens + next.promptTokens, promptMs: reply.promptMs + next.promptMs, outTokens: reply.outTokens + next.outTokens, outMs: reply.outMs + next.outMs, retries: again + 1 };
+      }
     } catch (err) {
       rows.push({ test, problems: [err.name === "AbortError" ? `${TIMEOUT_MS / 1000}초 안에 답하지 못했다` : `오류: ${err.message}`], reply: null });
       process.stdout.write("x");
@@ -312,13 +462,14 @@ function report(results, machine) {
   for (const r of results) {
     if (r.failed) continue;
     lines.push(`## ${r.model}`, "");
+    if (r.tokens) lines.push(`쓴 토큰: 입력 ${r.tokens.in} · 출력 ${r.tokens.out}`, "");
     for (const row of r.rows) {
       const mark = row.problems.length ? "❌" : "✅";
       lines.push(`**${mark} ${row.test.id}** ${row.test.ask.split("\n")[0]}`);
       if (row.reply) {
         if (row.reply.calls.length) lines.push(`- 부른 동작: \`${row.reply.calls.map((c) => `${c.name}(${JSON.stringify(c.arguments)})`).join(" · ")}\``);
         if (row.reply.text) lines.push(`- 답: ${row.reply.text.replace(/\n+/g, " ⏎ ").slice(0, 500)}`);
-        lines.push(`- ${(row.reply.wallMs / 1000).toFixed(1)}초`);
+        lines.push(`- ${(row.reply.wallMs / 1000).toFixed(1)}초${row.reply.retries ? ` · 도구를 ${row.reply.retries}번 더 불렀다` : ""}`);
       }
       for (const p of row.problems) lines.push(`- 문제: ${p}`);
       lines.push("");
@@ -331,9 +482,9 @@ async function main() {
   const os = require("os");
   const machine = `PC: ${os.cpus()[0] ? os.cpus()[0].model : "?"} · 코어 ${os.cpus().length}개 · 메모리 ${Math.round(os.totalmem() / 1024 ** 3)}GB · ${os.platform()} ${os.arch()}`;
   const models = MODELS.length ? MODELS : DEFAULT_MODELS;
-  let have;
+  let have = [];
   try {
-    have = await installed();
+    if (models.some((x) => !outsideOf(x))) have = await installed();
   } catch (err) {
     console.error(`AI 엔진에 닿지 못했어요 (${BASE}). 해곰을 켠 다음 다시 실행해 주세요.\n  ${err.message}`);
     process.exit(1);
@@ -343,6 +494,24 @@ async function main() {
   const results = [];
   for (const model of models) {
     console.log(`▶ ${model}`);
+    const vendor = outsideOf(model);
+    if (vendor) {
+      // 바깥 AI — 받을 것이 없다. 키만 있으면 된다
+      if (!process.env[vendor.env]) {
+        console.log(`    ${vendor.label} 키가 없어요 — 이렇게 실행해 주세요:  ${vendor.env}=키 npm run bench:models -- ${model}`);
+        results.push({ model, failed: `${vendor.label} 키가 없어요 (${vendor.env})`, rows: [] });
+        continue;
+      }
+      const result = await runModel(model);
+      results.push(result);
+      if (result.failed) console.log(`    ${result.failed}`);
+      else {
+        const used = result.rows.filter((r) => r.reply).reduce((a, r) => ({ in: a.in + r.reply.promptTokens, out: a.out + r.reply.outTokens }), { in: 0, out: 0 });
+        result.tokens = used;
+        console.log(`    통과 ${result.pass}/${result.total} · 질문 하나 평균 ${result.avgSeconds.toFixed(1)}초 · 쓴 토큰 입력 ${used.in} / 출력 ${used.out}`);
+      }
+      continue;
+    }
     if (!has(have, model)) {
       if (flag("--no-pull")) {
         console.log("    받아 둔 적이 없어요 — 건너뜁니다 (--no-pull)");

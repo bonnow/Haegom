@@ -20,6 +20,22 @@ import { BrandMark, Icon } from '../brand/Brand';
 import MorningCard from './MorningCard';
 const STARTERS = ['오늘 일정 알려줘', '안 읽은 메일 정리해줘', '이번 주 할 일 정리해줘'];
 
+// 답을 기다리는 동안의 한 줄 — 지금 무엇을 하는지 (backend/lib/progress.js 의 stage)
+function stageLine(live) {
+  if (!live) return '처리하고 있어요…';
+  if (live.kind === 'plan') return '어떻게 할지 정하고 있어요…';
+  if (live.kind === 'search') return live.label ? `인터넷에서 “${live.label}” 찾고 있어요…` : '인터넷에서 찾고 있어요…';
+  if (live.kind === 'tool') return live.label ? `${live.label}…` : '필요한 것을 가져오고 있어요…';
+  if (live.kind === 'write') return '답을 쓰고 있어요…';
+  return '생각하고 있어요…';
+}
+
+// 이 답 바로 앞의 질문 — 별로예요를 누르고 "개선용으로 보내기" 를 골랐을 때 같이 보낸다
+function questionBefore(messages, index) {
+  for (let i = index - 1; i >= 0; i--) if (messages[i].role === 'user') return messages[i].content || '';
+  return '';
+}
+
 export default function HomePage() {
   const { user } = useAuth();
   const { widgets, chat, query, setQuery, startChat, inbox } = useOutletContext();
@@ -35,7 +51,8 @@ export default function HomePage() {
     if (endRef.current && typeof endRef.current.scrollIntoView === 'function') {
       endRef.current.scrollIntoView({ behavior: 'smooth', block: 'end' });
     }
-  }, [chat.messages.length, chat.busy, lastMessage]);
+    // 쓰는 대로 보여 줄 때도 따라 내려간다 (글자마다가 아니라 80자쯤마다)
+  }, [chat.messages.length, chat.busy, lastMessage, chat.live && chat.live.text ? Math.floor(chat.live.text.length / 80) : 0]);
 
   // 음성 — 말로 시키고 소리로 듣기 (chat/useVoice.js)
   const spokeLast = useRef(false); // 방금 것을 말로 물었나 → 그 답은 소리로도 읽는다
@@ -228,7 +245,7 @@ export default function HomePage() {
 
         {hasMessages && (
           <div className="minimal-chat-content">
-            {chat.messages.map((msg) => {
+            {chat.messages.map((msg, index) => {
               if (msg.role === 'user') {
                 return (
                   <div key={msg.id} className="minimal-msg-row user">
@@ -254,15 +271,24 @@ export default function HomePage() {
                       onConfirm={chat.confirm}
                       onAsk={chat.send}
                       isLast={msg.id === lastBotId}
+                      question={questionBefore(chat.messages, index)}
                     />
                   </div>
                 </div>
               );
             })}
-            {chat.busy && (
+            {/* 쓰는 대로 보여 준다 — 다 오면 위의 답으로 바뀐다 */}
+            {chat.busy && chat.live && chat.live.text && (
+              <div className="minimal-msg-row bot">
+                <div className="minimal-bubble bot">
+                  <Markdown text={chat.live.text} className="agent-reply" />
+                </div>
+              </div>
+            )}
+            {chat.busy && !(chat.live && chat.live.text) && (
               <div className="minimal-msg-row bot">
                 <div className="minimal-loading-state" role="status">
-                  <span className="loading-dot" aria-hidden="true" /> 처리하고 있어요…
+                  <span className="loading-dot" aria-hidden="true" /> {stageLine(chat.live)}
                 </div>
               </div>
             )}
@@ -312,7 +338,33 @@ export default function HomePage() {
             </button>
           )}
         </form>
-        <div className="minimal-disclaimer">AI 가 만든 답이에요. 중요한 내용은 한 번 더 확인해 주세요.</div>
+        <div className="minimal-input-foot">
+          <div className="minimal-disclaimer">AI 가 만든 답이에요. 중요한 내용은 한 번 더 확인해 주세요.</div>
+          {/* 두뇌 고르기: 기본은 "알아서" (작업 반장 → 이 PC → 바깥 AI). 바깥 AI 를 고르면 이 PC 를 건너뛰고 바로 그 AI 에게 묻는다 */}
+          {chat.brains && chat.brains.length > 0 && (
+            <select className="minimal-brain-pick" aria-label="이번 질문에 쓸 두뇌" value={chat.brain || ''} onChange={(e) => chat.setBrain(e.target.value)} disabled={chat.busy}>
+              <option value="">알아서 (해곰이 골라요)</option>
+              {chat.brains.some((b) => b.where === 'local') && (
+                <optgroup label="이 PC">
+                  {chat.brains.filter((b) => b.where === 'local').map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {chat.brains.some((b) => b.where === 'external') && (
+                <optgroup label="바깥 AI — 내용을 회사 밖으로 보내요">
+                  {chat.brains.filter((b) => b.where === 'external').map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+          )}
+        </div>
       </div>
     </div>
   );

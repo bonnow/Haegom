@@ -240,6 +240,50 @@ function toOllamaMessages(messages) {
   });
 }
 
+// 쓰는 대로 받기: 한 줄에 조각 하나(JSON). 글자와 도구 호출을 모으고, 마지막 줄(done)의 통계를 그대로 들고 나간다 —
+// 끝나면 stream:false 로 받은 것과 같은 모양이 된다. 오류 응답이면 예전 방식으로 읽어 같은 오류 문구를 낸다.
+async function readChatStream(res, onText) {
+  if (!res.ok || !res.body) return readJson(res, "chat", LABEL);
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let last = {};
+  let content = "";
+  const toolCalls = [];
+  const take = (line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    let part;
+    try {
+      part = JSON.parse(trimmed);
+    } catch {
+      return;
+    }
+    if (part.error) throw new ProviderError(`${LABEL} chat 실패: ${typeof part.error === "string" ? part.error : JSON.stringify(part.error)}`, { status: 502, retryable: true });
+    const message = part.message || {};
+    if (message.content) {
+      content += message.content;
+      if (onText) onText(message.content);
+    }
+    if (Array.isArray(message.tool_calls)) toolCalls.push(...message.tool_calls);
+    last = part;
+  };
+  try {
+    for await (const piece of res.body) {
+      buffer += decoder.decode(piece, { stream: true });
+      let at;
+      while ((at = buffer.indexOf("\n")) >= 0) {
+        take(buffer.slice(0, at));
+        buffer = buffer.slice(at + 1);
+      }
+    }
+    take(buffer + decoder.decode());
+  } catch (err) {
+    if (err instanceof ProviderError) throw err;
+    throw new ProviderError(`${LABEL} chat 이(가) 중간에 끊겼어요 (${err.message})`, { retryable: true, cause: err });
+  }
+  return { ...last, message: { ...(last.message || {}), content, ...(toolCalls.length ? { tool_calls: toolCalls } : {}) } };
+}
+
 async function chat(connection, model, { messages, tools, options = {} }) {
   const modelOptions = model.options || {};
   const ollamaOptions = {};
@@ -261,8 +305,12 @@ async function chat(connection, model, { messages, tools, options = {} }) {
   // 생각 단계 끄기. gpt-oss 는 끌 수 없어서 가장 짧게 둔다 (false 를 보내면 무시하거나 오류를 낸다)
   if (options.think === false) body.think = /gpt-oss/i.test(model.model) ? "low" : false;
 
+  // 화면이 듣고 있고 사람에게 보일 답이면(options.live) 쓰는 대로 내보낸다. 모양을 정해 준 답(format — 작업 반장)은 내보내지 않는다
+  const progress = require("../../lib/progress");
+  const live = options.live === true && !options.format && progress.listening();
+  if (live) body.stream = true;
   const res = await call(connection, "/api/chat", { method: "POST", body });
-  const data = await readJson(res, "chat", LABEL);
+  const data = live ? await readChatStream(res, (text) => progress.emit({ type: "delta", text })) : await readJson(res, "chat", LABEL);
   warnIfTruncated(data, ollamaOptions.num_ctx, model.model);
   const message = data.message || {};
   const calls = Array.isArray(message.tool_calls) ? message.tool_calls : [];

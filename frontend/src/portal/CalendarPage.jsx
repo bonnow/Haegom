@@ -43,6 +43,7 @@ const blank = (date = todayYmd()) => ({ title: '', date, time: '10:00', where: '
 
 export default function CalendarPage() {
   const [events, setEvents] = useState([]);
+  const [linked, setLinked] = useState({ from: [], problems: [] });
   const [bookingAction, setBookingAction] = useState(null); // 고객 일정을 넣으면 나가는 저장한 작업의 이름
   const [state, setState] = useState('loading'); // loading | ready | failed
   const [adding, setAdding] = useState(false);
@@ -73,6 +74,8 @@ export default function CalendarPage() {
       .then((res) => {
         if (!alive) return;
         setEvents(res.data.events || []);
+        // 연결한 캘린더(Google 등)에서 읽어 온 곳과, 이번에 못 읽은 곳
+        setLinked({ from: res.data.linkedFrom || [], problems: res.data.linkedProblems || [] });
         setBookingAction(res.data.bookingAction || null);
         setState('ready');
       })
@@ -337,14 +340,18 @@ export default function CalendarPage() {
                 <span className="cal-body">
                   <strong>{ev.title}</strong>
                   <small>
-                    {ev.where === 'shared' ? '공용 일정' : '내 일정'}
+                    {ev.where === 'linked' ? ev.linked : ev.where === 'shared' ? '공용 일정' : '내 일정'}
+                    {ev.where === 'linked' && ev.location ? ` · ${ev.location}` : ''}
                     {ev.customer && ev.customer.name ? ` · ${ev.customer.name}` : ''}
                     {ev.customer && ev.customer.phone ? ` · ${ev.customer.phone}` : ''}
                     {ev.note ? ` · ${ev.note}` : ''}
                     {ev.confirmation && CONFIRM_TEXT[ev.confirmation.state] ? ` · ${CONFIRM_TEXT[ev.confirmation.state]}` : ''}
                   </small>
                 </span>
-                {removing === ev.id ? (
+                {ev.readOnly ? (
+                  // 연결한 캘린더의 일정은 읽기만 한다 — 고치거나 빼는 것은 그 캘린더에서
+                  <span className="cal-readonly">보기만</span>
+                ) : removing === ev.id ? (
                   <span className="mail-confirm">
                     <button type="button" className="adm-btn danger small" onClick={() => remove(ev.id)} disabled={busy}>
                       빼기
@@ -361,6 +368,13 @@ export default function CalendarPage() {
               </li>
             ))}
           </ul>
+        )}
+        {/* 어느 캘린더까지 같이 보고 있는지 — 연결한 것이 없으면 아무 말도 하지 않는다 */}
+        {(linked.from.length > 0 || linked.problems.length > 0) && (
+          <p className="cal-linked-note">
+            {linked.from.length > 0 && <>함께 보는 캘린더: {linked.from.join(', ')}. 이 일정들은 보기만 돼요. </>}
+            {linked.problems.length > 0 && <span className="problem">{linked.problems.join(', ')} 의 일정은 지금 불러오지 못했어요. 내 계정 › 메일 · 일정에서 연결을 확인해 주세요.</span>}
+          </p>
         )}
         {off.canEdit && (
           <div className="cal-off-edit">

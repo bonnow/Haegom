@@ -207,6 +207,44 @@
   margin-top: 4px;
 }
 
+/* 표 — 비교하는 답. 좁은 화면에서는 표만 옆으로 민다 (lib/markdownTable.js) */
+.md .md-table-wrap {
+  margin: 10px 0;
+  overflow-x: auto;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+}
+
+.md .md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.95em;
+}
+
+.md .md-table th,
+.md .md-table td {
+  padding: 9px 12px;
+  border-bottom: 1px solid #eef0f4;
+  vertical-align: top;
+  line-height: 1.5;
+}
+
+.md .md-table th {
+  background: #f7f8fa;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* 첫 칸은 항목 이름 — 조금 진하게, 줄이 바뀌지 않게 */
+.md .md-table td:first-child {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.md .md-table tr:last-child td {
+  border-bottom: 0;
+}
+
 /* ---------- 실행 확인 카드 ---------- */
 .agent-confirm {
   border: 1px solid #e5e7eb;
@@ -869,6 +907,94 @@
 
 .agent-sources.embedded {
   margin-top: 14px;
+}
+
+/* 좋아요 / 별로예요 — 답 밑의 작은 단추 (chat/AgentMessage.jsx 의 Feedback) */
+.agent-feedback {
+  margin-top: 10px;
+}
+
+.agent-feedback-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.agent-feedback-btn {
+  width: auto;
+  padding: 3px 10px;
+  border: 1px solid var(--ds-line, #e3e6ec);
+  border-radius: 999px;
+  background: transparent;
+  font-size: 12px;
+  color: var(--ds-ink-2, #5b6474);
+  cursor: pointer;
+}
+
+.agent-feedback-btn:hover:not(:disabled),
+.agent-feedback-btn.on {
+  border-color: var(--ds-accent, #3b3bf5);
+  color: var(--ds-accent, #3b3bf5);
+}
+
+.agent-feedback-note {
+  font-size: 12px;
+  color: var(--ds-ink-2, #5b6474);
+}
+
+.agent-feedback-form {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--ds-line, #e3e6ec);
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.agent-feedback-form input[type='text'] {
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--ds-line, #e3e6ec);
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.agent-feedback-share {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--ds-ink-2, #5b6474);
+  line-height: 1.5;
+}
+
+.agent-feedback-share input {
+  width: auto;
+  flex: none;
+  margin-top: 3px;
+}
+
+.agent-feedback-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.agent-feedback-actions button {
+  width: auto;
+  padding: 5px 12px;
+  border: 1px solid var(--ds-accent, #3b3bf5);
+  border-radius: 8px;
+  background: var(--ds-accent, #3b3bf5);
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.agent-feedback-actions button.quiet {
+  border-color: var(--ds-line, #e3e6ec);
+  background: transparent;
+  color: var(--ds-ink-2, #5b6474);
 }
 
 /* 기억했어요 — 답 밑의 한 줄 (chat/AgentMessage.jsx 의 Remembered) */

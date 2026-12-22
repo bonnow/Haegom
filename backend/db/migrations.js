@@ -313,6 +313,39 @@ const MIGRATIONS = [
       ALTER TABLE tool_activity ADD COLUMN identity text;
     `,
   },
+  {
+    id: "007_turn_quality",
+    sql: `
+      -- 답 하나마다 한 줄: 내용 없는 품질 신호 + 좋아요/별로예요 (agent/quality.js)
+      -- question · answer 는 본인이 "개선용으로 보내기" 를 고른 답에만 찬다
+      CREATE TABLE turn_quality (
+        id text PRIMARY KEY,
+        at timestamptz NOT NULL DEFAULT now(),
+        user_key text NOT NULL,
+        user_name text,
+        source text NOT NULL DEFAULT 'portal',
+        model_name text,
+        place text,
+        seconds real NOT NULL DEFAULT 0,
+        tool_calls integer NOT NULL DEFAULT 0,
+        tool_failures integer NOT NULL DEFAULT 0,
+        guard text,
+        handed_over boolean NOT NULL DEFAULT false,
+        picked boolean NOT NULL DEFAULT false,
+        corrections integer NOT NULL DEFAULT 0,
+        empty boolean NOT NULL DEFAULT false,
+        error text,
+        rating smallint,
+        reason text,
+        shared boolean NOT NULL DEFAULT false,
+        question text,
+        answer text,
+        rated_at timestamptz
+      );
+      CREATE INDEX turn_quality_at_idx ON turn_quality (at);
+      CREATE INDEX turn_quality_user_idx ON turn_quality (user_key, at);
+    `,
+  },
 ];
 
 module.exports = { MIGRATIONS };

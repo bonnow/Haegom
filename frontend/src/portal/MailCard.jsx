@@ -18,6 +18,12 @@ const ERRORS = {
   state: '연결 중에 문제가 생겼어요. 다시 눌러 주세요.',
   no_refresh: 'Google 이 연결 정보를 주지 않았어요. 다시 눌러 주세요.',
   google: 'Google 에 연결하지 못했어요. 잠시 뒤에 다시 해 보세요.',
+  // 아래 넷은 해곰 쪽 Google 설정이 틀린 것 — 다시 눌러도 안 된다 (backend/easy/google.js 의 whyFailed)
+  api_off: 'Google 쪽에서 Gmail 기능이 꺼져 있어요. Google Cloud 의 해곰 프로젝트에서 "Gmail API" 와 "Google Calendar API" 를 사용 설정한 뒤 다시 해 보세요.',
+  client: '해곰에 넣은 Google 클라이언트 ID 나 보안 비밀이 맞지 않아요. Google Cloud 의 클라이언트 화면에서 다시 복사해 넣어 주세요.',
+  redirect: 'Google 에 등록한 돌아올 주소가 맞지 않아요. 클라이언트의 승인된 리디렉션 URI 에 이 PC 의 주소가 들어 있는지 확인해 주세요.',
+  grant: 'Google 이 준 확인 코드를 쓸 수 없었어요. 버튼을 다시 눌러 주세요.',
+  blocked: '이 PC 의 보안 설정이 Google 로 나가는 길을 막고 있어요. 설정 › 보안에서 나가는 주소를 확인해 주세요.',
   domain: '회사 계정으로 로그인해 주세요. 개인 Gmail 은 연결할 수 없게 정해져 있어요.',
   company_mail: '우리 회사는 회사 메일로 연결해요. 아래에서 회사 메일을 연결해 주세요.',
   other_workspace: '우리 회사는 다른 방식으로 연결해요. 관리자에게 물어봐 주세요.',

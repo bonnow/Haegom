@@ -59,7 +59,10 @@ import AdminIndex from './admin/easy/AdminIndex';
 import EasyHomePage from './admin/easy/EasyHomePage';
 import EasyAiPage from './admin/easy/EasyAiPage';
 import EasyToolsPage from './admin/easy/EasyToolsPage';
+import OutsideAiPage from './admin/easy/OutsideAiPage';
 import EasyPeoplePage from './admin/easy/EasyPeoplePage';
+import InsightsPage from './admin/easy/InsightsPage';
+import UpdatesPage from './admin/easy/UpdatesPage';
 import AccessPage from './admin/easy/AccessPage';
 import ProPage from './admin/easy/ProPage';
 import EasySafetyPage from './admin/easy/EasySafetyPage';
@@ -131,7 +134,10 @@ export default function App() {
         <Route path="easy" element={<EasyHomePage />} />
         <Route path="easy/ai" element={<EasyAiPage />} />
         <Route path="easy/tools" element={<EasyToolsPage />} />
+        <Route path="easy/outside-ai" element={<OutsideAiPage />} />
         <Route path="easy/people" element={<EasyPeoplePage />} />
+        <Route path="easy/insights" element={<InsightsPage />} />
+        <Route path="easy/updates" element={<UpdatesPage />} />
         <Route path="easy/safety" element={<EasySafetyPage />} />
         <Route path="access" element={<AccessPage />} />
         <Route path="pro" element={<ProPage />} />

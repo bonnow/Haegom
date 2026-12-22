@@ -145,7 +145,7 @@ async function check(name, fn) {
     setRegistry({ locals: ["gpt-oss:20b"] });
     const st = planner.status();
     assert.deepStrictEqual([st.setting, st.active, st.why, st.total], ["auto", null, "no_fit_model", 30]);
-    assert.deepStrictEqual(st.recommended, ["gemma4:12b"]);
+    assert.deepStrictEqual(st.recommended, ["gemma4:12b", "gemma4:26b"]);
     const oss = st.options.find((o) => o.modelId === "gpt-oss-20b");
     assert.deepStrictEqual([oss.score, oss.usable, oss.external], [17, false, false]);
     // 누가 어디서 만든 모델인지 같이 준다. 모르는 모델은 지어내지 않는다

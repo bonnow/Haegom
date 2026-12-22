@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, getErrorMessage } from '../../lib/api';
 import { money } from '../../lib/money';
+import DevicesCard from '../../portal/DevicesCard';
 
 // ==========================================
 // 쉬운 설정 > 직원 — 함께 쓰는 사람
@@ -36,6 +37,7 @@ export default function PeopleCard() {
   const [copied, setCopied] = useState(false);
   const [mailOn, setMailOn] = useState(true); // 초대 메일도 보내기 (내 메일이 연결되어 있을 때만 보인다)
   const [openRow, setOpenRow] = useState(null); // 관리 단추를 펼친 사람
+  const [myDevices, setMyDevices] = useState(false); // 내 기기 등록 카드를 여기서 바로 펼친다
   const [confirmRemove, setConfirmRemove] = useState(null);
   const [notice, setNotice] = useState('');
   const [upgrade, setUpgrade] = useState(null); // 자리가 없어서 확인을 기다리는 것: { username, person, needs }
@@ -240,7 +242,7 @@ export default function PeopleCard() {
               </>
             )}
             {seats.pendingTier && <span> · 다음 결제부터 {seats.pendingTier.name}</span>}
-            <small>{canSetOutside ? '밖에서도 쓸 사람을 아래에서 켜 주세요. 사무실 안에서만 쓰는 사람은 세지 않아요.' : '밖에서도 쓸 사람은 주인이 정해요.'}</small>
+            <small>{canSetOutside ? '초대한 사람은 자리가 남아 있으면 저절로 밖에서도 쓸 수 있어요. 아래에서 사람마다 끄고 켤 수 있고, 사무실 안에서만 쓰는 사람은 세지 않아요.' : '밖에서도 쓸 사람은 주인이 정해요.'}</small>
           </p>
         )}
 
@@ -274,18 +276,21 @@ export default function PeopleCard() {
                     {p.disabled && <span className="adm-badge warning">잠김</span>}
                     {p.mfaEnrolled && <span className="adm-badge success">2단계 인증</span>}
                     {seats && p.outsideRequested && <span className="adm-badge warning">밖에서 쓰기를 요청했어요</span>}
-                    {devicesOn && p.deviceRequested && <span className="adm-badge warning">기기 등록을 요청했어요</span>}
+                    {/* 내 기기는 내가 바로 등록한다 — 남에게 요청할 일이 아니다. 다른 사람의 요청은 아래 "기기 등록 링크 보내기" 로 답한다 */}
+                    {devicesOn && p.deviceRequested && !p.self && <span className="adm-badge warning">기기 등록을 요청했어요</span>}
+                    {devicesOn && p.self && (p.deviceRequested || p.devices === 0) && (
+                      <button type="button" className="adm-btn primary small" onClick={() => setMyDevices(true)}>
+                        밖에서 쓸 내 기기 등록하기
+                      </button>
+                    )}
                     {devicesOn && p.devices > 0 && <span className="adm-badge">기기 {p.devices}대</span>}
                     {pendingReset && <span className="adm-badge muted">비밀번호 링크 {daysLeft(pendingReset.expiresAt)}</span>}
                   </div>
-                  {seats && !p.disabled && (
-                    <label className={p.outsideFixed || !canSetOutside ? 'easy-outside-switch fixed' : 'easy-outside-switch'} title={p.outsideFixed ? '주인은 언제나 밖에서 쓸 수 있어요' : undefined}>
-                      <input
-                        type="checkbox"
-                        checked={p.outside}
-                        disabled={busy || p.outsideFixed || !canSetOutside}
-                        onChange={(e) => setOutside(p, e.target.checked)}
-                      />
+                  {/* 주인은 언제나 밖에서 쓸 수 있다 — 끌 수 없는 체크 칸(회색)은 꺼진 것처럼 보여서, 켜져 있다는 표시로 바꿨다 */}
+                  {seats && !p.disabled && p.outsideFixed && <span className="adm-badge success" title="주인은 언제나 밖에서 쓸 수 있어요">밖에서도 쓰기 켜짐</span>}
+                  {seats && !p.disabled && !p.outsideFixed && (
+                    <label className={!canSetOutside ? 'easy-outside-switch fixed' : 'easy-outside-switch'}>
+                      <input type="checkbox" checked={p.outside} disabled={busy || !canSetOutside} onChange={(e) => setOutside(p, e.target.checked)} />
                       <span>밖에서도 쓰기</span>
                     </label>
                   )}
@@ -411,6 +416,9 @@ export default function PeopleCard() {
         </ul>
       </section>
 
+      {/* 밖에서 쓸 내 기기 — 내 계정까지 찾아가지 않고 여기서 QR 을 찍어 등록한다 */}
+      {myDevices && <DevicesCard />}
+
       <section className="adm-card easy-invite">
         <h2 className="adm-card-title">사람 초대하기</h2>
         {data.localLoginEnabled ? (
@@ -472,7 +480,7 @@ export default function PeopleCard() {
             </form>
           </>
         ) : (
-          <div className="adm-alert info">해곰 계정 로그인이 꺼져 있어서 초대할 수 없어요. 구성원 › 로그인 · 2단계 인증에서 켤 수 있어요.</div>
+          <div className="adm-alert info">해곰 계정 로그인이 꺼져 있어서 초대할 수 없어요. 사람 › 로그인 방법에서 켤 수 있어요.</div>
         )}
 
         {created && (

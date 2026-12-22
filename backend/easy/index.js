@@ -31,6 +31,7 @@ const registry = require("../llm/registry");
 const gateway = require("../llm/gateway");
 const aiRouter = require("../llm/router");
 const planner = require("../llm/planner");
+const { originOf } = require("../llm/origin");
 const { getProvider } = require("../llm/providers");
 const authStore = require("../auth/store");
 const integrationStore = require("../integrations/store");
@@ -249,6 +250,15 @@ async function overview() {
     tools,
     people,
     safety: safetySummary(ai, tools),
+    // 새 버전이 나왔는지 — 홈에서 한 줄로 알린다 (system/updates.js). 건너뛰었거나 미뤄 두었으면 알리지 않는다
+    update: (() => {
+      try {
+        const u = require("../system/updates").status();
+        return { current: u.current, latest: u.latest, notify: u.notify };
+      } catch {
+        return null;
+      }
+    })(),
     checklist: profile.buildChecklist({
       aiReady: ai.ready,
       toolsEnabled: tools.enabled,
@@ -325,7 +335,34 @@ async function ensureEmbeddingModel(connection, provider, runtime, job) {
   await registry.updateRoutes({ embedding: { modelId: model.id, fallbackModelId: null } });
 }
 
-function startLocalJob(req, connection, choice) {
+// 작업 반장: 이 PC 의 AI 를 쓰면 반장도 같이 받는다 (2026-12-21 주인 결정 — 고르는 항목이 아니다, llm/planner.js)
+//   답하는 모델이 반장도 할 수 있으면(작은 PC 의 gemma4:12b) 따로 받지 않는다
+function plannerToFetch(hardware, choiceModel) {
+  const advice = planner.adviseFor(hardware);
+  if (!advice || !advice.model || advice.model === choiceModel) return null;
+  return { model: advice.model, sizeGb: Number(advice.sizeGb) || 0 };
+}
+
+async function ensurePlannerModel(connection, provider, runtime, job, want) {
+  job.phase = "planner-model";
+  job.total = 0;
+  job.completed = 0;
+  const installed = await provider.listModels(runtime).catch(() => []);
+  if (!hasModel(installed.map((m) => m.name), want.model)) {
+    await provider.pull(runtime, want.model, {
+      onProgress: ({ total, completed }) => {
+        if (total) {
+          job.total = total;
+          job.completed = completed;
+        }
+      },
+    });
+  }
+  // 대화 모델로 등록만 한다 — 기본 답하기 모델은 바꾸지 않는다. 반장은 등록된 것 중에서 자동으로 고른다
+  await registerChatModel(connection, want.model, `작업 반장 (${want.model})`);
+}
+
+function startLocalJob(req, connection, choice, plannerWant = null, { setDefault = true } = {}) {
   const running = [...jobs.values()].find((j) => j.status === "running");
   if (running) return running;
 
@@ -340,7 +377,7 @@ function startLocalJob(req, connection, choice) {
     error: null,
     warning: null,
     // 받는 동안 관리자가 다른 AI 를 골랐으면(가져온 AI 연결) 다 받은 뒤에도 그 선택을 뒤집지 않는다
-    setDefault: true,
+    setDefault,
     startedAt: new Date().toISOString(),
     finishedAt: null,
   };
@@ -375,8 +412,17 @@ function startLocalJob(req, connection, choice) {
       });
     }
     job.phase = "finishing";
-    if (job.setDefault) await useAsChatModel(connection, choice.model, `${choice.title} (${choice.model})`);
-    else await registerChatModel(connection, choice.model, `${choice.title} (${choice.model})`);
+    const shown = choice.custom ? choice.model : `${choice.title} (${choice.model})`;
+    if (job.setDefault) await useAsChatModel(connection, choice.model, shown);
+    else await registerChatModel(connection, choice.model, shown);
+    if (plannerWant) {
+      try {
+        await ensurePlannerModel(connection, provider, runtime, job, plannerWant);
+      } catch (err) {
+        job.warning = "작업 반장은 받지 못했어요. 그동안은 연결한 AI 가 일의 순서를 정해요. 설정 > AI 연결에서 다시 받을 수 있어요.";
+        console.warn("[Haegom][easy] 작업 반장 준비 실패:", err.message);
+      }
+    }
     // 검색용 모델은 있으면 좋은 것 — 실패해도 대화는 되므로 경고만 남긴다
     try {
       await ensureEmbeddingModel(connection, provider, runtime, job);
@@ -485,11 +531,73 @@ function connectedAis() {
         name: String(c.name || "").replace(/\s*\(.*\)\s*$/, "") || c.name,
         title: c.name,
         // 사람에게는 모델 이름 대신 급으로 — 간단한 일용 / 어려운 일용
-        models: models.map((m) => ({ model: m.model, grade: /haiku|mini|flash|nano|lite|fast/i.test(m.model) ? "fast" : "smart" })),
+        models: models.map((m) => ({ model: m.model, grade: require("../llm/tiers").isCheap(m.model) ? "fast" : "smart" })),
         searches: typeof getProvider(c.type).webSearch === "function",
       };
     })
     .filter((c) => c.models.length);
+}
+
+// AI 목록: 이 PC 에 받아 둔 모델과 연결한 바깥 AI 를 한 줄씩 — 어느 것이 기본인지, 무슨 일을 하는지 (2026-12-21)
+function aiList(localConnection, installedNames, plannerStatus) {
+  if (!registry.registryExists()) return [];
+  const data = registry.readRegistry();
+  const pinned = data.routing && data.routing.defaultModelId;
+  const defaultId = (pinned && data.models.some((m) => m.id === pinned) && pinned) || (data.routes.chat && data.routes.chat.modelId);
+  const defaultModel = data.models.find((m) => m.id === defaultId) || null;
+  const embedId = data.routes.embedding && data.routes.embedding.modelId;
+  const seatId = plannerStatus && plannerStatus.active && !plannerStatus.active.external ? plannerStatus.active.modelId : null;
+  const seatName = !seatId && plannerStatus ? (plannerStatus.options.find((o) => !o.external && o.usable) || {}).modelId : null;
+  const rows = [];
+  if (localConnection && installedNames) {
+    const mine = data.models.filter((x) => x.connectionId === localConnection.id && hasModel(installedNames, x.model));
+    const isSeat = (m) => m.id === seatId || m.id === seatName;
+    // 작업 반장과 검색용은 맡은 일이 정해져 있다 — 기본 AI 로 고르는 줄이 아니다 (읽기만).
+    //   단, 답할 모델이 반장뿐인 작은 PC 에서는 반장이 답도 하므로 고를 수 있게 둔다
+    const otherAnswerer = mine.some((m) => m.capabilities.includes("chat") && !isSeat(m));
+    for (const m of mine) {
+      const chat = m.capabilities.includes("chat");
+      const roles = [];
+      if (isSeat(m)) roles.push("작업 반장");
+      if (m.id === embedId) roles.push("검색용");
+      const fixed = !chat || (isSeat(m) && otherAnswerer);
+      rows.push({ key: m.id, where: "local", name: m.model, ...originOf(m.model), modelId: fixed ? null : m.id, isDefault: !fixed && m.id === defaultId, roles });
+    }
+    // 고를 수 있는 것을 위로
+    rows.sort((a, b) => Number(Boolean(b.modelId)) - Number(Boolean(a.modelId)));
+  }
+  for (const c of connectedAis()) {
+    const models = data.models.filter((m) => m.connectionId === c.id && m.capabilities.includes("chat"));
+    const isDefault = Boolean(defaultModel && defaultModel.connectionId === c.id);
+    // 기본으로 삼을 때 가리킬 모델: 어려운 일용이 있으면 그것 (실제로는 일에 따라 그 AI 의 모델 중에서 고른다)
+    const pick = models.find((m) => !require("../llm/tiers").isCheap(m.model)) || models[0];
+    rows.push({ key: c.id, where: "external", name: c.name, connectionId: c.id, providerId: c.providerId, modelId: pick ? pick.id : null, isDefault, searches: c.searches, roles: [] });
+  }
+  return rows;
+}
+
+/**
+ * 대화창의 두뇌 고르기 (2026-12-22): 사람이 이번 질문에 쓸 두뇌를 고를 수 있다.
+ *   "알아서" 가 기본 — 작업 반장 → 이 PC 의 두뇌 → 바깥 AI 순서 그대로. 두뇌를 고르면 그 두뇌가 먼저 답한다.
+ *   이 PC 의 두뇌는 받아 둔 것만, 바깥 AI 는 모델마다 한 줄 (빠르게 / 꼼꼼하게). 작업 반장 · 검색용은 고르는 것이 아니다.
+ */
+async function brainChoices() {
+  if (!registry.registryExists()) return [];
+  const data = registry.readRegistry();
+  const tiers = require("../llm/tiers");
+  const local = findLocalConnection();
+  const names = local ? await installedLocalModels(local) : null;
+  const rows = aiList(local, names, planner.status())
+    .filter((r) => r.where === "local" && r.modelId)
+    .map((r) => ({ id: r.modelId, where: "local", name: r.name, note: "이 PC · 밖으로 나가지 않아요" }));
+  const speed = { fast: "빠르게", mid: "빠르게", smart: "꼼꼼하게", top: "가장 꼼꼼하게" };
+  for (const c of connectedAis()) {
+    for (const m of data.models.filter((x) => x.connectionId === c.id && x.capabilities.includes("chat"))) {
+      const grade = tiers.gradeOf(m.model);
+      rows.push({ id: m.id, where: "external", name: grade ? `${c.name} · ${speed[grade]}` : `${c.name} · ${m.model}`, note: "바깥 AI · 내용을 회사 밖으로 보내요" });
+    }
+  }
+  return rows;
 }
 
 async function disconnectExternal(req, connectionId) {
@@ -515,54 +623,69 @@ async function disconnectExternal(req, connectionId) {
 }
 
 // ------------------------------------------
-// 인터넷 검색 — 키 하나만 붙여 넣으면 되게
-//   세부 설정의 Integrations › 인터넷 검색 과 같은 연결을 채운다 (새 저장소를 만들지 않는다).
-//   저장하기 전에 그 키로 실제로 한 번 찾아본다. 안 되면 아무것도 저장하지 않는다.
+// 인터넷 검색 — 따로 연결하지 않는다 (2026-12-22)
+//   검색할 줄 아는 바깥 AI 를 연결하면 그 AI 가 찾아본다. 검색 서비스(다음 · Tavily)의 키를 받아 붙여 넣는 길은 뺐다 —
+//   작은 사무실 주인이 그 키를 받으러 갈 까닭이 없다. 예전에 키로 연결해 둔 검색은 건드리지 않는다 (그대로 된다).
+//
+//   syncSearch 가 하는 일
+//     · 검색할 AI 가 있는데 검색 도구가 없다 → 만든다
+//     · 검색할 AI 가 없어졌다 → "AI 의 검색" 도구를 끈다 (켜 두면 해곰이 찾아보겠다고 하고 매번 실패한다)
+//     · 우리가 껐던 것은 AI 가 돌아오면 다시 켠다. 사람이 끈 것은 켜지 않는다
+//   사람이 도구를 지워도 AI 가 있으면 다시 생긴다 — 쓰지 않으려면 지우지 말고 끈다.
 // ------------------------------------------
 const websearch = require("../integrations/connectors/websearch");
 const outboundContext = require("../security/outboundContext");
-
-// 쉬운 설정에서 고를 수 있는 검색 서비스. 키 없이 되는 곳은 넣지 않았다 —
-// DuckDuckGo 는 프로그램이 물으면 사람인지 확인하는 문제를 내서 믿고 쓸 수 없다 (2026-12 확인).
-const EASY_SEARCH = {
-  // 연결해 둔 바깥 AI 가 직접 찾아본다 — 키가 필요 없다. 그런 AI 가 연결되어 있을 때만 고를 수 있다
-  ai: { label: "연결한 AI 의 검색", needsKey: false },
-  // 한국어 질문에는 다음 검색이 먼저다 — 카카오 계정만 있으면 키를 받는다
-  kakao: {
-    needsKey: true,
-    label: "다음 검색 (카카오)",
-    signupUrl: "https://developers.kakao.com/console/app",
-    free: "하루 3만 번까지 무료",
-    good: "한국어 웹문서 · 블로그",
-    keyHint: "영문 · 숫자 32자리예요",
-    keyPlaceholder: "REST API 키",
-    steps: [
-      "카카오 계정으로 로그인해서 '애플리케이션 추가' 를 눌러요. 앱 이름은 회사 이름이면 돼요.",
-      "만든 앱의 '앱 키' 에서 REST API 키를 복사해요 (영문 · 숫자 32자리).",
-    ],
-  },
-  tavily: {
-    needsKey: true,
-    label: "Tavily",
-    signupUrl: "https://app.tavily.com",
-    free: "한 달에 1,000번까지 무료 (카드 등록 없음)",
-    good: "영어 · 해외 자료",
-    keyHint: "tvly- 로 시작해요",
-    keyPlaceholder: "tvly-…",
-    steps: ["가입해요 (카드 등록 없음).", "가입하면 나오는 API 키를 복사해요 (tvly- 로 시작해요)."],
-  },
-};
+const SEARCH_DOC = "easy.search";
 
 function searchIntegration() {
   return integrationStore.listIntegrations().find((i) => i.type === "websearch") || null;
 }
 
+async function syncSearch(req = null) {
+  try {
+    const available = gateway.webSearchSupport().available;
+    const found = searchIntegration();
+    const note = documents.get(SEARCH_DOC, null) || {};
+    const remember = (pausedByUs) => documents.set(SEARCH_DOC, { pausedByUs, updatedAt: new Date().toISOString() }, { updatedBy: (req && req.user && req.user.username) || null });
+    if (available && !found) {
+      const saved = await integrationStore.createIntegration({
+        type: "websearch",
+        name: "인터넷 검색",
+        // 작은 사무실에는 먼저 찾아볼 사내 지식이 없다 — 세부 설정에서 다시 켤 수 있다
+        config: { provider: "ai", language: "", fetchPages: true, internalFirst: false },
+        secrets: {},
+      });
+      if (note.pausedByUs) await remember(false);
+      if (req) record(req, "easy.search.auto", { change: "created", integration: saved.id });
+      return "created";
+    }
+    if (!found || (found.config && found.config.provider) !== "ai") return null;
+    if (!available && found.enabled !== false) {
+      await integrationStore.setEnabled(found.id, false);
+      await remember(true);
+      if (req) record(req, "easy.search.auto", { change: "paused", integration: found.id });
+      return "paused";
+    }
+    if (available && found.enabled === false && note.pausedByUs) {
+      await integrationStore.setEnabled(found.id, true);
+      await remember(false);
+      if (req) record(req, "easy.search.auto", { change: "resumed", integration: found.id });
+      return "resumed";
+    }
+    // 사람이 다시 켜거나 끈 뒤에는 우리 표시가 남아 있으면 안 된다
+    if (available && note.pausedByUs) await remember(false);
+    return null;
+  } catch (err) {
+    console.warn("[Haegom][easy] 인터넷 검색을 맞추지 못했어요:", err.message);
+    return null;
+  }
+}
+
 function searchStatus() {
   const found = searchIntegration();
-  const providers = Object.entries(EASY_SEARCH).filter(([, p]) => p.needsKey).map(([id, p]) => ({ id, ...p }));
   // 바깥 AI 의 검색을 쓸 수 있는가 (Claude 를 연결해 두었으면 된다)
   const ai = gateway.webSearchSupport();
-  if (!found) return { connected: false, providers, ai };
+  if (!found) return { connected: false, ai };
   const provider = (found.config && found.config.provider) || "";
   return {
     connected: true,
@@ -571,8 +694,6 @@ function searchStatus() {
     enabled: found.enabled !== false,
     provider,
     providerLabel: (websearch.internals.PROVIDERS[provider] || {}).label || provider,
-    easy: Boolean(EASY_SEARCH[provider]),
-    providers,
     ai,
   };
 }
@@ -586,35 +707,6 @@ async function probeSearch(config, secrets) {
   } catch (err) {
     throw Object.assign(new Error(websearch.internals.plainFailure(err, config.provider)), { status: 400 });
   }
-}
-
-async function connectSearch(req, body) {
-  const provider = String(body.provider || "kakao");
-  if (!EASY_SEARCH[provider]) throw Object.assign(new Error("고를 수 없는 검색 서비스예요"), { status: 400 });
-  const needsKey = EASY_SEARCH[provider].needsKey;
-  const apiKey = needsKey ? String(body.apiKey || "").trim() : "";
-  if (needsKey) {
-    if (!apiKey) throw Object.assign(new Error("키를 붙여 넣어 주세요"), { status: 400 });
-    if (apiKey.length > 300 || /\s/.test(apiKey)) throw Object.assign(new Error("키가 맞지 않아 보여요. 처음부터 끝까지 그대로 복사했는지 확인해 주세요."), { status: 400 });
-  } else if (!gateway.webSearchSupport().available) {
-    throw Object.assign(new Error("검색을 할 수 있는 AI 가 아직 연결되지 않았어요. 설정 › AI 에서 Claude 를 먼저 연결해 주세요."), { status: 400 });
-  }
-  const secrets = needsKey ? { apiKey } : {};
-
-  const probe = await probeSearch({ provider }, secrets);
-
-  const existing = searchIntegration();
-  const saved = await (existing
-    ? integrationStore.updateIntegration(existing.id, { name: existing.name, enabled: true, config: { provider, endpoint: "" }, secrets })
-    : integrationStore.createIntegration({
-        type: "websearch",
-        name: "인터넷 검색",
-        // 작은 사무실에는 먼저 찾아볼 사내 지식이 없다 — 세부 설정에서 다시 켤 수 있다
-        config: { provider, language: "", fetchPages: true, internalFirst: false },
-        secrets,
-      }));
-  record(req, "easy.search.connected", { provider, integration: saved.id, replaced: Boolean(existing) });
-  return { ...searchStatus(), tested: probe };
 }
 
 async function testSearch() {
@@ -639,6 +731,7 @@ function createRouter() {
 
   router.get("/", async (req, res) => {
     try {
+      await syncSearch(req); // 이미 AI 를 연결해 둔 사무실 — 설정을 열 때 맞춘다
       res.json(await overview());
     } catch (err) {
       fail(res, err);
@@ -799,6 +892,12 @@ function createRouter() {
       // managed: 런처가 엔진을 받아서 켜 줄 수 있다 — 그러면 꺼져 있어도 "받을게요" 를 누를 수 있다
       const control = engineControl.readStatus();
       const engine = { installed: Boolean(local), online: names !== null, models: names || [], managed: control.managed, state: control.state };
+      // 반장 모델이 엔진에는 있는데 해곰에 등록이 안 됐으면(터미널에서 받은 경우 등) 여기서 등록한다 — 반장은 고르는 항목이 아니다
+      const wantPlanner = local && names ? plannerToFetch(hardware, null) : null;
+      if (wantPlanner && hasModel(names, wantPlanner.model)) {
+        const known = registry.readRegistry().models.some((m) => m.connectionId === local.id && m.model === wantPlanner.model && m.capabilities.includes("chat"));
+        if (!known) await registerChatModel(local, wantPlanner.model, `작업 반장 (${wantPlanner.model})`).catch((err) => console.warn("[Haegom][easy] 작업 반장 등록 실패:", err.message));
+      }
       const running = [...jobs.values()].find((j) => j.status === "running") || null;
       res.json({
         hardware,
@@ -809,10 +908,32 @@ function createRouter() {
         job: running,
         // 이 PC 를 어떻게 쓰는지 — 모델을 메모리에 얼마나 둘지 (llm/localUse.js)
         localUse: await localUse.status().catch(() => ({ use: localUse.use(), models: [] })),
+        // 받을 수 있는 모델 목록 — 이 PC 성능이 되는지(fits)와 함께
+        catalog: profile.localCatalog(hardware),
+        // 해곰이 도는 장비의 종류 — 무엇을 받을 수 있는지가 이것으로 정해진다 (verified: 직접 재 본 종류의 장비인가)
+        device: profile.deviceClass(hardware),
         // 지금 연결되어 있는 바깥 AI
         connected: connectedAis(),
+        // AI 목록 — 받아 둔 모델 + 연결한 바깥 AI, 기본 AI 표시
+        list: aiList(local, names, planner.status()),
         external: Object.entries(profile.EXTERNAL_PROVIDERS).map(([id, p]) => ({ id, title: p.title, keyHint: p.keyHint, keyUrl: p.keyUrl, custom: Boolean(p.custom) })),
       });
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+
+  // 기본 AI 고르기 — AI 목록의 한 줄 (이 PC 의 모델 또는 바깥 AI)
+  router.put("/ai/default", async (req, res) => {
+    try {
+      const modelId = String((req.body && req.body.modelId) || "");
+      const data = registry.readRegistry();
+      const model = data.models.find((m) => m.id === modelId && m.capabilities.includes("chat"));
+      if (!model) return res.status(400).json({ error: "그 AI 를 찾지 못했어요. 화면을 새로고침한 뒤 다시 골라 주세요." });
+      await registry.updateRoutes({ chat: { modelId: model.id, fallbackModelId: null } });
+      await registry.updateRouting({ defaultModelId: model.id });
+      await record(req, "easy.ai.default", { model: model.model });
+      res.json({ ok: true });
     } catch (err) {
       fail(res, err);
     }
@@ -832,15 +953,20 @@ function createRouter() {
   router.post("/ai/local", async (req, res) => {
     try {
       const hardware = await readHardware();
-      const choices = [hardware.recommended, ...hardware.alternatives].filter(Boolean);
-      const wanted = String((req.body && req.body.model) || (hardware.recommended && hardware.recommended.model) || "");
-      // 쉬운 설정에서는 사양에 맞는 후보만 — 그 밖의 모델은 세부 설정에서 직접 받는다
-      const choice = choices.find((c) => c.model === wanted);
-      if (!choice) {
-        return res.status(400).json({ error: "이 컴퓨터에 맞는 모델이 아니에요. 다른 모델은 세부 설정 > AI Models 에서 받을 수 있어요." });
+      const wanted = String((req.body && req.body.model) || (hardware.recommended && hardware.recommended.model) || "").trim();
+      // 목록의 모델만, 이 PC 성능이 될 때만 받는다
+      const listed = profile.localCatalog(hardware).find((c) => c.model === wanted);
+      let choice = listed && listed.fits ? listed : null;
+      if (listed && !listed.fits) {
+        return res.status(400).json({ error: `이 컴퓨터에는 버거운 모델이에요. ${listed.needs}.` });
       }
-      if (hardware.diskFreeGb !== null && hardware.diskFreeGb < choice.sizeGb + 2) {
-        return res.status(400).json({ error: `저장 공간이 부족해요. ${choice.sizeGb + 2}GB 이상 비워 주세요. (지금 ${hardware.diskFreeGb}GB 남음)` });
+      if (!choice) {
+        return res.status(400).json({ error: "받을 수 있는 모델이 아니에요. 목록에서 골라 주세요." });
+      }
+      const plannerWant = plannerToFetch(hardware, choice.model);
+      const modelsGb = choice.sizeGb + (plannerWant ? plannerWant.sizeGb : 0);
+      if (hardware.diskFreeGb !== null && hardware.diskFreeGb < modelsGb + 2) {
+        return res.status(400).json({ error: `저장 공간이 부족해요. ${modelsGb + 2}GB 이상 비워 주세요. (지금 ${hardware.diskFreeGb}GB 남음)` });
       }
       const connection = await ensureLocalConnection();
       const engineUp = await getProvider(connection.type)
@@ -849,7 +975,7 @@ function createRouter() {
       const control = engineControl.readStatus();
       if (!engineUp && control.managed && !control.installed) {
         // 엔진도 같이 받아야 한다 — 공간을 더 본다
-        const need = choice.sizeGb + 2 + (process.platform === "darwin" ? 1 : 5);
+        const need = modelsGb + 2 + (process.platform === "darwin" ? 1 : 5);
         if (hardware.diskFreeGb !== null && hardware.diskFreeGb < need) {
           return res.status(400).json({ error: `저장 공간이 부족해요. ${need}GB 이상 비워 주세요. (지금 ${hardware.diskFreeGb}GB 남음)` });
         }
@@ -860,7 +986,35 @@ function createRouter() {
           error: "이 컴퓨터의 AI 엔진(Ollama)이 꺼져 있거나 설치되어 있지 않아요. 켠 다음 다시 눌러 주세요.",
         });
       }
-      res.status(202).json(startLocalJob(req, connection, choice));
+      // 이미 답하는 두뇌가 있으면 기본은 그대로 둔다 — 받은 것은 두뇌 목록에 더해질 뿐이다
+      const hasBrain = registry.readRegistry().models.some((m) => m.connectionId === connection.id && m.capabilities.includes("chat") && m.model !== (planner.adviseFor(hardware) || {}).model);
+      res.status(202).json(startLocalJob(req, connection, choice, plannerWant, { setDefault: !hasBrain || !req.body || !req.body.model }));
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+
+  // 작업 반장만 받기 — 반장 없이 설치된 PC 를 고친다 (예전 설치는 답하는 모델만 받았다)
+  router.post("/ai/planner", async (req, res) => {
+    try {
+      const hardware = await readHardware();
+      const want = plannerToFetch(hardware, null);
+      if (!want) return res.status(400).json({ error: "이 컴퓨터에는 작업 반장을 두기 어려워요. 연결한 AI 가 일의 순서를 정해요." });
+      if (hardware.diskFreeGb !== null && hardware.diskFreeGb < want.sizeGb + 2) {
+        return res.status(400).json({ error: `저장 공간이 부족해요. ${want.sizeGb + 2}GB 이상 비워 주세요. (지금 ${hardware.diskFreeGb}GB 남음)` });
+      }
+      const connection = await ensureLocalConnection();
+      const engineUp = await getProvider(connection.type)
+        .ping(registry.toRuntimeConnection(connection))
+        .then(() => true, () => false);
+      if (!engineUp && !engineControl.readStatus().managed) {
+        return res.status(502).json({
+          code: "engine_offline",
+          error: "이 컴퓨터의 AI 엔진(Ollama)이 꺼져 있거나 설치되어 있지 않아요. 켠 다음 다시 눌러 주세요.",
+        });
+      }
+      const choice = { model: want.model, title: "작업 반장", sizeGb: want.sizeGb };
+      res.status(202).json(startLocalJob(req, connection, choice, null, { setDefault: false }));
     } catch (err) {
       fail(res, err);
     }
@@ -874,7 +1028,9 @@ function createRouter() {
 
   router.post("/ai/external", async (req, res) => {
     try {
-      res.json(await connectExternal(req, req.body || {}));
+      const result = await connectExternal(req, req.body || {});
+      await syncSearch(req); // 검색할 줄 아는 AI 면 인터넷 검색이 같이 켜진다
+      res.json(result);
     } catch (err) {
       fail(res, err);
     }
@@ -883,7 +1039,9 @@ function createRouter() {
   // 바깥 AI 연결 끊기 — 키와 모델을 지운다
   router.delete("/ai/external/:id", async (req, res) => {
     try {
-      res.json(await disconnectExternal(req, req.params.id));
+      const result = await disconnectExternal(req, req.params.id);
+      await syncSearch(req);
+      res.json(result);
     } catch (err) {
       fail(res, err);
     }
@@ -892,16 +1050,41 @@ function createRouter() {
   // 회사의 메일 방식 — 세 갈래 (easy/mailSetup.js)
   router.use("/mail-setup", express.json({ limit: "16kb" }), require("./mailSetup").createRouter());
 
-  // 인터넷 검색: 지금 상태 / 키로 연결 / 지금 연결로 한 번 찾아보기
-  router.get("/search", (req, res) => {
-    res.json(searchStatus());
-  });
-  router.post("/search", async (req, res) => {
+  // 새 버전 알리기 (system/updates.js) — 알려 주기만 한다. 언제 할지는 사람이 고른다
+  router.get("/updates", (req, res) => res.json(require("../system/updates").status()));
+  router.post("/updates/check", async (req, res) => {
     try {
-      res.json(await connectSearch(req, req.body || {}));
+      const out = await require("../system/updates").check({ updatedBy: req.user && req.user.username });
+      record(req, "easy.updates.checked", { latest: out.latest, problem: out.problem || "" });
+      res.json(out);
     } catch (err) {
       fail(res, err);
     }
+  });
+  router.put("/updates", async (req, res) => {
+    try {
+      const b = req.body || {};
+      const out = await require("../system/updates").choose({ auto: b.auto, skip: b.skip, snoozeDays: b.snoozeDays }, { updatedBy: req.user && req.user.username });
+      record(req, "easy.updates.choice", { auto: out.auto, skipped: out.skipped, snoozed: Boolean(out.snoozeUntil) });
+      res.json(out);
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+
+  // 사용 현황 — 사람별 숫자와 품질 신호. 대화 내용은 없다 (본인이 보내기로 한 "별로예요" 만 예외)
+  router.get("/insights", async (req, res) => {
+    try {
+      res.json(await require("../agent/quality").report({ days: req.query.days }));
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+
+  // 인터넷 검색: 지금 상태 / 지금 연결로 한 번 찾아보기
+  router.get("/search", async (req, res) => {
+    await syncSearch(req);
+    res.json(searchStatus());
   });
   router.post("/search/test", async (req, res) => {
     try {
@@ -933,6 +1116,7 @@ function setupEasy(app) {
 }
 
 module.exports = {
+  brainChoices,
   setupEasy,
   // 점검용으로 내보낸다 (npm run easy:check)
   _internals: { createRouter, MODE_DOC },
