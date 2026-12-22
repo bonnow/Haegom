@@ -93,4 +93,27 @@ function firstUrl(appPort, setupRequired, setupToken) {
   return setupRequired && setupToken ? `${base}/setup?code=${encodeURIComponent(setupToken)}` : `${base}/`;
 }
 
-module.exports = { DEFAULT_APP_PORT, DEFAULT_DB_PORT, dataHome, layout, appLayout, serverEnv, parseNvidiaSmi, firstUrl };
+// ------------------------------------------
+// 절전 막기 — 해곰이 켜져 있는 동안 이 PC 가 잠들지 않게 한다 (잠들면 다른 사람이 못 들어온다)
+//   화면은 막지 않는다 — 화면은 평소대로 꺼져도 해곰은 계속 돈다.
+//   런처(pid)가 꺼지면 같이 풀리게 건다. 노트북 덮개를 닫는 것은 막지 못한다.
+//   HAEGOM_KEEP_AWAKE=0 이면 하지 않는다.
+// ------------------------------------------
+function keepAwakeCommand(pid, platform = process.platform, env = process.env) {
+  if (env.HAEGOM_KEEP_AWAKE === "0") return null;
+  // -i 가만히 있어도 잠들지 않게, -s 전원에 꽂혀 있는 동안 잠들지 않게. -d(화면)는 일부러 뺐다
+  if (platform === "darwin") return ["/usr/bin/caffeinate", ["-i", "-s", "-w", String(pid)]];
+  if (platform === "win32") {
+    // ES_CONTINUOUS | ES_SYSTEM_REQUIRED (0x80000001) — 화면(ES_DISPLAY_REQUIRED)은 요구하지 않는다
+    const script = [
+      "$t = Add-Type -PassThru -Name Awake -Namespace Haegom -MemberDefinition '[DllImport(\"kernel32.dll\")] public static extern uint SetThreadExecutionState(uint f);'",
+      "[void]$t::SetThreadExecutionState([uint32]2147483649)",
+      `try { Wait-Process -Id ${Number(pid)} } catch {}`,
+    ].join("; ");
+    return ["powershell.exe", ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script]];
+  }
+  if (platform === "linux") return ["systemd-inhibit", ["--what=idle:sleep", "--who=Haegom", "--why=Haegom is running", "tail", "--pid", String(pid), "-f", "/dev/null"]];
+  return null;
+}
+
+module.exports = { DEFAULT_APP_PORT, DEFAULT_DB_PORT, dataHome, layout, appLayout, serverEnv, parseNvidiaSmi, firstUrl, keepAwakeCommand };

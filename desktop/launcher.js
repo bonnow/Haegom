@@ -81,6 +81,22 @@ function openBrowser(url) {
 // ------------------------------------------
 // PostgreSQL
 // ------------------------------------------
+// 해곰이 켜져 있는 동안 이 PC 가 잠들지 않게 한다 (화면은 꺼져도 된다). 못 걸어도 해곰은 그대로 켠다
+function keepAwake() {
+  const command = P.keepAwakeCommand(process.pid);
+  if (!command) return null;
+  try {
+    const child = spawn(command[0], command[1], { stdio: "ignore", windowsHide: true });
+    child.on("error", (err) => log("절전을 막지 못했어요 — 이 PC 가 잠들면 다른 사람이 못 들어와요:", err.message));
+    child.unref();
+    log("켜져 있는 동안 이 PC 가 잠들지 않게 했어요 (화면은 꺼져도 돼요).");
+    return child;
+  } catch (err) {
+    log("절전을 막지 못했어요:", err.message);
+    return null;
+  }
+}
+
 async function startDatabase(dirs, config) {
   const { default: EmbeddedPostgres } = await import("embedded-postgres");
   const first = !fs.existsSync(path.join(dirs.db, "PG_VERSION"));
@@ -198,6 +214,7 @@ async function main() {
   const setupToken = crypto.randomBytes(12).toString("base64url");
   const env = P.serverEnv({ dirs, app, config, setupToken, gpuVramGb: await detectGpu() });
 
+  const awake = keepAwake();
   let stopping = false;
   let restarts = 0;
   let server = null;
@@ -230,6 +247,7 @@ async function main() {
       });
     }
     engine.stop();
+    if (awake) awake.kill();
     await pg.stop().catch((err) => log("데이터베이스를 끄는 중 오류:", err.message));
     fs.rmSync(dirs.stop, { force: true });
     log("꺼졌어요.");

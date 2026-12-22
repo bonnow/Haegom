@@ -179,6 +179,13 @@ export default function SetupPage() {
             </div>
           )}
 
+          {/* 설치본(런처가 연 화면)에서만 — 런처가 절전을 막는다는 것을 미리 알린다 */}
+          {codeFromLauncher && (
+            <p className="auth-help">
+              해곰이 켜져 있는 동안 이 컴퓨터는 절전 모드로 들어가지 않아요. 다른 사람이 언제든 들어올 수 있게 하려는 거예요. 화면은 평소처럼 꺼져요.
+            </p>
+          )}
+
           <button type="submit" className="auth-primary-btn" disabled={submitting}>
             {submitting ? '만드는 중…' : '계정 만들고 시작하기'}
           </button>

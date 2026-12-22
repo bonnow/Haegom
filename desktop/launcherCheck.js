@@ -37,6 +37,16 @@ check("앱 서버 환경: DB 는 이 PC 안에서만, 개발용 설정은 섞이
   assert.strictEqual(env.PATH, "/bin");
   for (const k of ["NODE_ENV", "DATABASE_HOSTS", "TLS_CERT_FILE"]) assert.strictEqual(env[k], undefined, k);
 });
+check("절전 막기: 본체만 깨워 두고 화면은 막지 않는다", () => {
+  const mac = P.keepAwakeCommand(123, "darwin", {});
+  assert.deepStrictEqual(mac, ["/usr/bin/caffeinate", ["-i", "-s", "-w", "123"]]);
+  assert.ok(!mac[1].includes("-d"), "화면은 꺼져도 된다");
+  const win = P.keepAwakeCommand(123, "win32", {});
+  assert.ok(win[1].join(" ").includes("2147483649") && win[1].join(" ").includes("Wait-Process -Id 123"));
+  assert.ok(P.keepAwakeCommand(123, "linux", {})[1].includes("--what=idle:sleep"));
+  assert.strictEqual(P.keepAwakeCommand(123, "darwin", { HAEGOM_KEEP_AWAKE: "0" }), null);
+  assert.strictEqual(P.keepAwakeCommand(123, "freebsd", {}), null);
+});
 check("그래픽카드 메모리 읽기", () => {
   assert.strictEqual(P.parseNvidiaSmi("8192\n12288 MiB\n"), 12);
   assert.strictEqual(P.parseNvidiaSmi(""), 0);

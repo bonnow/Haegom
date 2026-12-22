@@ -331,7 +331,7 @@ export default function OutsideAccessCard() {
           ) : (
             <>
               <ul className="easy-lan-notes">
-                <li>이 PC 가 꺼지거나 잠들면 밖에서 열리지 않아요.</li>
+                <li>이 PC 가 꺼지면 밖에서 열리지 않아요. 해곰이 켜져 있는 동안에는 절전 모드로 들어가지 않아요 (화면은 꺼져도 돼요).</li>
                 <li>
                   밖에서는 <strong>등록한 기기에서만</strong> 들어올 수 있어요. 초대 링크를 연 기기가 자동으로 등록돼요. 기기를 더 쓰려면 <Link to="/account?tab=login">내 계정 › 내 기기</Link>에서 추가해요.
                 </li>
