@@ -15,6 +15,15 @@ AppId={{6F3B5C1E-8C0B-4F0E-9A57-DA5A00000001}
 AppName=해곰
 AppVersion={#AppVersion}
 AppPublisher=Haegom
+AppPublisherURL=https://github.com/bonnow/Haegom
+AppSupportURL=https://github.com/bonnow/Haegom/issues
+; 설치 파일 속성에 보이는 이름 · 버전 (서명 심사에서 확인한다)
+VersionInfoVersion={#AppVersion}
+VersionInfoProductName=Haegom
+VersionInfoProductVersion={#AppVersion}
+VersionInfoDescription=Haegom Setup
+VersionInfoCompany=Haegom
+VersionInfoCopyright=Copyright (C) 2026 guud. GNU AGPL v3.
 DefaultDirName={localappdata}\Programs\Haegom
 DefaultGroupName=해곰
 DisableProgramGroupPage=yes

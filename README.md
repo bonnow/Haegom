@@ -58,6 +58,18 @@ npm run web:check     # 인터넷 검색
 
 `package.json` 의 `*:check` 가 전부 점검이에요. `security:check` 만 PostgreSQL 이 켜져 있어야 해요.
 
+## 받기
+
+설치 파일은 [해곰 홈페이지](https://guudgood.com/haegom/) 와 [릴리스](https://github.com/bonnow/Haegom/releases) 에 있어요.
+
+## 코드 서명 정책 (Code signing policy)
+
+윈도우 설치 파일의 서명은 SignPath Foundation 의 오픈소스 프로그램에 신청하는 중이에요. 승인되면: Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- 서명하는 것, 만드는 과정, 역할: [docs/code-signing-policy.md](docs/code-signing-policy.md)
+- 팀: [Bon (@bonnow)](https://github.com/bonnow) — Author · Reviewer · Approver
+- 해곰이 밖으로 보내는 것: [개인정보 처리 안내 (Privacy policy)](docs/privacy.md)
+
 ## 보안 문제를 찾았다면
 
 공개 이슈로 올리지 말고 저장소 관리자에게 따로 알려 주세요.
