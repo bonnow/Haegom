@@ -14,6 +14,8 @@ backend/.env.*
 *.bak
 *copy*.txt
 backend/.scratch/
+# Google 에 등록한 앱 정보 (클라이언트 ID · 보안 비밀) — 설치 파일에는 들어가지만 저장소에는 올리지 않는다
+backend/oauth.local.json
 
 node_modules/
 frontend/dist/

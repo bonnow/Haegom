@@ -1,15 +1,29 @@
 # 설치 파일 만들기 — 윈도우(.exe)와 맥(.dmg)
 #   각 OS 의 실행 파일(Node · PostgreSQL · Ollama)은 그 OS 에서만 모을 수 있어서 OS 별로 따로 빌드한다.
-#   실행: GitHub → Actions → "installers" → Run workflow   (또는 v* 태그를 올리면 자동)
+#   실행: v* 태그를 올리면 자동 (예: git tag v0.9.0 && git push origin v0.9.0)
+#         → 설치 파일 둘을 만들고, 그 태그의 릴리스를 **초안**으로 만들어 붙여 둔다.
+#         → 초안에 "무엇이 바뀌었는지" 를 짧은 한국어 목록으로 적고 게시(Publish)하면,
+#           깔려 있는 해곰들이 설정 › 이 PC › 버전 · 업데이트 에서 알아챈다 (backend/system/updates.js — 초안은 알리지 않는다).
+#         시험 삼아 만들어만 보려면: GitHub → Actions → "installers" → Run workflow (릴리스는 만들지 않는다)
+#
+#   버전은 backend/version.json 한 곳에서 정한다. 태그와 그 숫자가 다르면 멈춘다 —
+#   다르면 깔린 해곰이 자기 버전을 잘못 알아서 "새 버전이 있어요" 가 끝없이 뜬다.
+#
+#   저장소 Secrets (없어도 빌드는 된다):
+#     GOOGLE_OAUTH_CLIENT_ID · GOOGLE_OAUTH_CLIENT_SECRET   설치본의 "Google 로 로그인" (없으면 그 단추가 보이지 않는다)
+#     HAEGOM_SIGN_ID                                         맥 서명 (없으면 서명하지 않는다 — 처음 열 때 macOS 가 막는다)
 name: installers
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "버전 (예 0.1.0)"
-        default: "0.1.0"
+        description: "버전 (비우면 backend/version.json 의 숫자)"
+        default: ""
   push:
     tags: ["v*"]
+
+permissions:
+  contents: write   # 릴리스 초안을 만들고 설치 파일을 붙인다
 
 env:
   NODE_VERSION: "22"
@@ -30,15 +44,33 @@ jobs:
       - name: 점검
         run: |
           cd desktop && npm ci --no-audit --no-fund && npm run check
-          cd ../backend && npm ci --no-audit --no-fund && npm run easy:check && npm run google:check
+          cd ../backend && npm ci --no-audit --no-fund && npm run easy:check && npm run google:check && npm run updates:check
+      - name: 버전 확인
+        shell: bash
+        run: |
+          file="$(node -p "require('./backend/version.json').version")"
+          v="${{ inputs.version }}"; [ -n "$v" ] || v="$file"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then v="${GITHUB_REF_NAME#v}"; fi
+          if [ "$v" != "$file" ]; then echo "::error::태그/입력 버전($v)과 backend/version.json($file)이 달라요. version.json 을 먼저 올리세요."; exit 1; fi
+          echo "HAEGOM_VERSION=$v" >> "$GITHUB_ENV"
+      - name: Google 로그인 정보 넣기 (있을 때만)
+        shell: bash
+        env:
+          GID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
+          GSECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+        run: |
+          if [ -n "$GID" ] && [ -n "$GSECRET" ]; then
+            node -e 'require("fs").writeFileSync("backend/oauth.local.json", JSON.stringify({ google: { clientId: process.env.GID, clientSecret: process.env.GSECRET } }))'
+          else
+            echo "Google 로그인 정보가 없어요 — 설치본에서는 Google 연결 단추가 보이지 않아요"
+          fi
       - name: 설치본 폴더 모으기
         run: node desktop/build/assemble.js
       - name: 설치 파일 만들기 (Inno Setup)
         shell: pwsh
         run: |
           if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress; $env:PATH += ";C:\Program Files (x86)\Inno Setup 6" }
-          $v = "${{ inputs.version }}"; if (-not $v) { $v = "${{ github.ref_name }}".TrimStart("v") }
-          iscc "/DAppVersion=$v" desktop\build\windows\haegom.iss
+          iscc "/DAppVersion=$env:HAEGOM_VERSION" desktop\build\windows\haegom.iss
       - uses: actions/upload-artifact@v4
         with:
           name: haegom-windows
@@ -60,16 +92,55 @@ jobs:
       - name: 점검
         run: |
           (cd desktop && npm ci --no-audit --no-fund && npm run check)
-          (cd backend && npm ci --no-audit --no-fund && npm run easy:check && npm run google:check)
+          (cd backend && npm ci --no-audit --no-fund && npm run easy:check && npm run google:check && npm run updates:check)
+      - name: 버전 확인
+        shell: bash
+        run: |
+          file="$(node -p "require('./backend/version.json').version")"
+          v="${{ inputs.version }}"; [ -n "$v" ] || v="$file"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then v="${GITHUB_REF_NAME#v}"; fi
+          if [ "$v" != "$file" ]; then echo "::error::태그/입력 버전($v)과 backend/version.json($file)이 달라요. version.json 을 먼저 올리세요."; exit 1; fi
+          echo "HAEGOM_VERSION=$v" >> "$GITHUB_ENV"
+      - name: Google 로그인 정보 넣기 (있을 때만)
+        shell: bash
+        env:
+          GID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
+          GSECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+        run: |
+          if [ -n "$GID" ] && [ -n "$GSECRET" ]; then
+            node -e 'require("fs").writeFileSync("backend/oauth.local.json", JSON.stringify({ google: { clientId: process.env.GID, clientSecret: process.env.GSECRET } }))'
+          else
+            echo "Google 로그인 정보가 없어요 — 설치본에서는 Google 연결 단추가 보이지 않아요"
+          fi
       - name: 설치본 폴더 모으기
         run: node desktop/build/assemble.js --ollama ollama-bin
       - name: 설치 파일 만들기 (.dmg)
         env:
           HAEGOM_SIGN_ID: ${{ secrets.HAEGOM_SIGN_ID }}
-        run: |
-          v="${{ inputs.version }}"; [ -n "$v" ] || v="${GITHUB_REF_NAME#v}"
-          desktop/build/mac/build.sh "$v"
+        run: desktop/build/mac/build.sh "$HAEGOM_VERSION"
       - uses: actions/upload-artifact@v4
         with:
           name: haegom-mac
           path: desktop/out/Haegom-*.dmg
+
+  # 태그를 올렸을 때만: 그 태그의 릴리스를 초안으로 만들고 설치 파일을 붙인다.
+  #   초안이라 아직 아무에게도 알려지지 않는다 — 설명을 적고 게시하면 그때 알려진다.
+  release:
+    if: github.ref_type == 'tag'
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: 릴리스 초안에 붙이기
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          ls -la dist
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --title "해곰 ${tag#v}" --notes "- (여기에 바뀐 것을 한 줄씩 적어 주세요. 이 글이 해곰의 버전 · 업데이트 화면에 그대로 나와요)"
+          fi
+          gh release upload "$tag" dist/* --repo "$GITHUB_REPOSITORY" --clobber

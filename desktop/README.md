@@ -52,13 +52,25 @@ Docker 없이 켜진다. 개발용 DB 와는 다른, 새 데이터 폴더를 쓴
 
 각 OS 의 실행 파일은 그 OS 에서만 모을 수 있다 — 윈도우용은 윈도우에서, 맥용은 맥에서 빌드한다.
 
+버전은 `backend/version.json` 한 곳에서 정한다 (설정 › 이 PC › 버전 · 업데이트 가 읽는 그 숫자).
+
 ```
 node desktop/build/assemble.js --ollama <ollama 폴더>      # → desktop/out/Haegom
-iscc /DAppVersion=0.1.0 desktop\build\windows\haegom.iss     # 윈도우 → desktop/out/Haegom-Setup-0.1.0.exe
-desktop/build/mac/build.sh 0.1.0                            # 맥     → desktop/out/Haegom-0.1.0-arm64.dmg
+iscc /DAppVersion=0.9.0 desktop\build\windows\haegom.iss     # 윈도우 → desktop/out/Haegom-Setup-0.9.0.exe
+desktop/build/mac/build.sh                                  # 맥     → desktop/out/Haegom-0.9.0-arm64.dmg
+cd desktop && npm run dist:mac                              # 맥에서 위 둘을 한 번에 (AI 엔진은 넣지 않는다)
 ```
 
-GitHub 에 올리면 `.github/workflows/installers.yml` 이 둘 다 만들어 준다 (Actions → installers → Run workflow).
+**릴리스 내기** — 태그를 올리면 `.github/workflows/installers.yml` 이 윈도우 · 맥 설치 파일을 만들고, 그 태그의 릴리스를 초안으로 만들어 붙여 둔다:
+
+```
+# 1) backend/version.json 의 숫자를 올리고 커밋한다
+git tag v0.9.0 && git push origin main v0.9.0
+# 2) GitHub → Releases 의 초안에 바뀐 것을 짧은 한국어 목록으로 적고 게시한다
+```
+
+게시하면 깔려 있는 해곰들이 새 버전을 알아챈다 (알려 주기만 한다 — `backend/system/updates.js`).
+"Google 로 로그인" 을 설치본에 넣으려면 저장소 Secrets 에 `GOOGLE_OAUTH_CLIENT_ID` · `GOOGLE_OAUTH_CLIENT_SECRET` 을 넣는다 (내 PC 에서 만들 때는 `backend/oauth.local.json`).
 
 ## 점검한 것과 못 한 것 (2026-11-30)
 

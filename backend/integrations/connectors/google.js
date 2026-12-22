@@ -17,10 +17,25 @@ const GMAIL_BASE = (process.env.GOOGLE_GMAIL_BASE || "https://gmail.googleapis.c
 const SCOPES = ["openid", "email", "https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.send", "https://www.googleapis.com/auth/calendar.readonly"];
 const EMAIL_RE = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/;
 
+// Google 에 등록한 해곰 앱의 정보. 환경 변수가 먼저이고, 없으면 backend/oauth.local.json 을 읽는다:
+//   { "google": { "clientId": "…apps.googleusercontent.com", "clientSecret": "…" } }
+// 이 파일은 저장소에 올리지 않는다 (.gitignore). 설치 파일을 만들 때 있으면 같이 들어간다 —
+// 설치본은 터미널 없이 켜지므로 환경 변수를 줄 길이 없다.
+let fileClient; // undefined: 아직 안 읽음 · null: 없음
 function oauthClient() {
   const id = process.env.GOOGLE_OAUTH_CLIENT_ID || "";
   const secret = process.env.GOOGLE_OAUTH_CLIENT_SECRET || "";
-  return id && secret ? { id, secret } : null;
+  if (id && secret) return { id, secret };
+  if (fileClient === undefined) {
+    fileClient = null;
+    try {
+      const g = (JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "..", "..", "oauth.local.json"), "utf8")) || {}).google || {};
+      if (g.clientId && g.clientSecret) fileClient = { id: String(g.clientId).trim(), secret: String(g.clientSecret).trim() };
+    } catch {
+      /* 파일이 없거나 읽을 수 없다 — Google 연결 단추가 보이지 않을 뿐이다 */
+    }
+  }
+  return fileClient;
 }
 
 // access token 은 1시간짜리 — 연결별로 잠깐 기억해 두고 만료 전에 새로 받는다

@@ -62,7 +62,8 @@ run(npm, ["ci", "--omit=dev", "--no-audit", "--no-fund"], path.join(target, "bac
 
 console.log("3/5 런처 + PostgreSQL");
 fs.mkdirSync(path.join(target, "desktop"), { recursive: true });
-for (const f of ["launcher.js", "paths.js", "package.json", "package-lock.json"]) {
+// engine.js 가 빠져 있었다 — 런처가 첫 줄에서 부르는 파일이라, 없으면 설치본이 켜지지 않는다 (2026-12-22)
+for (const f of ["launcher.js", "paths.js", "engine.js", "package.json", "package-lock.json"]) {
   const src = path.join(repo, "desktop", f);
   if (fs.existsSync(src)) fs.copyFileSync(src, path.join(target, "desktop", f));
 }
@@ -79,7 +80,17 @@ const ollamaDir = opt("--ollama");
 if (ollamaDir) copyTree(path.resolve(ollamaDir), path.join(target, "ollama"));
 else console.log("   --ollama 가 없어서 넣지 않았어요 (설치본은 AI 엔진 없이 뜨고, 구독 AI 연결로 쓸 수 있어요)");
 
-const version = JSON.parse(fs.readFileSync(path.join(repo, "desktop", "package.json"), "utf8")).version;
+// 버전은 한 곳에서만 정한다 — backend/version.json (설정 › 이 PC › 버전 · 업데이트 가 읽는 그 숫자)
+const version = JSON.parse(fs.readFileSync(path.join(repo, "backend", "version.json"), "utf8")).version;
+// 런처가 꼭 필요로 하는 파일이 다 들어갔는지 — 빠지면 설치한 PC 에서야 알게 된다
+for (const f of ["desktop/launcher.js", "desktop/paths.js", "desktop/engine.js", "backend/server.js", "backend/version.json", "web/index.html"]) {
+  if (!fs.existsSync(path.join(target, f))) {
+    console.error(`✗ 설치본에 ${f} 가 없어요`);
+    process.exit(1);
+  }
+}
+// Google 로 로그인 — 앱 정보(backend/oauth.local.json)가 있으면 같이 들어간다. 없으면 설치본에서 Google 단추가 보이지 않는다
+console.log(fs.existsSync(path.join(target, "backend", "oauth.local.json")) ? "   Google 로그인 정보가 들어갔어요" : "   Google 로그인 정보(backend/oauth.local.json)가 없어요 — 설치본에서는 Google 연결 단추가 보이지 않아요");
 fs.writeFileSync(path.join(target, "VERSION"), `${version}\n${process.platform}-${process.arch}\nnode ${process.version}\n`);
 
 // 들어가면 안 되는 것이 섞였는지 마지막으로 확인

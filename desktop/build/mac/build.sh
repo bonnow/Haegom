@@ -12,7 +12,8 @@
 # ==========================================
 set -euo pipefail
 cd "$(dirname "$0")/../.."          # desktop/
-VERSION="${1:-$(node -p "require('./package.json').version")}"
+# 버전은 backend/version.json 한 곳에서 정한다 (설정의 "버전 · 업데이트" 가 읽는 그 숫자)
+VERSION="${1:-$(node -p "require('../backend/version.json').version")}"
 ARCH="$(uname -m)"
 OUT="out"
 APP="$OUT/stage/Haegom.app"
