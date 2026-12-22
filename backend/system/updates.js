@@ -59,7 +59,9 @@ function compare(a, b) {
 // 이 PC 에 맞는 설치 파일 (릴리스에 올려 둔 것 중에서)
 function assetFor(assets, platform) {
   const want = platform === "darwin" ? /\.(dmg|pkg)$/i : platform === "win32" ? /\.(exe|msi)$/i : /\.(AppImage|deb|tar\.gz)$/i;
-  const hit = (Array.isArray(assets) ? assets : []).find((a) => a && want.test(String(a.name || "")) && /^https:\/\/github\.com\//.test(String(a.browser_download_url || "")));
+  const fits = (Array.isArray(assets) ? assets : []).filter((a) => a && want.test(String(a.name || "")) && /^https:\/\/github\.com\//.test(String(a.browser_download_url || "")));
+  // 같은 파일이 버전 없는 이름(홈페이지용)으로도 붙어 있다 — 버전이 적힌 쪽을 먼저 고른다
+  const hit = fits.find((a) => /\d+\.\d+/.test(String(a.name))) || fits[0];
   return hit ? { name: String(hit.name).slice(0, 120), url: hit.browser_download_url, size: Number(hit.size) || 0 } : null;
 }
 

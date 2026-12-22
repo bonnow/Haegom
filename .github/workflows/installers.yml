@@ -139,6 +139,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="${GITHUB_REF_NAME}"
+          # 버전이 없는 이름으로도 하나씩 붙인다 — 홈페이지의 받기 단추가 늘 같은 주소를 쓸 수 있게:
+          #   https://github.com/<저장소>/releases/latest/download/Haegom-mac.dmg
+          #   https://github.com/<저장소>/releases/latest/download/Haegom-Setup.exe
+          for f in dist/Haegom-*.dmg; do [ -e "$f" ] && cp "$f" dist/Haegom-mac.dmg; done
+          for f in dist/Haegom-Setup-*.exe; do [ -e "$f" ] && cp "$f" dist/Haegom-Setup.exe; done
           ls -la dist
           if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --title "해곰 ${tag#v}" --notes "- (여기에 바뀐 것을 한 줄씩 적어 주세요. 이 글이 해곰의 버전 · 업데이트 화면에 그대로 나와요)"
