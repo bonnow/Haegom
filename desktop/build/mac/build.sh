@@ -23,13 +23,8 @@ rm -rf "$OUT/stage" && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp -R "$OUT/Haegom" "$APP/Contents/Resources/Haegom"
 cp build/icon/Haegom.icns "$APP/Contents/Resources/Haegom.icns"   # 앱 아이콘 (build/icon/make.js 로 뽑은 것)
 
-cat > "$APP/Contents/MacOS/Haegom" <<'SH'
-#!/bin/bash
-# 런처를 켠다. 이미 켜져 있으면 런처가 브라우저만 다시 연다
-ROOT="$(cd "$(dirname "$0")/../Resources/Haegom" && pwd)"
-exec "$ROOT/runtime/node" "$ROOT/desktop/launcher.js" --quiet
-SH
-chmod +x "$APP/Contents/MacOS/Haegom"
+# 앱 본체: 메뉴 막대 · Dock 아이콘과 실행/종료 메뉴. 런처를 켜고, 종료하면 런처에게 꺼 달라고 한다 (Tray.swift)
+swiftc -O -target "$ARCH-apple-macos12.0" build/mac/Tray.swift -o "$APP/Contents/MacOS/Haegom"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -44,11 +39,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>Haegom</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
-  <key>LSUIElement</key><true/>
+  <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
 
-# 끄기: 더블클릭하면 앱 서버와 데이터베이스를 차례로 끈다
+# 끄기 (예비): 보통은 아이콘 메뉴의 "종료" 로 끈다. 아이콘이 없는 예전 버전이 켜져 있을 때도 이것으로 끌 수 있다
 cat > "$OUT/stage/해곰 끄기.command" <<'SH'
 #!/bin/bash
 ROOT="/Applications/Haegom.app/Contents/Resources/Haegom"
@@ -64,7 +59,9 @@ if [ -n "${HAEGOM_SIGN_ID:-}" ]; then
     xargs -0 -n 20 codesign --force --timestamp --options runtime --sign "$HAEGOM_SIGN_ID"
   codesign --force --timestamp --options runtime --sign "$HAEGOM_SIGN_ID" "$APP"
 else
-  echo "⚠ 서명하지 않았어요 (HAEGOM_SIGN_ID 없음)"
+  # 개발자 서명이 아니라 내용만 묶는 서명. 이것이 없으면 받은 앱을 macOS 가 "손상되었다" 며 열지 않는다
+  codesign --force --sign - "$APP"
+  echo "⚠ 개발자 서명은 하지 않았어요 (HAEGOM_SIGN_ID 없음)"
 fi
 
 DMG="$OUT/Haegom-${VERSION}-${ARCH}.dmg"

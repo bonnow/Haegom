@@ -196,6 +196,9 @@ async function main() {
     }
   }
 
+  // 지난번에 남은 끄기 요청은 여기서 지운다. 켜는 중에 온 요청은 지우지 않는다 — 다 켜지는 대로 끈다
+  fs.rmSync(dirs.stop, { force: true });
+
   if (!fs.existsSync(dirs.dbPassword)) writeSecret(dirs.dbPassword, crypto.randomBytes(24).toString("base64url"));
   if (!fs.existsSync(dirs.kek)) writeSecret(dirs.kek, crypto.randomBytes(32).toString("base64"));
 
@@ -257,7 +260,6 @@ async function main() {
   process.on("SIGTERM", () => shutdown(0));
   process.on("SIGHUP", () => shutdown(0));
 
-  fs.rmSync(dirs.stop, { force: true });
   setInterval(() => {
     if (fs.existsSync(dirs.stop)) return shutdown(0);
     // 앱 서버의 부탁: AI 엔진을 (없으면 받아서) 켜 달라

@@ -35,8 +35,10 @@ PC 한 대에 "설치 파일 하나"로 깔리는 해곰이다. 사용자는 Nod
 5. 브라우저를 연다. 계정이 없으면 설정 코드를 주소에 실어 보내서 **코드를 묻지 않고** "처음 시작하기" 로 간다.
 
 - 포트: 화면 `4747`, DB `54747`. 남이 쓰고 있으면 옆 번호로 옮기고 `config.json` 에 적어 둔다.
-- 다시 실행하면(바로가기를 또 누르면) 브라우저만 다시 연다.
-- 끄기: `launcher.js --stop` (윈도우 시작 메뉴 "해곰 끄기", 맥 "해곰 끄기.command"). 앱 서버 → DB 순서로 끈다.
+- 아이콘: 켜져 있는 동안 윈도우는 작업 표시줄 트레이에, 맥은 메뉴 막대와 Dock 에 해곰 아이콘이 있다. 누르면 상태와 **실행 · 종료** 가 나온다
+  (`build/windows/Tray.cs`, `build/mac/Tray.swift` — 런처를 켜고 끄는 작은 앱이다).
+- 실행: 꺼져 있으면 켜고, 켜져 있으면 브라우저만 다시 연다. 바로가기를 또 눌러도 같다.
+- 종료: 앱 서버 → DB 순서로 다 끄고 아이콘도 사라진다. 아이콘 없이 끄려면 `launcher.js --stop` (윈도우 시작 메뉴 "해곰 끄기", 맥 "해곰 끄기.command").
 - 그래픽카드: `nvidia-smi` 가 있으면 메모리를 읽어 사양 판정에 넘긴다.
 
 ## 저장소에서 바로 켜 보기 (설치 파일 없이)
@@ -52,11 +54,13 @@ Docker 없이 켜진다. 개발용 DB 와는 다른, 새 데이터 폴더를 쓴
 
 각 OS 의 실행 파일은 그 OS 에서만 모을 수 있다 — 윈도우용은 윈도우에서, 맥용은 맥에서 빌드한다.
 
+Node.js 는 [nodejs.org](https://nodejs.org) 에서 받은 것으로 빌드한다. Homebrew 의 Node 는 한 파일만 옮기면 돌지 않아서 `assemble.js` 가 멈춘다.
+
 버전은 `backend/version.json` 한 곳에서 정한다 (설정 › 이 PC › 버전 · 업데이트 가 읽는 그 숫자).
 
 ```
 node desktop/build/assemble.js --ollama <ollama 폴더>      # → desktop/out/Haegom
-iscc /DAppVersion=0.9.0 desktop\build\windows\haegom.iss     # 윈도우 → desktop/out/Haegom-Setup-0.9.0.exe
+desktop\build\windows\build.ps1                             # 윈도우 → desktop/out/Haegom-Setup-0.9.0.exe
 desktop/build/mac/build.sh                                  # 맥     → desktop/out/Haegom-0.9.0-arm64.dmg
 cd desktop && npm run dist:mac                              # 맥에서 위 둘을 한 번에 (AI 엔진은 넣지 않는다)
 ```
@@ -92,7 +96,7 @@ git tag v0.9.0 && git push origin main v0.9.0
 
 1. **코드 서명.** 서명이 없으면 윈도우는 "Windows 의 PC 보호" 경고를, 맥은 "확인되지 않은 개발자" 로 열기를 막는다.
    윈도우는 코드 서명 인증서, 맥은 Apple Developer ID + 공증(notarization)이 필요하다. 둘 다 유료다.
-2. **끄기·상태를 보여 줄 곳.** 지금은 켜면 화면에 아무것도 남지 않는다 (트레이 · 메뉴 막대 아이콘이 없다).
+2. **윈도우 트레이 아이콘 확인.** `Tray.cs` 는 아직 윈도우에서 빌드하거나 켜 보지 못했다 (맥 쪽은 2026-12-24 에 맥에서 확인).
 3. **PC 를 끌 때.** 윈도우가 종료하면서 런처를 강제로 끄면 DB 가 정리 없이 꺼진다. PostgreSQL 이 다음에 켤 때 스스로 복구하지만, 윈도우 서비스로 등록해 차례로 끄는 편이 낫다.
 4. **벡터 검색(pgvector).** 같이 설치되는 PostgreSQL 에는 pgvector 가 없다. 해곰은 없어도 돌지만(서버에서 계산), 데이터가 많아지면 느려진다.
 5. **업데이트.** 새 설치 파일을 덮어 까는 것까지만 된다. 자동 업데이트와 PostgreSQL 큰 버전 올리기는 없다.

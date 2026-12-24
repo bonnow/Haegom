@@ -70,7 +70,7 @@ jobs:
         shell: pwsh
         run: |
           if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress; $env:PATH += ";C:\Program Files (x86)\Inno Setup 6" }
-          iscc "/DAppVersion=$env:HAEGOM_VERSION" desktop\build\windows\haegom.iss
+          desktop\build\windows\build.ps1 $env:HAEGOM_VERSION
       - uses: actions/upload-artifact@v4
         with:
           name: haegom-windows

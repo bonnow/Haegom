@@ -74,6 +74,13 @@ fs.mkdirSync(path.join(target, "runtime"), { recursive: true });
 const nodeName = process.platform === "win32" ? "node.exe" : "node";
 fs.copyFileSync(process.execPath, path.join(target, "runtime", nodeName));
 if (process.platform !== "win32") fs.chmodSync(path.join(target, "runtime", nodeName), 0o755);
+// Homebrew 의 Node 는 옆의 라이브러리(libnode)가 있어야 돌아서, 한 파일만 옮기면 켜지지 않는다 (2026-12-24)
+try {
+  execFileSync(path.join(target, "runtime", nodeName), ["--version"], { stdio: "pipe" });
+} catch {
+  console.error(`✗ 이 Node(${process.execPath})는 설치본에 넣을 수 없어요 — nodejs.org 에서 받은 Node 로 다시 실행하세요`);
+  process.exit(1);
+}
 
 console.log("5/5 AI 엔진 (Ollama)");
 const ollamaDir = opt("--ollama");
