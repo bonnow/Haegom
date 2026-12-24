@@ -106,6 +106,7 @@ function keepAwake() {
 async function startDatabase(dirs, config) {
   const { default: EmbeddedPostgres } = await import("embedded-postgres");
   const first = !fs.existsSync(path.join(dirs.db, "PG_VERSION"));
+  let why = "";
   const pg = new EmbeddedPostgres({
     databaseDir: dirs.db,
     user: "haegom",
@@ -114,15 +115,27 @@ async function startDatabase(dirs, config) {
     persistent: true,
     authMethod: "scram-sha-256",
     // 남는 PC 에서 AI 모델과 같이 돈다 — 메모리를 작게 쓰고, 이 PC 밖에서는 접속하지 못하게
-    postgresFlags: ["-c", "listen_addresses=127.0.0.1", "-c", "shared_buffers=64MB", "-c", "max_connections=40"],
-    onLog: () => {},
+    // 유닉스 소켓은 만들지 않는다 — /tmp 를 같이 써서, 비정상으로 꺼진 다른 해곰의 흔적에 막힌다 (2026-12-24)
+    postgresFlags: ["-c", "listen_addresses=127.0.0.1", "-c", "unix_socket_directories=", "-c", "shared_buffers=64MB", "-c", "max_connections=40"],
+    onLog: (msg) => {
+      const fatal = String(msg).match(/(?:FATAL|PANIC):\s*(.+)/);
+      if (!fatal) return;
+      why = fatal[1].trim();
+      if (logStream) logStream.write(`${new Date().toISOString()} [postgres] ${String(msg).trim()}\n`);
+    },
     onError: (msg) => logStream && logStream.write(`${new Date().toISOString()} [postgres] ${String(msg).trim()}\n`),
   });
   if (first) {
     log("데이터베이스를 처음 만드는 중…");
     await pg.initialise();
   }
-  await pg.start();
+  try {
+    await pg.start();
+  } catch (err) {
+    // 패키지는 까닭 없이(undefined) 실패한다 — PostgreSQL 이 한 말을 붙인다
+    if (/postmaster\.pid|already (exists|in use)/.test(why)) throw new Error("앞서 켠 해곰이 제대로 꺼지지 않고 남아 있어요. 컴퓨터를 다시 시작한 뒤 열어 주세요.");
+    throw new Error(`데이터베이스를 켜지 못했어요. ${why || (err && err.message) || ""}`.trim());
+  }
   if (first) await pg.createDatabase("haegom");
   log(`데이터베이스 켜짐 (이 PC 안에서만, 포트 ${config.dbPort})`);
   return pg;
@@ -299,8 +312,15 @@ async function main() {
   else if (setupRequired) log(`처음 설정 주소: ${url}`);
 }
 
-main().catch((err) => {
+main().catch((cause) => {
+  const err = cause || new Error("까닭을 알 수 없어요.");
   console.error(`[해곰] 켜지 못했어요: ${err.message}`);
-  if (logStream) logStream.write(`${new Date().toISOString()} FATAL ${err.stack || err.message}\n`);
+  // 앱 창이 까닭을 보여 준다. 바로 끝나므로 기다렸다 쓰지 않는다
+  if (args.has("--app")) fs.writeSync(1, `HAEGOM_FAILED ${JSON.stringify({ reason: err.message })}\n`);
+  try {
+    fs.appendFileSync(path.join(P.layout(P.dataHome()).logs, "launcher.log"), `${new Date().toISOString()} FATAL ${err.stack || err.message}\n`);
+  } catch {
+    /* 기록 폴더가 아직 없다 */
+  }
   process.exit(1);
 });

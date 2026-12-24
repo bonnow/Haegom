@@ -12,6 +12,11 @@ if (process.argv.includes("--stop")) {
 }
 fs.rmSync(stop, { force: true });
 const note = (line) => fs.appendFileSync(path.join(home, "seen.txt"), `${line}\n`);
+if (process.env.HAEGOM_CHECK_FAIL) {
+  note("failed");
+  fs.writeSync(1, `HAEGOM_FAILED ${JSON.stringify({ reason: "점검용 실패" })}\n`);
+  process.exit(1);
+}
 const server = http.createServer((req, res) => {
   if (req.url.startsWith("/seen")) note(`${decodeURIComponent(req.url)} UA=${req.headers["user-agent"]}`);
   res.setHeader("Content-Type", "text/html");

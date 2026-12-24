@@ -36,6 +36,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, WKNavigationDe
     var cover: NSView!            // 켜지는 동안 창에 보이는 안내
     var coverText: NSTextField!
     var spinner: NSProgressIndicator!
+    var coverWhy: NSTextField!    // 켜지 못한 까닭
+    var coverButtons: NSStackView!
 
     var launcher: Process?
     var state = State.off
@@ -44,11 +46,22 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, WKNavigationDe
     var stopDeadline = Date()
     var base: URL?            // 해곰 주소 (http://localhost:포트/) — 런처가 알려 준다
     var pending: String?      // 켜지기 전에 받은, 돌아갈 경로
+    var reason: String?       // 런처가 알려 준, 켜지 못한 까닭
 
     // ------------------------------------------
     // 켜지고 꺼지는 것
     // ------------------------------------------
     func applicationDidFinishLaunching(_ note: Notification) {
+        // 설치 디스크(.dmg)에서 바로 열면, 디스크를 꺼내는 순간 돌던 해곰이 망가진다 (2026-12-24)
+        if (try? Bundle.main.bundleURL.resourceValues(forKeys: [.volumeIsReadOnlyKey]))?.volumeIsReadOnly == true {
+            let a = NSAlert()
+            a.messageText = "해곰을 응용 프로그램 폴더로 옮긴 뒤 열어 주세요"
+            a.informativeText = "설치 창에서 해곰 아이콘을 옆의 Applications 폴더로 끌어다 놓고, 그 폴더에서 해곰을 열면 돼요."
+            NSApp.activate(ignoringOtherApps: true)
+            a.runModal()
+            NSApp.terminate(nil)
+            return
+        }
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let icon = NSApp.applicationIconImage.copy() as? NSImage {
             icon.size = NSSize(width: 18, height: 18)
@@ -101,6 +114,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, WKNavigationDe
             DispatchQueue.main.async { self?.launcherEnded(done) }
         }
         misses = 0
+        reason = nil
         do {
             try p.run()
             launcher = p
@@ -110,8 +124,13 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, WKNavigationDe
         }
     }
 
-    /// 런처의 한 줄: HAEGOM_READY {"url": …} — 다 켜졌다
+    /// 런처의 한 줄: HAEGOM_READY {"url": …} — 다 켜졌다, HAEGOM_FAILED {"reason": …} — 켜지 못했다
     func heard(_ line: String) {
+        let failed = "HAEGOM_FAILED "
+        if line.hasPrefix(failed) {
+            reason = (try? JSONSerialization.jsonObject(with: Data(line.dropFirst(failed.count).utf8)) as? [String: Any])?["reason"] as? String
+            return
+        }
         let mark = "HAEGOM_READY "
         guard !quitting, line.hasPrefix(mark),
               let json = try? JSONSerialization.jsonObject(with: Data(line.dropFirst(mark.count).utf8)) as? [String: Any],
@@ -133,7 +152,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, WKNavigationDe
             show(.on)
             return
         }
-        fail("켜는 중에 멈췄어요.")
+        // 까닭을 적은 줄이 끝났다는 소식보다 조금 늦게 올 수 있다
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self = self, self.launcher == nil, !self.quitting else { return }
+            self.fail(self.reason ?? "켜는 중에 멈췄어요.")
+        }
     }
 
     /// 1초마다: 해곰이 응답하는지 본다
@@ -226,7 +249,14 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, WKNavigationDe
         let icon = NSImageView(image: NSApp.applicationIconImage)
         icon.widthAnchor.constraint(equalToConstant: 96).isActive = true
         icon.heightAnchor.constraint(equalToConstant: 96).isActive = true
-        let stack = NSStackView(views: [icon, coverText, spinner])
+        coverWhy = NSTextField(wrappingLabelWithString: "")
+        coverWhy.alignment = .center
+        coverWhy.isSelectable = true
+        coverWhy.widthAnchor.constraint(lessThanOrEqualToConstant: 380).isActive = true
+        let again = NSButton(title: "다시 실행", target: self, action: #selector(run))
+        again.keyEquivalent = "\r"
+        coverButtons = NSStackView(views: [NSButton(title: "기록 보기", target: self, action: #selector(openLogs)), again])
+        let stack = NSStackView(views: [icon, coverText, spinner, coverWhy, coverButtons])
         stack.orientation = .vertical
         stack.spacing = 16
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -426,6 +456,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, WKNavigationDe
         cover.isHidden = next == .on
         if next == .starting || next == .stopping { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
         spinner.isHidden = next == .off || next == .failed
+        coverWhy.isHidden = next != .failed
+        coverButtons.isHidden = next != .failed
     }
 
     var label: String {
@@ -439,8 +471,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, WKNavigationDe
     }
 
     func fail(_ why: String) {
+        coverWhy.stringValue = why
         show(.failed)
-        alert("해곰을 켜지 못했어요", "\(why)\n메뉴 막대의 해곰 아이콘에서 다시 실행하거나 기록을 볼 수 있어요.")
+        showWindow()
     }
 
     func alert(_ title: String, _ text: String) {

@@ -50,4 +50,11 @@ jobs:
           $stop = Start-Process stage\Haegom.exe -ArgumentList "--stop" -Wait -PassThru
           if ($stop.ExitCode -ne 0 -or -not $app.WaitForExit(5000)) { Fail "꺼지지 않았어요" }
           Wait-Seen "stopped" "런처가 부탁받고 꺼지지 않았어요"
+          # 켜지 못했을 때: 앱은 남아서 까닭을 보여 주고, 끌 수 있다
+          $env:HAEGOM_CHECK_FAIL = "1"
+          $app = Start-Process stage\Haegom.exe -PassThru
+          Wait-Seen "failed" "실패한 런처가 돌지 않았어요"; Start-Sleep 3
+          if ($app.HasExited) { Fail "켜지 못하자 앱도 사라졌어요" }
+          Start-Process stage\Haegom.exe -ArgumentList "--stop" -Wait
+          if (-not $app.WaitForExit(5000)) { Fail "실패한 뒤 꺼지지 않았어요" }
           Write-Host "::notice::모두 통과 — $((Get-Content $seen)[0])"

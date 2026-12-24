@@ -104,6 +104,9 @@ sealed class App : ApplicationContext
     Form window;
     WebView2 web;
     Label cover;              // 켜지는 동안 창에 보이는 안내
+    Button again;             // 켜지 못했을 때: 다시 실행
+    volatile string reason;   // 런처가 알려 준, 켜지 못한 까닭
+    string why = "";
     bool webReady, webFailed;
     string wanted;            // 창이 준비되면 열 주소
 
@@ -155,6 +158,7 @@ sealed class App : ApplicationContext
         try
         {
             ready = null;
+            reason = null;
             launcher = Process.Start(new ProcessStartInfo
             {
                 FileName = Path.Combine(program, @"runtime\node.exe"),
@@ -168,7 +172,14 @@ sealed class App : ApplicationContext
             // 런처의 한 줄: HAEGOM_READY {"url": …} — 다 켜졌다
             launcher.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e)
             {
-                if (e.Data == null || !e.Data.StartsWith("HAEGOM_READY ")) return;
+                if (e.Data == null) return;
+                if (e.Data.StartsWith("HAEGOM_FAILED "))
+                {
+                    var f = Regex.Match(e.Data, "\"reason\":\"((?:[^\"\\\\]|\\\\.)*)\"");
+                    if (f.Success) reason = Regex.Unescape(f.Groups[1].Value);
+                    return;
+                }
+                if (!e.Data.StartsWith("HAEGOM_READY ")) return;
                 var m = Regex.Match(e.Data, "\"url\":\"(http://localhost:\\d+/[^\"\\\\]*)\"");
                 if (m.Success) ready = m.Groups[1].Value;
             };
@@ -218,7 +229,7 @@ sealed class App : ApplicationContext
             }
             if (code != 0)
             {
-                Fail("켜는 중에 멈췄어요.");
+                Fail(reason ?? "켜는 중에 멈췄어요.");
                 return;
             }
             // 정상으로 끝났다: 이미 켜져 있던 해곰의 주소만 알려 줬거나, 다른 곳에서 껐다. 어느 쪽인지는 응답을 보고 안다
@@ -339,6 +350,10 @@ sealed class App : ApplicationContext
             window.Hide();
         };
         cover = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, BackColor = Color.White, ForeColor = Color.DimGray, Font = new Font("Malgun Gothic", 12f) };
+        again = new Button { Text = "다시 실행", AutoSize = true, Visible = false, Font = cover.Font, ForeColor = Color.Black, Padding = new Padding(12, 4, 12, 4) };
+        again.Click += delegate { Run(); };
+        cover.Controls.Add(again);
+        cover.Resize += delegate { again.Location = new Point((cover.Width - again.Width) / 2, cover.Height / 2 + 90); };
         web = new WebView2 { Dock = DockStyle.Fill };
         window.Controls.Add(web);
         window.Controls.Add(cover);
@@ -490,15 +505,17 @@ sealed class App : ApplicationContext
         start.Text = next == State.Off || next == State.Failed ? "실행" : "열기";
         start.Enabled = next != State.Stopping;
         browser.Enabled = next == State.On;
-        cover.Text = label;
+        cover.Text = next == State.Failed ? label + "\n\n" + why : label;
+        again.Visible = next == State.Failed;
         cover.Visible = next != State.On;
         logs.Visible = next == State.Failed;
         quit.Enabled = next != State.Stopping;
     }
 
-    void Fail(string why)
+    void Fail(string because)
     {
+        why = because;
         Show(State.Failed);
-        icon.ShowBalloonTip(8000, "해곰을 켜지 못했어요", why + " 이 아이콘을 눌러 다시 실행하거나 기록을 볼 수 있어요.", ToolTipIcon.Error);
+        icon.ShowBalloonTip(8000, "해곰을 켜지 못했어요", because + " 이 아이콘을 눌러 다시 실행하거나 기록을 볼 수 있어요.", ToolTipIcon.Error);
     }
 }
