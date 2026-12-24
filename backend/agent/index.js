@@ -391,7 +391,66 @@ function createCalendarRouter() {
   return router;
 }
 
+// 챙김 장부 (agent/ledger.js) — 해곰이 알아서 채운 챙길 일. 본인 것만 보고, 본인만 치운다
+function createLedgerRouter() {
+  const ledger = require("./ledger");
+  const router = express.Router();
+  const fail = (res, err) => res.status(err.status && err.status < 500 ? err.status : 500).json({ error: err.status && err.status < 500 ? err.message : "처리하지 못했어요" });
+  router.use((req, res, next) => (req.user.kind === "external" ? res.status(403).json({ error: "고객 계정에서는 쓸 수 없어요" }) : next()));
+  const lastScan = new Map(); // username → 마지막으로 "지금 훑어보기" 를 누른 때
+  router.get("/", (req, res) => res.json(ledger.view(req.user)));
+  // 지금 훑어보기 — 메일 서버를 두드리는 일이라 한 사람이 1분에 한 번만
+  router.post("/scan", async (req, res) => {
+    try {
+      const before = lastScan.get(req.user.username) || 0;
+      if (Date.now() - before < 60 * 1000) return res.status(429).json({ error: "방금 훑어봤어요. 조금 뒤에 다시 눌러 주세요" });
+      lastScan.set(req.user.username, Date.now());
+      const result = await ledger.sync(req.user);
+      res.json({ ...ledger.view(req.user), result });
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+  router.post("/items", async (req, res) => {
+    try {
+      await ledger.addNote(req.user, req.body || {});
+      res.json(ledger.view(req.user));
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+  router.post("/items/:id", async (req, res) => {
+    try {
+      await ledger.act(req.user.username, String(req.params.id), String((req.body && req.body.action) || ""));
+      res.json(ledger.view(req.user));
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+  // 사업자 질문 세 개 — 사무실에 하나라서 관리자만 답한다
+  router.put("/business", async (req, res) => {
+    if (req.user.role !== "admin") return res.status(403).json({ error: "관리자만 바꿀 수 있어요" });
+    try {
+      await ledger.setBusiness(req.body || {}, { updatedBy: req.user.username });
+      await ledger.sync(req.user);
+      res.json(ledger.view(req.user));
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+  router.put("/settings", async (req, res) => {
+    try {
+      await ledger.setRemindByMail(req.user.username, Boolean(req.body && req.body.remindByMail));
+      res.json(ledger.view(req.user));
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+  return router;
+}
+
 function setupAgent(app) {
+  app.use("/api/agent/ledger", requireAuth, express.json({ limit: "8kb" }), createLedgerRouter());
   app.use("/api/agent/calendar", requireAuth, express.json({ limit: "16kb" }), createCalendarRouter());
 
   // 해곰이 먼저 말 걸기 (agent/proactive.js) — 아침 인사. 본인 것만 보고, 본인만 끄고 켠다

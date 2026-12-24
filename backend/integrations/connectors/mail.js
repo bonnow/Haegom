@@ -162,7 +162,7 @@ function account(ctx) {
   return { email: c.email, user: c.loginName || c.email, pass, imapHost: c.imapHost, imapPort: Number(c.imapPort) || 993, smtpHost: c.smtpHost, smtpPort: Number(c.smtpPort) || 465 };
 }
 
-async function withInbox(ctx, fn) {
+async function withClient(ctx, fn) {
   const { ImapFlow } = require("imapflow");
   const a = account(ctx);
   await guard(a.imapHost, a.imapPort, "메일 서버");
@@ -182,18 +182,23 @@ async function withInbox(ctx, fn) {
   client.on("error", () => {});
   try {
     await client.connect();
-    const lock = await client.getMailboxLock("INBOX");
-    try {
-      return await fn(client);
-    } finally {
-      lock.release();
-    }
+    return await fn(client);
   } catch (err) {
     throw friendly(err, "메일");
   } finally {
     await client.logout().catch(() => {});
   }
 }
+
+const withInbox = (ctx, fn) =>
+  withClient(ctx, async (client) => {
+    const lock = await client.getMailboxLock("INBOX");
+    try {
+      return await fn(client);
+    } finally {
+      lock.release();
+    }
+  });
 
 const addressText = (list) => (list || []).map((a) => (a.name ? `${a.name} <${a.address}>` : a.address)).filter(Boolean).join(", ");
 
@@ -263,6 +268,100 @@ async function readMail(ctx, args) {
     const parsed = await simpleParser(msg.source, { skipImageLinks: true, skipTextToHtml: true });
     const attachments = (parsed.attachments || []).slice(0, 10).map((a) => a.filename || "(이름 없는 첨부)");
     return { ...summaryOf(msg), body: clip(String(parsed.text || "").trim(), 6000), ...(attachments.length ? { attachments } : {}) };
+  });
+}
+
+// ------------------------------------------
+// 훑어보기 (챙김 장부 — agent/ledger.js) — 받은편지함과 보낸편지함의 최근 메일을 한 번에 읽는다.
+//   답하는 AI 에게 주는 도구가 아니다 (internal). 코드가 정해진 때에 부르고, 읽은 것은 규칙으로만 본다 (agent/ledgerRules.js).
+// ------------------------------------------
+const SENT_NAMES = /^(sent|sent items|sent messages|sent mail|보낸\s?메일함|보낸\s?편지함|보낸\s?메일)$/i;
+const ROBOT_SENDER = /^(no-?reply|noreply|do-?not-?reply|donotreply|mailer-daemon|postmaster|notifications?|newsletter|news|bounces?|alert|alerts)([+._-]|$)/i;
+
+/** 사람이 쓴 메일이 아닌가 (단체 메일 · 자동 알림) — 머리글과 보낸 주소로 본다 */
+function looksBulk(headerOf, fromAddress) {
+  if (headerOf("list-unsubscribe") || headerOf("list-id")) return true;
+  if (/^(bulk|list|junk)$/i.test(headerOf("precedence").trim())) return true;
+  const auto = headerOf("auto-submitted").trim().toLowerCase();
+  if (auto && auto !== "no") return true;
+  return ROBOT_SENDER.test(String(fromAddress || "").split("@")[0]);
+}
+
+function countAttachments(node) {
+  if (!node) return 0;
+  const own = String(node.disposition || "").toLowerCase() === "attachment" ? 1 : 0;
+  return own + (node.childNodes || []).reduce((n, child) => n + countAttachments(child), 0);
+}
+
+const idList = (value) => (Array.isArray(value) ? value : String(value || "").split(/\s+/)).map((v) => String(v).trim()).filter(Boolean).slice(0, 30);
+
+async function scanShape(msg) {
+  const { simpleParser } = require("mailparser");
+  const env = msg.envelope || {};
+  let parsed = {};
+  try {
+    parsed = await simpleParser(msg.source, { skipImageLinks: true, skipTextToHtml: true });
+  } catch {
+    // 잘린 메일은 머리글만으로 본다
+  }
+  const headerOf = (name) => {
+    const v = parsed.headers && parsed.headers.get(name);
+    return typeof v === "string" ? v : v && typeof v === "object" ? JSON.stringify(v) : "";
+  };
+  const addrs = (list) => (list || []).map((a) => String(a.address || "").toLowerCase()).filter(Boolean);
+  const from = (env.from && env.from[0]) || {};
+  const fromAddress = String(from.address || "").toLowerCase();
+  const text = String(parsed.text || "").trim() || (parsed.html ? require("../http").htmlToText(String(parsed.html), 4000) : "");
+  return {
+    id: String(msg.uid),
+    messageId: String(parsed.messageId || env.messageId || ""),
+    inReplyTo: String(parsed.inReplyTo || env.inReplyTo || ""),
+    references: idList(parsed.references),
+    from: { name: String(from.name || ""), address: fromAddress },
+    to: addrs(env.to),
+    cc: addrs(env.cc),
+    toNames: (env.to || []).map((a) => String(a.name || a.address || "")),
+    subject: env.subject || "(제목 없음)",
+    date: env.date ? new Date(env.date).toISOString() : "",
+    bulk: looksBulk(headerOf, fromAddress),
+    attachments: Math.max(countAttachments(msg.bodyStructure), (parsed.attachments || []).length),
+    text: clip(text, 3000),
+  };
+}
+
+async function scanBox(client, path, since, limit) {
+  const lock = await client.getMailboxLock(path);
+  try {
+    const uids = ((await client.search({ since }, { uid: true })) || []).slice(-limit);
+    const raw = [];
+    if (uids.length) {
+      for await (const msg of client.fetch(uids, { uid: true, envelope: true, bodyStructure: true, source: { maxLength: 96 * 1024 } }, { uid: true })) raw.push(msg);
+    }
+    const out = [];
+    for (const msg of raw) out.push(await scanShape(msg));
+    return out;
+  } finally {
+    lock.release();
+  }
+}
+
+async function scanMail(ctx, args) {
+  const days = limitArg(args.days, 14, 45);
+  const limit = limitArg(args.limit, 60, 120);
+  const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+  return withClient(ctx, async (client) => {
+    const inbox = await scanBox(client, "INBOX", since, limit);
+    let sentPath = null;
+    try {
+      const boxes = await client.list();
+      const hit = boxes.find((b) => b.specialUse === "\\Sent") || boxes.find((b) => SENT_NAMES.test(String(b.name || "")));
+      sentPath = hit ? hit.path : null;
+    } catch {
+      sentPath = null;
+    }
+    // 보낸편지함을 못 찾으면 sent 는 null — 부르는 쪽은 "답장했는지 알 수 없다" 로 본다 (없는 것과 다르다)
+    const sent = sentPath ? await scanBox(client, sentPath, since, limit) : null;
+    return { address: account(ctx).email.toLowerCase(), searchedDays: days, inbox, sent };
   });
 }
 
@@ -420,6 +519,16 @@ module.exports = {
       run: sendMail,
     },
     {
+      name: "scan_mail",
+      label: "메일 훑어보기 (챙김 장부)",
+      risk: "read",
+      // 답하는 AI 에게는 주지 않는다 — 해곰이 챙김 장부를 채울 때만 코드가 부른다 (agent/ledger.js)
+      internal: true,
+      description: "받은편지함과 보낸편지함의 최근 메일을 한 번에 읽는다. 챙김 장부가 답장 빠뜨린 메일 · 지키지 않은 약속 · 만기를 찾을 때 쓴다.",
+      parameters: { type: "object", properties: { days: { type: "integer", description: "최근 며칠 (기본 14, 최대 45)" }, limit: { type: "integer", description: "편지함마다 최대 메일 수 (기본 60, 최대 120)" } } },
+      run: scanMail,
+    },
+    {
       name: "list_events",
       label: "일정 보기",
       risk: "read",
@@ -437,5 +546,5 @@ module.exports = {
   ],
   PROVIDERS,
   calendarOf,
-  _internals: { resolveServers, guessProvider, providerOf, friendly, EMAIL_RE },
+  _internals: { resolveServers, guessProvider, providerOf, friendly, EMAIL_RE, looksBulk },
 };

@@ -132,6 +132,78 @@ async function readMail(ctx, args) {
   return { ...summary(message), body: clip(bodyText(message.payload), 6000) };
 }
 
+// ------------------------------------------
+// 훑어보기 (챙김 장부 — agent/ledger.js) — 받은편지함과 보낸편지함의 최근 메일을 한 번에 읽는다. 답하는 AI 에게 주는 도구가 아니다 (internal).
+//   모양은 범용 메일(connectors/mail.js 의 scanMail)과 같다.
+// ------------------------------------------
+const ROBOT_SENDER = /^(no-?reply|noreply|do-?not-?reply|donotreply|mailer-daemon|postmaster|notifications?|newsletter|news|bounces?|alert|alerts)([+._-]|$)/i;
+const BULK_LABELS = ["CATEGORY_PROMOTIONS", "CATEGORY_SOCIAL", "CATEGORY_FORUMS", "SPAM"];
+
+function parseAddresses(value) {
+  return String(value || "")
+    .split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/)
+    .map((part) => {
+      const m = part.match(/^\s*"?([^"<]*)"?\s*<([^>]+)>\s*$/);
+      const address = (m ? m[2] : part).trim().toLowerCase();
+      return EMAIL_RE.test(address) ? { name: m ? m[1].trim() : "", address } : null;
+    })
+    .filter(Boolean);
+}
+
+function countFiles(part) {
+  if (!part) return 0;
+  return (part.filename ? 1 : 0) + (part.parts || []).reduce((n, child) => n + countFiles(child), 0);
+}
+
+function scanShape(message) {
+  const from = parseAddresses(header(message, "from"))[0] || { name: "", address: "" };
+  const to = parseAddresses(header(message, "to"));
+  const labels = message.labelIds || [];
+  const auto = header(message, "auto-submitted").trim().toLowerCase();
+  const bulk =
+    Boolean(header(message, "list-unsubscribe") || header(message, "list-id")) ||
+    /^(bulk|list|junk)$/i.test(header(message, "precedence").trim()) ||
+    Boolean(auto && auto !== "no") ||
+    labels.some((l) => BULK_LABELS.includes(l)) ||
+    ROBOT_SENDER.test(from.address.split("@")[0]);
+  const date = Number(message.internalDate) ? new Date(Number(message.internalDate)).toISOString() : "";
+  return {
+    id: message.id,
+    messageId: header(message, "message-id"),
+    inReplyTo: header(message, "in-reply-to"),
+    references: header(message, "references").split(/\s+/).filter(Boolean).slice(0, 30),
+    from,
+    to: to.map((a) => a.address),
+    cc: parseAddresses(header(message, "cc")).map((a) => a.address),
+    toNames: to.map((a) => a.name || a.address),
+    subject: header(message, "subject") || "(제목 없음)",
+    date,
+    bulk,
+    attachments: countFiles(message.payload),
+    text: clip(bodyText(message.payload).trim(), 3000),
+  };
+}
+
+async function scanBox(ctx, q, limit) {
+  const list = await google(ctx, `${GMAIL_BASE}/gmail/v1/users/me/messages`, { query: { q, maxResults: limit }, action: "mail scan" });
+  const ids = (list.messages || []).map((m) => m.id).slice(0, limit);
+  const out = [];
+  // 한꺼번에 많이 부르면 Google 이 막는다 — 여덟 통씩
+  for (let i = 0; i < ids.length; i += 8) {
+    const batch = await Promise.all(ids.slice(i, i + 8).map((id) => google(ctx, `${GMAIL_BASE}/gmail/v1/users/me/messages/${encodeURIComponent(id)}`, { query: { format: "full" }, action: "mail scan" })));
+    out.push(...batch.map(scanShape));
+  }
+  return out;
+}
+
+async function scanMail(ctx, args) {
+  const days = limitArg(args.days, 14, 45);
+  const limit = limitArg(args.limit, 60, 120);
+  const inbox = await scanBox(ctx, `in:inbox newer_than:${days}d`, limit);
+  const sent = await scanBox(ctx, `in:sent newer_than:${days}d`, limit);
+  return { address: String((ctx.config && ctx.config.email) || "").toLowerCase(), searchedDays: days, inbox, sent };
+}
+
 function addressList(value, label) {
   const items = (Array.isArray(value) ? value : String(value || "").split(/[,;\s]+/)).map((v) => String(v).trim()).filter(Boolean);
   if (!items.length) throw new ConnectorError(`${label} 주소를 알려 주세요.`);
@@ -262,6 +334,16 @@ module.exports = {
         required: ["to", "subject", "body"],
       },
       run: sendMail,
+    },
+    {
+      name: "scan_mail",
+      label: "메일 훑어보기 (챙김 장부)",
+      risk: "read",
+      // 답하는 AI 에게는 주지 않는다 — 해곰이 챙김 장부를 채울 때만 코드가 부른다 (agent/ledger.js)
+      internal: true,
+      description: "받은편지함과 보낸편지함의 최근 메일을 한 번에 읽는다. 챙김 장부가 답장 빠뜨린 메일 · 지키지 않은 약속 · 만기를 찾을 때 쓴다.",
+      parameters: { type: "object", properties: { days: { type: "integer", description: "최근 며칠 (기본 14, 최대 45)" }, limit: { type: "integer", description: "편지함마다 최대 메일 수 (기본 60, 최대 120)" } } },
+      run: scanMail,
     },
     {
       name: "list_events",

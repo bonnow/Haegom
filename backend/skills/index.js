@@ -272,6 +272,8 @@ async function startSkills() {
   scheduler.start();
   // 직원이 말로 등록한 반복 작업 (agent/routines.js)
   require("../agent/routines").start();
+  // 챙김 장부 — 정해진 때마다 메일을 훑어보고 챙길 일을 채운다 (agent/ledger.js)
+  require("../agent/ledger").start();
 
   if (!purgeTimer) {
     const purge = () => runs.purgeOlderThan(RUN_RETENTION_DAYS).catch(() => {});

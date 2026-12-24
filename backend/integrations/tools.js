@@ -73,7 +73,8 @@ function buildToolset(user, { integrations } = {}) {
       if (connector.allowedFor && !connector.allowedFor(integration, action, user)) continue;
       const name = toolName(integration, action);
       const description = `[${integration.name}] ${describe(action, integration)}`.slice(0, 1000);
-      tools.push({ name, description, parameters: action.parameters || { type: "object", properties: {} } });
+      // internal: 해곰의 코드만 부르는 동작 (예: 챙김 장부의 메일 훑어보기) — 답하는 AI 의 도구 목록에는 넣지 않는다
+      if (action.internal !== true) tools.push({ name, description, parameters: action.parameters || { type: "object", properties: {} } });
       byName[name] = { name, integration, connector, action, state };
     }
   }

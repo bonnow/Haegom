@@ -1361,3 +1361,49 @@ button.haegom-gear.open {
 .morning-do { margin: 0; padding: 6px 14px; border: 1px solid #2b4eff; border-radius: 999px; background: #fff; color: #2b4eff; font: inherit; font-size: 0.88rem; font-weight: 600; cursor: pointer; flex: none; }
 .morning-do:hover { background: #2b4eff; color: #fff; }
 @media (max-width: 640px) { .morning-asks li { flex-direction: column; align-items: flex-start; } }
+
+/* 홈 › 챙김 장부 (portal/LedgerCard.jsx) — 해곰이 알아서 채운 챙길 일 */
+.ledger-card { width: min(720px, 100%); margin: 0 auto 18px; padding: 16px 18px; border: 1px solid #dfe4f0; border-radius: 14px; background: #fff; text-align: left; display: grid; gap: 12px; }
+.ledger-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.ledger-head h2 { margin: 0; font-size: 1.02rem; font-weight: 700; color: #171a21; }
+.ledger-count { display: inline-block; min-width: 22px; margin-left: 4px; padding: 1px 7px; border-radius: 999px; background: #2b4eff; color: #fff; font-size: 0.8rem; text-align: center; font-variant-numeric: tabular-nums; }
+.ledger-scanned { display: flex; align-items: baseline; gap: 10px; color: #7a8394; font-size: 0.85rem; }
+.ledger-link { margin: 0; padding: 0; border: 0; background: none; color: #2b4eff; font: inherit; font-size: 0.85rem; font-weight: 600; cursor: pointer; justify-self: start; }
+.ledger-link:hover { text-decoration: underline; }
+.ledger-link:disabled { color: #9aa2b1; cursor: default; text-decoration: none; }
+.ledger-hint { margin: 0; padding: 10px 12px; border-radius: 10px; background: #f4f6fb; color: #3c4454; font-size: 0.92rem; line-height: 1.55; }
+.ledger-hint.warn { background: #fff7e6; color: #6b4a00; }
+.ledger-hint a { color: #2b4eff; font-weight: 600; white-space: nowrap; }
+.ledger-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.ledger-item { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 0; border-top: 1px solid #eef0f4; }
+.ledger-item:first-child { border-top: 0; padding-top: 2px; }
+.ledger-what { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; row-gap: 3px; align-items: baseline; min-width: 0; }
+.ledger-kind { padding: 1px 8px; border-radius: 6px; background: #eef1f8; color: #4a5468; font-size: 0.76rem; font-weight: 600; white-space: nowrap; }
+.ledger-title { font-size: 0.95rem; font-weight: 600; color: #171a21; overflow-wrap: anywhere; }
+.ledger-when { grid-column: 2; font-size: 0.85rem; font-weight: 600; color: #5b6475; }
+.ledger-item.tone-late .ledger-when { color: #c0392b; }
+.ledger-item.tone-soon .ledger-when { color: #b25e00; }
+.ledger-detail { grid-column: 2; font-size: 0.86rem; color: #7a8394; line-height: 1.5; overflow-wrap: anywhere; }
+.ledger-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.ledger-do { margin: 0; padding: 6px 14px; border: 1px solid #2b4eff; border-radius: 999px; background: #fff; color: #2b4eff; font: inherit; font-size: 0.88rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.ledger-do:hover:not(:disabled) { background: #2b4eff; color: #fff; }
+.ledger-done { margin: 0; padding: 6px 12px; border: 1px solid #d5dae6; border-radius: 999px; background: #fff; color: #3c4454; font: inherit; font-size: 0.88rem; cursor: pointer; white-space: nowrap; }
+.ledger-done:hover:not(:disabled) { border-color: #171a21; }
+.ledger-skip { margin: 0; padding: 2px 6px; border: 0; background: none; color: #9aa2b1; font-size: 1.2rem; line-height: 1; cursor: pointer; }
+.ledger-skip:hover:not(:disabled) { color: #171a21; }
+.ledger-do:disabled, .ledger-done:disabled, .ledger-skip:disabled { opacity: 0.5; cursor: default; }
+.ledger-do:focus-visible, .ledger-done:focus-visible, .ledger-skip:focus-visible, .ledger-link:focus-visible, .ledger-pick:focus-visible { outline: 2px solid #2b4eff; outline-offset: 2px; }
+.ledger-empty, .ledger-undo, .ledger-error { margin: 0; font-size: 0.9rem; color: #5b6475; }
+.ledger-error { color: #c0392b; }
+.ledger-setup { display: grid; gap: 8px; padding: 12px; border-radius: 10px; background: #f4f6fb; }
+.ledger-setup-title { margin: 0 0 2px; font-size: 0.92rem; font-weight: 600; color: #171a21; }
+.ledger-q { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ledger-q-label { min-width: 52px; font-size: 0.88rem; color: #5b6475; }
+.ledger-pick { margin: 0; padding: 5px 14px; border: 1px solid #d5dae6; border-radius: 999px; background: #fff; color: #3c4454; font: inherit; font-size: 0.88rem; cursor: pointer; }
+.ledger-pick.on { border-color: #2b4eff; background: #2b4eff; color: #fff; font-weight: 600; }
+.ledger-setup-actions { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
+.ledger-foot { display: flex; align-items: center; gap: 6px 16px; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid #eef0f4; font-size: 0.85rem; color: #7a8394; }
+.ledger-toggle { display: inline-flex; align-items: center; gap: 6px; color: #3c4454; cursor: pointer; white-space: nowrap; }
+.ledger-toggle input { width: auto; margin: 0; flex: none; }
+.ledger-tip { flex-basis: 100%; line-height: 1.5; }
+@media (max-width: 640px) { .ledger-item { flex-direction: column; align-items: stretch; } .ledger-actions { justify-content: flex-end; } }

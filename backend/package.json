@@ -49,7 +49,8 @@
     "bench:models": "node easy/modelBench.js",
     "bench:plan": "node easy/planBench.js",
     "office:check": "node skills/officeCheck.js",
-    "proactive:check": "node agent/proactiveCheck.js"
+    "proactive:check": "node agent/proactiveCheck.js",
+    "ledger:check": "node agent/ledgerCheck.js"
   },
   "keywords": [],
   "author": "",

@@ -399,6 +399,8 @@ router.delete("/:username", async (req, res) => {
   // 그 사람의 "내 일정" 도 지운다 (공용 일정에 넣은 것은 회사 것이라 남긴다)
   await require("../agent/calendar").removeAllOf(result.username).catch(() => {});
   await require("../agent/proactive").removeOf(result.username).catch(() => {});
+  // 그 사람의 챙김 장부도 지운다 (메일에서 찾은 것이라 본인만 봐야 한다)
+  await require("../agent/ledger").removeOf(result.username).catch(() => {});
   // 저장한 작업 — 개인 것만 지운다 (모두에게 적용으로 올린 것은 회사 것이라 남는다)
   await require("../agent/actions").removeAllOf(result.username).catch(() => {});
   // 그 사람이 적어 둔 내 프로필도 지운다

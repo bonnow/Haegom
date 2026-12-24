@@ -48,10 +48,12 @@ function buildToolset(user, settings, { unattended = false, temporary = false } 
   const calendarSet = calendar.buildToolset(user);
   // 저장한 작업 (agent/actions.js) — "예약이 들어오면 이런 메일을 보내 줘". 혼자 도는 실행과 임시 대화에서는 주지 않는다
   const savedSet = unattended || temporary ? { tools: [], byName: {} } : actions.buildToolset(user);
+  // 챙김 장부 (agent/ledger.js) — 챙길 일 보기 · 적기 · 내리기. 혼자 도는 실행에서는 주지 않는다 — 사람이 한 말이 아닌 것을 적으면 안 된다
+  const ledgerSet = unattended ? { tools: [], byName: {} } : require("./ledger").buildToolset(user);
   return {
     // Skills come first, so a matching one is what the model reaches for
-    tools: [...skillSet.tools, ...actionSet.tools, ...ownSet.tools, ...memorySet.tools, ...calendarSet.tools, ...savedSet.tools],
-    byName: { ...actionSet.byName, ...skillSet.byName, ...ownSet.byName, ...memorySet.byName, ...calendarSet.byName, ...savedSet.byName },
+    tools: [...skillSet.tools, ...actionSet.tools, ...ownSet.tools, ...memorySet.tools, ...calendarSet.tools, ...savedSet.tools, ...ledgerSet.tools],
+    byName: { ...actionSet.byName, ...skillSet.byName, ...ownSet.byName, ...memorySet.byName, ...calendarSet.byName, ...savedSet.byName, ...ledgerSet.byName },
     hasSkills: skillSet.tools.length > 0,
     // 외부(고객사) 사용자 — 시스템 지시와 모듈 안내가 달라진다 (auth/external.js)
     external: actionSet.external === true || (user && user.kind === "external"),
