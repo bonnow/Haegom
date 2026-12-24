@@ -1,0 +1,53 @@
+# 윈도우 앱(Haegom.exe) 점검 — 만들고, 가짜 런처로 켜서 창이 화면을 불러오는지, 로그인이 돌아오는지, 꺼지는지 본다
+#   설치 파일은 만들지 않는다 (그것은 installers.yml)
+name: windows-app
+on:
+  workflow_dispatch:
+  push:
+    paths: ["desktop/build/windows/**", ".github/workflows/windows-app.yml"]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: 만들기
+        shell: pwsh
+        run: desktop\build\windows\build-app.ps1 stage
+      - name: 켜기 · 창 · 돌아오기 · 끄기
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory stage\runtime, stage\desktop | Out-Null
+          Copy-Item (Get-Command node).Source stage\runtime\node.exe
+          Copy-Item desktop\build\windows\check\fake-launcher.js stage\desktop\launcher.js
+          $env:HAEGOM_HOME = "$PWD\home"
+          $seen = "$PWD\home\seen.txt"
+          function Fail($why) {
+            $log = if (Test-Path $seen) { (Get-Content $seen) -join " | " } else { "(없음)" }
+            Write-Host "::error::$why — 기록: $log"; exit 1
+          }
+          function Wait-Seen($text, $why) {
+            foreach ($i in 1..80) { if ((Test-Path $seen) -and (Select-String -Path $seen -SimpleMatch $text -Quiet)) { return }; Start-Sleep -Milliseconds 500 }
+            Fail $why
+          }
+          $app = Start-Process stage\Haegom.exe -PassThru
+          Wait-Seen "/seen?at=/setup?code=abc" "창이 화면을 불러오지 않았어요"
+          if (-not (Select-String -Path $seen -SimpleMatch "HaegomApp/1" -Quiet)) { Fail "앱 창 표시(HaegomApp)가 없어요" }
+          $app.Refresh(); if ($app.MainWindowTitle -ne "해곰") { Fail "창 제목이 달라요: '$($app.MainWindowTitle)'" }
+          # 브라우저에서 돌아온 로그인
+          Start-Process stage\Haegom.exe -ArgumentList '"haegom://return?to=%2Fapi%2Faccount%2Fgoogle%2Fcallback%3Fstate%3Ds%26code%3Dc"' -Wait
+          Wait-Seen "/seen?at=/api/account/google/callback?state=s&code=c" "로그인이 앱 창으로 돌아오지 않았어요"
+          # 다른 주소는 받지 않는다
+          Start-Process stage\Haegom.exe -ArgumentList '"haegom://return?to=%2Fadmin"' -Wait
+          Start-Sleep 2
+          if (Select-String -Path $seen -SimpleMatch "at=/admin" -Quiet) { Fail "아무 주소나 열렸어요" }
+          # 창을 닫아도 켜져 있고, 끄면 다 끝난다
+          $app.Refresh(); $app.CloseMainWindow() | Out-Null; Start-Sleep 2
+          if ($app.HasExited) { Fail "창을 닫았더니 앱이 꺼졌어요" }
+          $stop = Start-Process stage\Haegom.exe -ArgumentList "--stop" -Wait -PassThru
+          if ($stop.ExitCode -ne 0 -or -not $app.WaitForExit(5000)) { Fail "꺼지지 않았어요" }
+          Wait-Seen "stopped" "런처가 부탁받고 꺼지지 않았어요"
+          Write-Host "::notice::모두 통과 — $((Get-Content $seen)[0])"

@@ -7,6 +7,7 @@ const store = require("./store");
 const { createSessionMiddleware } = require("./session");
 const { attachUser, requireAuth, requireRole, requireInternal, requireOwner } = require("./middleware");
 const authRoutes = require("./routes");
+const { appReturn } = require("./appReturn");
 const adminAuthRoutes = require("./adminRoutes");
 const peopleRoutes = require("./peopleRoutes");
 
@@ -18,6 +19,8 @@ function setupAuth(app) {
   }
 
   app.use(createSessionMiddleware());
+  // 앱 창에서 시작해 브라우저에서 한 로그인은 앱으로 돌려보낸다 (로그인 확인보다 먼저 — 브라우저에는 세션이 없다)
+  app.use(appReturn);
   app.use(attachUser);
 
   app.use("/api/auth", authRoutes);

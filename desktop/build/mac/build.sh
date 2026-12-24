@@ -23,8 +23,8 @@ rm -rf "$OUT/stage" && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp -R "$OUT/Haegom" "$APP/Contents/Resources/Haegom"
 cp build/icon/Haegom.icns "$APP/Contents/Resources/Haegom.icns"   # 앱 아이콘 (build/icon/make.js 로 뽑은 것)
 
-# 앱 본체: 메뉴 막대 · Dock 아이콘과 실행/종료 메뉴. 런처를 켜고, 종료하면 런처에게 꺼 달라고 한다 (Tray.swift)
-swiftc -O -target "$ARCH-apple-macos12.0" build/mac/Tray.swift -o "$APP/Contents/MacOS/Haegom"
+# 앱 본체: 해곰 화면을 보여 주는 창과 아이콘 메뉴. 런처를 켜고, 종료하면 런처에게 꺼 달라고 한다 (App.swift)
+swiftc -O -target "$ARCH-apple-macos12.0" build/mac/App.swift -o "$APP/Contents/MacOS/Haegom"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -40,6 +40,13 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>CFBundleDevelopmentRegion</key><string>ko</string>
+  <key>NSMicrophoneUsageDescription</key><string>해곰에게 말로 시킬 때 마이크를 써요.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>말한 것을 글자로 바꿔 해곰에게 전해요.</string>
+  <key>CFBundleURLTypes</key><array><dict>
+    <key>CFBundleURLName</key><string>com.haegom.desktop</string>
+    <key>CFBundleURLSchemes</key><array><string>haegom</string></array>
+  </dict></array>
 </dict></plist>
 PLIST
 
@@ -57,7 +64,7 @@ if [ -n "${HAEGOM_SIGN_ID:-}" ]; then
   # 안에 든 실행 파일(node · postgres · ollama · *.node · *.dylib)부터 서명하고, 마지막에 앱 전체를 서명한다
   find "$APP/Contents/Resources" -type f \( -perm -u+x -o -name "*.node" -o -name "*.dylib" \) -print0 |
     xargs -0 -n 20 codesign --force --timestamp --options runtime --sign "$HAEGOM_SIGN_ID"
-  codesign --force --timestamp --options runtime --sign "$HAEGOM_SIGN_ID" "$APP"
+  codesign --force --timestamp --options runtime --entitlements build/mac/app.entitlements --sign "$HAEGOM_SIGN_ID" "$APP"
 else
   # 개발자 서명이 아니라 내용만 묶는 서명. 이것이 없으면 받은 앱을 macOS 가 "손상되었다" 며 열지 않는다
   codesign --force --sign - "$APP"

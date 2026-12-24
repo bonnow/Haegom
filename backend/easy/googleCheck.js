@@ -221,6 +221,18 @@ async function main() {
   const action = (name) => google.actions.find((a) => a.name === name);
   const run = (name, args) => outboundContext.run({}, () => action(name).run(ctx, args));
 
+  await check("앱에서 시작한 로그인만 앱으로 돌려보낸다", async () => {
+    const { appUrl } = require("../auth/appReturn");
+    const env = { HAEGOM_DESKTOP: "1" };
+    const req = (over = {}) => ({ method: "GET", hostname: "localhost", headers: { "user-agent": "Chrome" }, session: {}, path: "/api/account/google/callback", query: { state: "s" }, originalUrl: "/api/account/google/callback?state=s&code=c", ...over });
+    assert.strictEqual(appUrl(req(), env), "haegom://return?to=%2Fapi%2Faccount%2Fgoogle%2Fcallback%3Fstate%3Ds%26code%3Dc");
+    assert.ok(appUrl(req({ path: "/api/auth/oidc/okta/callback" }), env));
+    assert.strictEqual(appUrl(req({ session: { googleFlow: {} } }), env), null, "브라우저에서 시작했으면 브라우저에서 끝낸다");
+    assert.strictEqual(appUrl(req({ headers: { "user-agent": "AppleWebKit HaegomApp/1" } }), env), null, "앱 창은 다시 넘기지 않는다");
+    assert.strictEqual(appUrl(req({ hostname: "192.168.0.7" }), env), null);
+    assert.strictEqual(appUrl(req({ path: "/api/account/google/start" }), env), null);
+    assert.strictEqual(appUrl(req(), {}), null, "서버로 설치한 해곰에는 앱이 없다");
+  });
   await check("본인에게만 도구가 보인다", async () => {
     assert.strictEqual(google.allowedFor(saved, action("search_mail"), { username: "owner" }), true);
     assert.strictEqual(google.allowedFor(saved, action("search_mail"), { username: "staff1" }), false);

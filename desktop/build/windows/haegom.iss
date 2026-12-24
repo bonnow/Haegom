@@ -1,7 +1,7 @@
 ; ==========================================
 ; 해곰 윈도우 설치 파일 (Inno Setup 6)
 ;   먼저:  node desktop\build\assemble.js --ollama <ollama 폴더>     → desktop\out\Haegom
-;   빌드:  desktop\build\windows\build.ps1 (트레이 앱을 만들고 iscc 로 이 파일을 묶는다)   → desktop\out\Haegom-Setup-<버전>.exe
+;   빌드:  desktop\build\windows\build.ps1 (해곰 앱을 만들고 iscc 로 이 파일을 묶는다)   → desktop\out\Haegom-Setup-<버전>.exe
 ;
 ;   관리자 권한 없이 사용자 폴더에 설치한다 (권한 확인 창이 뜨지 않게).
 ;   데이터(DB · 키 · 로그)는 %LOCALAPPDATA%\Haegom 에 따로 둔다 — 다시 설치하거나 업데이트해도 남는다.
@@ -58,8 +58,14 @@ Name: "{group}\해곰 끄기"; Filename: "{sys}\wscript.exe"; Parameters: """{ap
 Name: "{userdesktop}\해곰"; Filename: "{app}\Haegom.exe"; WorkingDir: "{app}"; IconFilename: "{app}\haegom.ico"; Tasks: desktopicon
 Name: "{userstartup}\해곰"; Filename: "{app}\Haegom.exe"; WorkingDir: "{app}"; IconFilename: "{app}\haegom.ico"; Tasks: autostart
 
+[Registry]
+; haegom:// 주소 — Google 로그인을 브라우저에서 마치면 이 주소로 앱에 돌아온다 (backend/auth/appReturn.js)
+Root: HKCU; Subkey: "Software\Classes\haegom"; ValueType: string; ValueData: "URL:Haegom"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\haegom"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\haegom\shell\open\command"; ValueType: string; ValueData: """{app}\Haegom.exe"" ""%1"""
+
 [Run]
-; 설치가 끝나면 바로 켠다 → 런처가 브라우저에 "처음 시작하기" 를 연다
+; 설치가 끝나면 바로 켠다 → 앱 창에 "처음 시작하기" 가 열린다
 Filename: "{app}\Haegom.exe"; WorkingDir: "{app}"; Description: "해곰 시작하기"; Flags: nowait postinstall skipifsilent
 
 [Code]
@@ -68,7 +74,7 @@ procedure StopHaegom;
 var
   ResultCode: Integer;
 begin
-  // 트레이 아이콘이 없던 예전 버전도 끌 수 있게 런처에 먼저 부탁하고, 그다음 트레이 앱을 닫는다
+  // 트레이 아이콘이 없던 예전 버전도 끌 수 있게 런처에 먼저 부탁하고, 그다음 해곰 앱을 닫는다
   if FileExists(ExpandConstant('{app}\runtime\node.exe')) then
     Exec(ExpandConstant('{app}\runtime\node.exe'), '"' + ExpandConstant('{app}\desktop\launcher.js') + '" --stop', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   if FileExists(ExpandConstant('{app}\Haegom.exe')) then

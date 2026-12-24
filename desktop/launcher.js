@@ -8,6 +8,7 @@
 //   5) 브라우저 열기 — 계정이 없으면 설정 코드를 실어 "처음 시작하기" 로
 //
 //   사용:  node launcher.js [--no-open] [--quiet]
+//          --app : 해곰 앱(창)이 켰다 — 브라우저를 열지 않고, 열 주소를 HAEGOM_READY 한 줄로 알려 준다
 //   끄기:  node launcher.js --stop   (또는 Ctrl+C) → 앱 서버 → DB 순서로 끈다
 //
 //   큰 회사 설치(자기 PostgreSQL · 이중화 · TLS)는 이 런처를 쓰지 않는다: deploy/ 와 docs/operations.md
@@ -28,6 +29,11 @@ const log = (...a) => {
   if (logStream) logStream.write(`${new Date().toISOString()} ${line}\n`);
 };
 let logStream = null;
+
+// 다른 프로그램(해곰 앱 · 점검)이 읽을 수 있게 한 줄로 남긴다
+function announce(url, extra = {}) {
+  if (!quiet || args.has("--app")) console.log(`HAEGOM_READY ${JSON.stringify({ url, ...extra })}`);
+}
 
 function writeSecret(file, value) {
   fs.writeFileSync(file, value, { mode: 0o600, flag: "wx" });
@@ -189,7 +195,8 @@ async function main() {
     try {
       await httpJson(`http://127.0.0.1:${saved.appPort}/healthz`, 800);
       log("이미 켜져 있어요.");
-      if (!args.has("--no-open")) openBrowser(`http://localhost:${saved.appPort}/`);
+      if (args.has("--app")) announce(`http://localhost:${saved.appPort}/`);
+      else if (!args.has("--no-open")) openBrowser(`http://localhost:${saved.appPort}/`);
       return;
     } catch {
       /* 꺼져 있다 — 계속 */
@@ -285,8 +292,9 @@ async function main() {
   }
   const url = P.firstUrl(config.appPort, setupRequired, setupToken);
   log(`준비됐어요 → http://localhost:${config.appPort}/`);
-  // 다른 프로그램(설치 프로그램·점검)이 읽을 수 있게 한 줄로도 남긴다
-  if (!quiet) console.log(`HAEGOM_READY ${JSON.stringify({ url: `http://localhost:${config.appPort}/`, setupRequired })}`);
+  // 앱에게는 설정 코드가 실린 주소를 준다 (앱만 읽는 통로다). 그 밖에는 코드 없이
+  announce(args.has("--app") ? url : `http://localhost:${config.appPort}/`, { setupRequired });
+  if (args.has("--app")) return;
   if (!args.has("--no-open")) openBrowser(url);
   else if (setupRequired) log(`처음 설정 주소: ${url}`);
 }

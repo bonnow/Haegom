@@ -24,7 +24,7 @@ export default function VoiceCard() {
       <p className="adm-card-desc">말로 시키고 소리로 들을 수 있어요. 대화 화면의 마이크 단추를 누르고 말하면 돼요. 이 설정은 지금 쓰는 이 기기에만 적용돼요.</p>
 
       {!canListen && (
-        <div className="adm-alert warning">이 브라우저는 음성 인식을 지원하지 않아요. Chrome · Edge · Safari 에서 열어 주세요.</div>
+        <div className="adm-alert warning">여기서는 음성 인식을 쓸 수 없어요. Chrome · Edge · Safari 에서 열어 주세요. 해곰 앱이라면 해곰 아이콘 메뉴의 "브라우저로 열기" 를 누르면 돼요.</div>
       )}
       {canListen && !secure && (
         <div className="adm-alert warning">
