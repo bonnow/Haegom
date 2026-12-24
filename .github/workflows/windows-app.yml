@@ -50,6 +50,31 @@ jobs:
           $stop = Start-Process stage\Haegom.exe -ArgumentList "--stop" -Wait -PassThru
           if ($stop.ExitCode -ne 0 -or -not $app.WaitForExit(5000)) { Fail "꺼지지 않았어요" }
           Wait-Seen "stopped" "런처가 부탁받고 꺼지지 않았어요"
+          # 창의 "해곰 종료" 단추: 묻고, 그렇다고 하면 끈다
+          Add-Type -Namespace W -Name U -MemberDefinition @'
+          [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
+          [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
+          [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+          delegate bool P(IntPtr h, IntPtr l);
+          [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, P p, IntPtr l);
+          public static IntPtr Child(IntPtr top, string text) {
+            IntPtr found = IntPtr.Zero;
+            EnumChildWindows(top, (h, l) => { var s = new System.Text.StringBuilder(64); GetWindowText(h, s, 64); if (s.ToString() == text) { found = h; return false; } return true; }, IntPtr.Zero);
+            return found;
+          }
+          '@
+          Remove-Item $seen
+          $app = Start-Process stage\Haegom.exe -PassThru
+          Wait-Seen "/seen?at=/setup?code=abc" "다시 켰을 때 화면을 불러오지 않았어요"; Start-Sleep 1
+          $app.Refresh()
+          $button = [W.U]::Child($app.MainWindowHandle, "해곰 종료")
+          if ($button -eq [IntPtr]::Zero) { Fail "창에 해곰 종료 단추가 없어요" }
+          [W.U]::PostMessage($button, 0xF5, 0, 0) | Out-Null; Start-Sleep 2   # BM_CLICK
+          $ask = [W.U]::FindWindow("#32770", "해곰 종료")
+          if ($ask -eq [IntPtr]::Zero -or $app.HasExited) { Fail "끄기 전에 묻지 않았어요" }
+          [W.U]::PostMessage($ask, 0x111, 6, 0) | Out-Null                    # 예
+          if (-not $app.WaitForExit(10000)) { Fail "단추로 꺼지지 않았어요" }
+          Wait-Seen "stopped" "단추를 눌렀는데 런처가 꺼지지 않았어요"
           # 켜지 못했을 때: 앱은 남아서 까닭을 보여 주고, 끌 수 있다
           $env:HAEGOM_CHECK_FAIL = "1"
           $app = Start-Process stage\Haegom.exe -PassThru

@@ -38,6 +38,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, WKNavigationDe
     var spinner: NSProgressIndicator!
     var coverWhy: NSTextField!    // 켜지 못한 까닭
     var coverButtons: NSStackView!
+    var quitButton: NSButton!     // 창 제목 줄 오른쪽의 "해곰 종료"
 
     var launcher: Process?
     var state = State.off
@@ -209,6 +210,18 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, WKNavigationDe
         return .terminateLater
     }
 
+    /// 창의 "해곰 종료" — 잘못 누르면 같이 쓰는 사람도 끊기므로 한 번 묻는다
+    @objc func askQuit() {
+        if state != .on { return NSApp.terminate(nil) }
+        if window.attachedSheet != nil { return }
+        let a = NSAlert()
+        a.messageText = "해곰을 끌까요?"
+        a.informativeText = "다시 켤 때까지 다른 사람도 해곰을 쓸 수 없고, 예약한 일도 돌지 않아요."
+        a.addButton(withTitle: "종료")
+        a.addButton(withTitle: "취소")
+        a.beginSheetModal(for: window) { if $0 == .alertFirstButtonReturn { NSApp.terminate(nil) } }
+    }
+
     func finishQuit() { NSApp.reply(toApplicationShouldTerminate: true) }
 
     func cannotStop() {
@@ -230,6 +243,23 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, WKNavigationDe
         window.center()
         window.setFrameAutosaveName("main")
         let content = window.contentView!
+
+        // 끄는 단추는 늘 보이는 곳에 — 창을 닫는 것은 끄는 것이 아니라서, 어디서 끄는지 보여야 한다
+        quitButton = NSButton(title: "해곰 종료", target: self, action: #selector(askQuit))
+        quitButton.image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
+        quitButton.imagePosition = .imageLeading
+        quitButton.bezelStyle = .rounded
+        quitButton.controlSize = .small
+        quitButton.toolTip = "해곰을 완전히 꺼요"
+        quitButton.sizeToFit()
+        let holder = NSView(frame: NSRect(x: 0, y: 0, width: quitButton.frame.width + 10, height: 28))
+        quitButton.setFrameOrigin(NSPoint(x: 0, y: (28 - quitButton.frame.height) / 2))
+        quitButton.autoresizingMask = [.minYMargin, .maxYMargin]
+        holder.addSubview(quitButton)
+        let bar = NSTitlebarAccessoryViewController()
+        bar.layoutAttribute = .trailing
+        bar.view = holder
+        window.addTitlebarAccessoryViewController(bar)
 
         let config = WKWebViewConfiguration()
         config.applicationNameForUserAgent = "HaegomApp/1"   // 서버가 앱 창인 것을 안다 (appReturn.js)
@@ -457,6 +487,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, WKNavigationDe
         cover.isHidden = next == .on
         if next == .starting || next == .stopping { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
         spinner.isHidden = next == .off || next == .failed
+        quitButton.isEnabled = next != .stopping
         coverWhy.isHidden = next != .failed
         coverButtons.isHidden = next != .failed
     }

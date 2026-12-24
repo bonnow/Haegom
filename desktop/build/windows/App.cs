@@ -104,6 +104,7 @@ sealed class App : ApplicationContext
     Form window;
     WebView2 web;
     Label cover;              // 켜지는 동안 창에 보이는 안내
+    Button off;               // 창 위쪽의 "해곰 종료"
     Button again;             // 켜지 못했을 때: 다시 실행
     volatile string reason;   // 런처가 알려 준, 켜지 못한 까닭
     string why = "";
@@ -295,6 +296,17 @@ sealed class App : ApplicationContext
     // ------------------------------------------
     string StopFile { get { return Path.Combine(data, "stop.request"); } }
 
+    /// 창의 "해곰 종료" — 잘못 누르면 같이 쓰는 사람도 끊기므로 한 번 묻는다
+    void AskQuit()
+    {
+        if (state == State.On)
+        {
+            var answer = MessageBox.Show(window, "해곰을 끌까요?\n\n다시 켤 때까지 다른 사람도 해곰을 쓸 수 없고, 예약한 일도 돌지 않아요.", "해곰 종료", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+            if (answer != DialogResult.Yes) return;
+        }
+        Quit();
+    }
+
     void Quit()
     {
         if (state == State.Stopping) return;
@@ -355,9 +367,18 @@ sealed class App : ApplicationContext
         cover.Controls.Add(again);
         cover.Resize += delegate { again.Location = new Point((cover.Width - again.Width) / 2, cover.Height / 2 + 90); };
         web = new WebView2 { Dock = DockStyle.Fill };
-        window.Controls.Add(web);
-        window.Controls.Add(cover);
+        // 끄는 단추는 늘 보이는 곳에 — 창을 닫는 것은 끄는 것이 아니라서, 어디서 끄는지 보여야 한다
+        off = new Button { Text = "해곰 종료", AutoSize = true, Dock = DockStyle.Right, FlatStyle = FlatStyle.Flat, Font = new Font("Malgun Gothic", 9f), TabStop = false };
+        off.FlatAppearance.BorderSize = 0;
+        off.Click += delegate { AskQuit(); };
+        var bar = new Panel { Dock = DockStyle.Top, Height = off.PreferredSize.Height, BackColor = Color.WhiteSmoke };
+        bar.Controls.Add(off);
+        var body = new Panel { Dock = DockStyle.Fill };
+        body.Controls.Add(web);
+        body.Controls.Add(cover);
         cover.BringToFront();
+        window.Controls.Add(body);
+        window.Controls.Add(bar);
         BuildWeb();
     }
 
@@ -510,6 +531,7 @@ sealed class App : ApplicationContext
         cover.Visible = next != State.On;
         logs.Visible = next == State.Failed;
         quit.Enabled = next != State.Stopping;
+        off.Enabled = next != State.Stopping;
     }
 
     void Fail(string because)
