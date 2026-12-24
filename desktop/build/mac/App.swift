@@ -163,7 +163,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, WKNavigationDe
     func tick() {
         if quitting {
             // 런처를 이 앱이 켠 것이 아니면 끝난 것을 stop.request 가 사라진 것으로 안다
-            if launcher == nil && !FileManager.default.fileExists(atPath: stopFile.path) { return finishQuit() }
+            let ended = launcher.map { !$0.isRunning } ?? !FileManager.default.fileExists(atPath: stopFile.path)
+            if ended { return finishQuit() }
             if Date() > stopDeadline { cannotStop() }
             return
         }
